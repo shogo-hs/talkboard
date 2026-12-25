@@ -1,6 +1,7 @@
 // Turns a board source (HTML, SVG or Mermaid text) into the document shown inside the sandboxed frame.
 import { readFileSync } from 'node:fs'
 import { extname, resolve } from 'node:path'
+import { iconsIn } from './icons.js'
 
 const escape = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' }
@@ -26,7 +27,7 @@ export const policy = (assets) =>
   `default-src 'none'; script-src ${assets}; style-src 'unsafe-inline' ${assets}; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`
 
 export function frameHtml(source, prev = null, assets = '/assets') {
-  const json = JSON.stringify({ source, prev }).replace(/</g, '\\u003c')
+  const json = JSON.stringify({ source, prev, icons: iconsIn(source) }).replace(/</g, '\\u003c')
   const mermaid = /class\s*=\s*["']?[^"'>]*\bmermaid\b/.test(source) ? `<script src="${assets}/mermaid.js"></script>` : ''
   const lang = /[\p{sc=Hiragana}\p{sc=Katakana}]/u.test(source) ? ' lang="ja"' : '' // Japanese line breaking needs it
   return `<!doctype html>

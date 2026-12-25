@@ -74,6 +74,12 @@ sequenceDiagram
 <tb-link from="api" to="orders">「未払い」で残す</tb-link>
 ```
 
+箱に `icon="database"` と書くと、言葉の横に線のアイコン（同梱の [Lucide](https://lucide.dev/icons)）が付きます。`icon="slack"` のような製品のロゴは各社のものなので、同梱していません。自分の図で使うときは、talkboard を動かすマシンにロゴ集を入れます。ロゴの入った図を公開するときは、先に各社の決まりを確かめてください。
+
+```bash
+npm install --prefix ~/.local/share/talkboard @iconify-json/logos
+```
+
 同じ図に、Mermaid（`<pre class="mermaid">`）とインラインの SVG も混ぜられます。`.mmd` と `.svg` のファイルもそのまま出せます。書き方の全部は `talkboard guide` にあります。
 
 この形にしたのは、同じ題材 2 つを 4 つの形式で 2 回ずつエージェントに描かせて比べた結果です。スマホの幅（390px）で開くと、横長の図は Mermaid・SVG・Eraser Diagrams のどれでも左端しか見えず、この形だけが全体を読めました。PC では SVG がいちばん整っていましたが、書く量はこの形の約 4 倍でした（1 枚あたりの出力トークンの平均で、約 3,800 と約 970）。
@@ -119,4 +125,4 @@ npm run build   # 画面を dist/ に作る
 npm test        # ブラウザーでの通しも流れる。Chrome か Chromium が要る
 ```
 
-[MIT License](LICENSE)
+[MIT License](LICENSE)。線のアイコンは Lucide のものです（ISC License）。

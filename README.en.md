@@ -74,6 +74,12 @@ A board is one HTML file. Write boxes in HTML and say only what connects to what
 <tb-link from="api" to="orders">saves as “unpaid”</tb-link>
 ```
 
+Add `icon="database"` to a box and a line icon ([Lucide](https://lucide.dev/icons), included) stands beside its words. Company logos such as `icon="slack"` belong to their companies, so they are not included. To use them in your own drawings, install the logo pack on the machine that runs talkboard. Before you publish a drawing with logos in it, check the rules of each company.
+
+```bash
+npm install --prefix ~/.local/share/talkboard @iconify-json/logos
+```
+
 Mermaid (`<pre class="mermaid">`) and inline SVG can go on the same board, and `.mmd` and `.svg` files work as they are. `talkboard guide` has the rest.
 
 Why this notation: we had an agent draw two subjects twice each in four notations. At a phone width (390px), wide diagrams in Mermaid, SVG and Eraser Diagrams showed only their left edge, and only this one could be read as a whole. On a PC, SVG looked the tidiest, at about four times the output (about 3,800 tokens per drawing on average, against about 970).
@@ -119,4 +125,4 @@ npm run build   # builds the page into dist/
 npm test        # includes a run in a real browser; needs Chrome or Chromium
 ```
 
-[MIT License](LICENSE)
+[MIT License](LICENSE). The line icons are from Lucide (ISC License).

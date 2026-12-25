@@ -14,7 +14,7 @@ const tell = (msg) => parent !== window && parent.postMessage({ tb: 1, ...msg },
 
 // ---------------------------------------------------------------- names: every object a person can point at gets a key
 
-const internals = 'defs *, marker *, clipPath *, mask *, pattern *, style, script, template, tb-link, #tb-lines, #tb-lines path:not([data-link])'
+const internals = '.tb-icon, defs *, marker *, clipPath *, mask *, pattern *, style, script, template, tb-link, #tb-lines, #tb-lines path:not([data-link])'
 const DRAWN = 'g.node, g.cluster, g.actor-top, g.actor-bottom, g.mindmap-node'
 const mermaidName = (el) => el.dataset?.id?.replace(/^n:/, '') ?? el.id.match(/(?:flowchart|state|entity|classId|requirement)-(.+?)-\d+$/)?.[1] ?? el.id.replace(/^tb-mermaid-\d+-/, '')
 
@@ -46,6 +46,22 @@ function* objects(scope) {
 const labelOf = (el) => {
   const head = el.getAttribute('aria-label') ?? el.getAttribute('alt') ?? el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > strong, :scope > title')?.textContent
   return short(clean(head || el.textContent) || el.id)
+}
+
+// ---------------------------------------------------------------- icons
+
+function drawIcons() {
+  for (const el of root.querySelectorAll('[icon]')) {
+    const { url, logo, problem: wrong } = data.icons[el.getAttribute('icon')] ?? {}
+    if (wrong) problem('icon', wrong)
+    if (!url) continue
+    const icon = document.createElement('i')
+    icon.className = `tb-icon${logo ? ' logo' : ''}`
+    icon.style.setProperty('--i', `url("${url}")`)
+    // In a box the icon stands at the left, whatever the box contains; elsewhere it leads the words.
+    if (el.matches('.box, .db, .person')) el.append(icon)
+    else el.prepend(icon)
+  }
 }
 
 // ---------------------------------------------------------------- mermaid
@@ -391,6 +407,7 @@ function layout(first) {
   paint()
 }
 
+drawIcons()
 await drawMermaid()
 keepReadable()
 await document.fonts.ready

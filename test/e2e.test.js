@@ -107,6 +107,21 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await page.close()
 })
 
+test('an icon is part of its box: nothing extra to point at, and it leaves the words alone', { timeout: 60000 }, async () => {
+  talkboard.store.show('icons', { source: '<h1 icon="book">Icons</h1><div class="row"><div class="box" id="a" icon="database"><strong>A</strong>words</div><div class="box" id="b">B</div></div><tb-link from="a" to="b"></tb-link>', title: 'Icons' })
+  const page = await browser.newPage({ ...SCREENS.phone })
+  await page.goto(`${base}/icons`)
+  const frame = await (await page.waitForSelector('iframe')).contentFrame()
+  await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+  const seen = await frame.evaluate(() => {
+    const { problems, objects } = globalThis.talkboardCheck()
+    const icon = document.querySelector('#a > .tb-icon'), words = document.querySelector('#a > strong')
+    return { problems, keys: objects.map((o) => o.key), drawn: getComputedStyle(icon).maskImage.startsWith('url("data:'), clear: icon.getBoundingClientRect().right < words.getBoundingClientRect().left }
+  })
+  assert.deepEqual(seen, { problems: [], keys: ['~Icons', '#a', '#b', '#a>b'], drawn: true, clear: true })
+  await page.close()
+})
+
 test('what is undecided or unchecked looks it, and the check does not trip over that', { timeout: 60000 }, async () => {
   const boxes = (lang) => `<h1>${lang}</h1><div class="row"><div class="box" id="a">A</div><div class="box" id="b" data-state="undecided">B</div><div class="db" id="c" data-state="unchecked">C</div></div><tb-link from="a" to="b"></tb-link><tb-link from="a" to="c" data-tone="red"></tb-link>`
   for (const [slug, title, word] of [['state-en', 'Orders', '"not checked"'], ['state-ja', 'ちゅうもん', '"未確認"']]) {
