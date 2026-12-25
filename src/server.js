@@ -93,6 +93,12 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       }
     }
     const me = { slugs, check: () => {
+      const gone = slugs.find((s) => !store.has(s))
+      if (gone) {
+        clearTimeout(timer)
+        watchers.delete(me)
+        return json(res, { error: `Board "${gone}" was deleted, so nobody will comment on it. Stop waiting for it` }, 410)
+      }
       const threads = store.unread(slugs)
       if (threads.length) finish(threads)
     } }
@@ -157,6 +163,10 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done)(?:\/(\d+))?)?$/) ?? []
     if (slug) {
       if (method === 'GET' && !rest) return json(res, view(store.get(slug)))
+      if (method === 'DELETE' && !rest) {
+        json(res, store.remove(slug))
+        return emit(slug)
+      }
       if (method === 'GET' && rest === 'source') {
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' })
         return res.end(store.source(slug, id ? Number(id) : store.get(slug).versions.at(-1).n))

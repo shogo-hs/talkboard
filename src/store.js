@@ -23,6 +23,7 @@ const text = (value, name, max) => {
 export class Store {
   constructor(dir) {
     this.dir = join(dir, 'boards')
+    this.bin = join(dir, 'deleted')
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
   }
 
@@ -74,6 +75,16 @@ export class Store {
       board.updated = now
     }
     return this.#save(board)
+  }
+
+  /** Out of sight, but kept: the comments in it cannot be drawn again. Returns the folder; moving it back restores the board. */
+  remove(slug) {
+    this.get(slug)
+    mkdirSync(this.bin, { recursive: true, mode: 0o700 })
+    // ponytail: nothing empties this folder; delete old ones by age if boards ever get big.
+    const kept = join(this.bin, `${slug}-${new Date().toISOString().replace(/\D/g, '')}`)
+    renameSync(this.#path(slug), kept)
+    return { from: this.#path(slug), kept }
   }
 
   #thread(board, id) {

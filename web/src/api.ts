@@ -12,8 +12,8 @@ export class Failed extends Error {
   }
 }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+async function call<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
+  const res = await fetch(path, body === undefined ? { method } : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   if (!res.ok) throw new Failed(res.status)
   return res.json()
 }
@@ -23,6 +23,8 @@ export const listBoards = () => call<Listed[]>('/api/boards')
 export const getBoard = (slug: string) => call<Board>(at(slug))
 export const sendComments = (slug: string, comments: Draft[]) => call<Board>(`${at(slug)}/comments`, { comments })
 export const settle = (slug: string, id: number, done: boolean) => call<Board>(`${at(slug)}/done/${id}`, { done })
+/** Also forgets what this browser kept for the board, so that a new one with the same name starts clean. */
+export const deleteBoard = (slug: string) => call(at(slug), undefined, 'DELETE').then(() => ['seen', 'kept'].forEach((k) => localStorage.removeItem(`talkboard-${k}-${slug}`)))
 
 /** Calls `onChange` when a board changes and after every reconnection, since events sent meanwhile are gone. */
 export function follow(onChange: () => void, onLine: (up: boolean) => void) {

@@ -1,7 +1,7 @@
 // The agent's side, as the agent runs it.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -52,6 +52,24 @@ test('a comment answered after `comments` does not come again, but words written
   talkboard.store.comment('twice', [{ thread: 1, text: 'One more thing' }])
   await run('reply', 'twice/1', 'An answer to the first')
   assert.match((await run('wait', 'twice', '--timeout', '1')).out, /One more thing/, 'an answer does not swallow what the agent has not seen')
+})
+
+test('a deleted board leaves the list, ends the wait, and can be brought back', async () => {
+  for (const slug of ['old', 'other']) talkboard.store.show(slug, { source: `<p>${slug}</p>`, title: slug })
+  talkboard.store.comment('old', [{ text: 'Keep this' }])
+  await run('comments', 'old'), await run('reply', 'old/1', 'Yes')
+  const waiting = run('wait', 'old'), elsewhere = run('wait', 'other')
+  await new Promise((r) => setTimeout(r, 700))
+  const { out } = await run('delete', 'old')
+  assert.match((await waiting).err, /"old" was deleted/)
+  assert.doesNotMatch((await run('list')).out, /^old /m)
+  assert.equal((await run('delete', 'old')).code, 1)
+  await fetch(`${env.TALKBOARD_URL}/api/boards/other/comments`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comments: [{ text: 'Still here' }] }) })
+  assert.match((await elsewhere).out, /Still here/, 'an agent waiting on another board notices nothing')
+
+  const [, kept, from] = out.match(/move (.+) to (.+)\n/)
+  renameSync(kept, from)
+  assert.equal(talkboard.store.get('old').threads[0].messages[0].text, 'Keep this')
 })
 
 test('a board with a broken arrow is not published', { timeout: 60000 }, async () => {

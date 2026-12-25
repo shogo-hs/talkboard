@@ -107,6 +107,34 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await page.close()
 })
 
+test('a person deletes a board from the list, and one with the same name starts clean', { timeout: 60000 }, async () => {
+  const draw = (text) => talkboard.store.show('wiped', { source: `<div class="box" id="a">${text}</div>`, title: 'Wiped board' })
+  draw('one'), draw('two')
+  const context = await browser.newContext({ ...SCREENS.phone, locale: 'en-US' }), page = await context.newPage(), open = await context.newPage()
+  page.setDefaultTimeout(5000)
+  await open.goto(`${base}/wiped`)
+  await open.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+  await page.goto(base)
+  await page.bringToFront() // behind another page the dialog moves at one frame a second
+  const button = page.getByRole('button', { name: 'Delete: Wiped board' }), dialog = page.getByRole('alertdialog')
+  await button.click()
+  if (shots) await page.waitForTimeout(500), await page.screenshot({ path: join(shots, 'delete-ask.png') })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  assert.ok(talkboard.store.has('wiped'))
+  await button.click()
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await button.waitFor({ state: 'detached' })
+  assert.equal(talkboard.store.has('wiped'), false)
+  await open.getByText('This board was deleted').waitFor()
+
+  draw('new')
+  await open.reload()
+  await open.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+  await fetch(`${base}/api/boards/wiped`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: '<div class="box" id="a">newer</div>' }) })
+  await open.getByRole('button', { name: 'See changes 1' }).waitFor()
+  await context.close()
+})
+
 test('an icon is part of its box: nothing extra to point at, and it leaves the words alone', { timeout: 60000 }, async () => {
   talkboard.store.show('icons', { source: '<h1 icon="book">Icons</h1><div class="row"><div class="box" id="a" icon="database"><strong>A</strong>words</div><div class="box" id="b">B</div></div><tb-link from="a" to="b"></tb-link>', title: 'Icons' })
   const page = await browser.newPage({ ...SCREENS.phone })

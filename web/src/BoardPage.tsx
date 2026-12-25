@@ -40,6 +40,8 @@ export function BoardPage({ slug }: { slug: string }) {
 
   const latest = board?.versions.at(-1)?.n
   const shown = chosen ?? latest
+  // A deleted board drawn again under the same name starts from version 1.
+  useEffect(() => void (latest && seen > latest && setSeen(latest)), [latest, seen, setSeen])
   // What changed is measured from the version this person last saw, fixed when a version opens.
   const src = useMemo(() => shown && `/frame/${encodeURIComponent(slug)}/${shown}${seen && seen < shown ? `?since=${seen}` : ''}`, [slug, shown]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setDrawn(undefined), [src])

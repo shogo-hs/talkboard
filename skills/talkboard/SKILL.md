@@ -99,7 +99,10 @@ talkboard comments [board…] [--all]                                 open threa
 talkboard source <board> [version]                                  what is on the board now
 talkboard icons <word…>                                             names for icon="…"
 talkboard list                                                      all boards
+talkboard delete <board…>                                           take boards off the list
 ```
+
+A whiteboard is wiped when it is done with. Once the design is settled, ask whether the board can go, and delete it when the person agrees. Delete only the boards they agreed to: others in the list may belong to another agent's work. The files are kept in the `deleted` folder next to `boards` in the data folder (`~/.local/share/talkboard` unless `TALKBOARD_HOME` is set). To bring a board back, move its folder to `boards/<name>`, without the digits at the end.
 
 Start a new session on an old board with `talkboard source` and `talkboard comments`, so you redraw what is there instead of starting over.
 
@@ -116,6 +119,7 @@ POST /api/boards/checkout/replies/3  {"text": "…", "done": false}
 GET  /api/comments?board=checkout    open threads again, without waiting
 GET  /api/boards/checkout            versions and threads
 GET  /api/boards/checkout/source     the board as text
+DELETE /api/boards/checkout          takes it off the list
 ```
 
 Send bodies as `application/json`. This way skips the check, so keep the board simple.

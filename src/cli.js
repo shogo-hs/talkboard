@@ -23,6 +23,7 @@ const HELP = `talkboard — draw a board, let a person point at it, read what th
   talkboard source <board> [version]                                  print the source of a board
   talkboard icons <word…>                                             names to use in icon="…"
   talkboard list                                                      boards and their addresses
+  talkboard delete <board…>                                           take boards off the list; their files are kept in a folder
   talkboard serve [--host 127.0.0.1] [--port ${PORT}] [--public-url https://…] [--no-key]
   talkboard url                                                       addresses to open, with the key
   talkboard guide [--skill]                                           how to draw a good board (read this first); --skill prints it as a SKILL.md
@@ -212,6 +213,15 @@ const commands = {
     await ready()
     const boards = await call('/api/boards')
     say(boards.length ? boards.map((b) => `${b.slug}  v${b.versions.length}  ${b.open} open  ${b.title}\n  ${addressOf(b)}`).join('\n') : 'No boards yet.')
+  },
+
+  async delete(boards) {
+    if (!boards.length) throw new Stop('Which board? talkboard delete <board>')
+    await ready()
+    for (const slug of boards) {
+      const { from, kept } = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'DELETE' })
+      say(`deleted ${slug}. To bring it back, move ${kept} to ${from}`)
+    }
   },
 
   async serve(_, o) {
