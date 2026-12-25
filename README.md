@@ -1,0 +1,122 @@
+# talkboard
+
+[English](README.en.md)
+
+コーディングエージェントと、図を見ながら設計を話し合うためのホワイトボードです。エージェントが図を描き、あなたはスマホか PC で開いて、気になる物を押してコメントします。エージェントはそれを読んで、返事をし、図を描き直します。
+
+![図の中の「未払いの注文」を押すと、右にコメントと返事が並ぶ。描き直された所は点線で囲まれている](docs/pc-answer.ja.png)
+
+<img src="docs/phone-comment.ja.png" alt="スマホでは箱が縦に並び直し、下にコメント欄が出る" width="300">
+
+- **場所を言葉で説明しなくてよい。** 箱、矢印、図の中の文字、どれでも押せばそこにコメントが付きます。描き直してもコメントは同じ物に付いたままです。
+- **スマホで読める。** 狭い画面では箱が縦に並び直し、矢印も引き直されます。
+- **決まっていない所が分かる。** まだ決めていない物は手描き風に、エージェントが確かめていない物は灰色で「未確認」と出ます。
+- **変わった所が分かる。** 前に見た版から変わった物を点線で囲みます。前の版も全部残ります。
+- **MCP は要らない。** エージェントは `talkboard` コマンドを打つだけです。コマンドが使えない環境からは HTTP で同じことができます。
+
+## 使い始める
+
+Node.js 22 以上が要ります。
+
+```bash
+npm install -g https://github.com/shogo-hs/talkboard/releases/latest/download/talkboard.tgz
+```
+
+エージェントに使い方を渡します。Claude Code なら、スキルとして置きます。
+
+```bash
+mkdir -p ~/.claude/skills/talkboard && talkboard guide --skill > ~/.claude/skills/talkboard/SKILL.md
+```
+
+ほかのエージェントには、`AGENTS.md` などに次の 1 行を足します。
+
+```
+設計や仕組みの説明を図で見せるときは、先に `talkboard guide` を読み、その手順で描く。
+```
+
+あとは「注文の流れを talkboard で図にして」のように頼むと、エージェントが図を描いて、開くアドレスを返します。
+
+エージェントなしで試すときは、[例の図](examples/checkout.ja.html)を出してみてください。
+
+```bash
+talkboard show checkout.ja.html
+```
+
+## 1 回の流れ
+
+```mermaid
+sequenceDiagram
+  participant A as エージェント
+  participant E as talkboard
+  participant P as あなた
+  A->>E: talkboard show checkout.html
+  E-->>A: PC とスマホの画像、重なりや小さい字の指摘
+  A->>P: アドレス
+  A->>E: talkboard wait checkout
+  P->>E: 物を押してコメント
+  E-->>A: どの物への、どんなコメントか
+  A->>E: talkboard reply（返事）と talkboard show（描き直し）
+  E-->>P: 返事と、変わった所
+```
+
+`talkboard show` は、見せる前に図を Chrome で開いて検査します。文字の重なり、小さすぎる字、箱を突き抜ける矢印、スマホで切れる図を見つけて、エージェントに直させます。Chrome か Chromium が無いときは、検査だけを省きます。
+
+## 図の書き方
+
+図は HTML 1 枚です。箱を HTML で書き、矢印は「どれからどれへ」だけを書きます。座標は要りません。
+
+```html
+<h1>注文は支払いの前に残す</h1>
+<div class="row">
+  <div class="box" id="api"><strong>注文 API</strong>在庫を見て、注文を残す</div>
+  <div class="db" id="orders">注文の記録</div>
+</div>
+<tb-link from="api" to="orders">「未払い」で残す</tb-link>
+```
+
+同じ図に、Mermaid（`<pre class="mermaid">`）とインラインの SVG も混ぜられます。`.mmd` と `.svg` のファイルもそのまま出せます。書き方の全部は `talkboard guide` にあります。
+
+この形にしたのは、同じ題材 2 つを 4 つの形式で 2 回ずつエージェントに描かせて比べた結果です。スマホの幅（390px）で開くと、横長の図は Mermaid・SVG・Eraser Diagrams のどれでも左端しか見えず、この形だけが全体を読めました。PC では SVG がいちばん整っていましたが、書く量はこの形の約 4 倍でした（1 枚あたりの出力トークンの平均で、約 3,800 と約 970）。
+
+## スマホから開く
+
+サーバーは、何もしなければ `127.0.0.1` だけで待ちます。同じマシンの外から開くには、次のどちらかを選びます。
+
+**同じ Wi-Fi の中で開く。** 表示されるアドレスに鍵が付いています。1 回開けば、その端末は覚えます。通信は暗号化されないので、信用できるネットワークだけで使ってください。
+
+```bash
+talkboard serve --host 0.0.0.0
+```
+
+**Tailscale などの HTTPS のプロキシを通す。** こちらを勧めます。
+
+```bash
+tailscale serve --bg --https=8456 http://127.0.0.1:4870
+talkboard serve --public-url https://<マシンの名前>.<tailnet>.ts.net:8456
+```
+
+プロキシの側で開ける人が決まっているなら、`--no-key` を付けると鍵を省けます。付けると、そのアドレスに届く人は誰でも読み書きできます。
+
+別のマシンのエージェントからは、`TALKBOARD_URL='https://…/?key=…'` を渡すと同じサーバーを使えます。
+
+## 安全について
+
+- 図の中の script は動きません。図は、外と通信できない枠（iframe の sandbox と CSP）の中に表示します。
+- `127.0.0.1` 以外から来た要求には鍵が要ります。ほかのサイトからの書き込みは断ります。
+- 図とコメントは `~/.local/share/talkboard` に普通のファイルで残ります（`TALKBOARD_HOME` で変えられます）。外には何も送りません。
+
+## まだできないこと
+
+- 手書きで線を引くこと、箱を動かすこと
+- 返事が来たときの通知
+- 複数の人の区別。コメントはどれも同じ「あなた」になります
+
+## 開発
+
+```bash
+npm ci
+npm run build   # 画面を dist/ に作る
+npm test        # ブラウザーでの通しも流れる。Chrome か Chromium が要る
+```
+
+[MIT License](LICENSE)

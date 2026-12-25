@@ -1,0 +1,405 @@
+// Runs inside the sandboxed board frame: draws Mermaid and arrows, finds what was pointed at, shows marks, reports problems.
+import { cutsBox, pathData, placeLabel, route } from './route.js'
+
+const root = document.getElementById('tb-board')
+const data = JSON.parse(document.getElementById('tb-data').textContent)
+const NS = 'http://www.w3.org/2000/svg'
+const SOLID = '.box, .db, .person, .note'
+const AUTO = `${SOLID}, .group, h1, h2, h3, p, li, th, td, figure, img, text, .edgeLabel, .messageText, .tb-label`
+const problems = []
+const problem = (kind, message, level = 'warn') => problems.push({ kind, level, message })
+const clean = (s) => (s ?? '').replace(/\s+/g, ' ').trim()
+const short = (s, n = 40) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+const tell = (msg) => parent !== window && parent.postMessage({ tb: 1, ...msg }, '*')
+
+// ---------------------------------------------------------------- names: every object a person can point at gets a key
+
+const internals = 'defs *, marker *, clipPath *, mask *, pattern *, style, script, template, tb-link, #tb-lines, #tb-lines path:not([data-link])'
+const DRAWN = 'g.node, g.cluster, g.actor-top, g.actor-bottom, g.mindmap-node'
+const mermaidName = (el) => el.dataset?.id?.replace(/^n:/, '') ?? el.id.match(/(?:flowchart|state|entity|classId|requirement)-(.+?)-\d+$/)?.[1] ?? el.id.replace(/^tb-mermaid-\d+-/, '')
+
+/** Gives [key, element] pairs. Explicit ids win, so comments survive redraws; other text is addressed by its words. */
+function* objects(scope) {
+  const seen = new Map()
+  const unique = (key) => {
+    const n = (seen.get(key) ?? 0) + 1
+    seen.set(key, n)
+    return n === 1 ? key : `${key}@${n}`
+  }
+  for (const el of scope.querySelectorAll('*')) {
+    if (el.matches(internals) || el.closest('#tb-marks')) continue
+    const drawn = el.closest('.mermaid svg')
+    if (drawn) {
+      if (el.matches(DRAWN) && mermaidName(el)) yield [unique('#' + mermaidName(el)), el]
+      else if (el.matches('text, .edgeLabel, .messageText') && clean(el.textContent) && !el.parentElement.closest(`${DRAWN}, .edgeLabel, text`)) yield [unique('~' + short(clean(el.textContent), 60)), el]
+      continue
+    }
+    if (el.dataset?.link) yield [unique('#' + el.dataset.link), el]
+    else if (el.id && !el.matches('pre.mermaid')) yield [unique('#' + el.id), el]
+    else if (el.matches(AUTO) && !el.parentElement.closest(`${SOLID}, li, td, th, text, g[id]`)) {
+      const words = clean(el.matches('.group') ? el.querySelector('h3')?.textContent : el.getAttribute('alt') ?? el.textContent)
+      if (words) yield [unique('~' + short(words, 60)), el]
+    }
+  }
+}
+
+const labelOf = (el) => {
+  const head = el.getAttribute('aria-label') ?? el.getAttribute('alt') ?? el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > strong, :scope > title')?.textContent
+  return short(clean(head || el.textContent) || el.id)
+}
+
+// ---------------------------------------------------------------- mermaid
+
+async function drawMermaid() {
+  const blocks = [...root.querySelectorAll('pre.mermaid, div.mermaid')]
+  if (!blocks.length) return
+  const css = getComputedStyle(document.documentElement)
+  const probe = document.body.appendChild(document.createElement('i'))
+  const color = (name) => {
+    probe.style.color = `var(${name})`
+    return getComputedStyle(probe).color
+  }
+  window.mermaid.initialize({
+    startOnLoad: false, securityLevel: 'strict', theme: 'base', fontFamily: css.fontFamily,
+    flowchart: { useMaxWidth: false, padding: 14 }, sequence: { useMaxWidth: false }, er: { useMaxWidth: false }, state: { useMaxWidth: false }, class: { useMaxWidth: false },
+    themeVariables: {
+      fontSize: '16px', background: color('--paper'), primaryColor: color('--gray-bg'), primaryTextColor: color('--ink'), primaryBorderColor: color('--line'),
+      secondaryColor: color('--blue-bg'), tertiaryColor: color('--ground'), lineColor: color('--line'), textColor: color('--ink'),
+      noteBkgColor: color('--amber-bg'), noteTextColor: color('--ink'), noteBorderColor: color('--amber'), edgeLabelBackground: color('--paper'), clusterBkg: color('--ground'), clusterBorder: color('--edge'),
+    },
+  })
+  probe.remove()
+  for (const [i, block] of blocks.entries()) {
+    const text = block.textContent
+    const holder = document.createElement('div')
+    holder.className = 'mermaid'
+    try {
+      holder.innerHTML = (await window.mermaid.render(`tb-mermaid-${i}`, text)).svg
+    } catch (e) {
+      holder.className = 'tb-error'
+      holder.textContent = `Mermaid: ${e.message}`
+      problem('mermaid', `Mermaid block ${i + 1} does not parse: ${e.message}`, 'error')
+      document.getElementById(`dez-mermaid-${i}`)?.remove()
+    }
+    block.replaceWith(holder)
+  }
+}
+
+/** Drawings shrink to fit, but not below 75% of their size: past that they scroll sideways. */
+function keepReadable() {
+  for (const svg of root.querySelectorAll('svg')) {
+    if (svg.parentElement.closest(`svg, ${SOLID}`)) continue
+    const { width = 0 } = svg.viewBox?.baseVal ?? {}
+    if (width < 300) continue
+    if (!svg.closest('.mermaid')) {
+      const holder = document.createElement('div')
+      holder.className = 'tb-scroll'
+      svg.replaceWith(holder)
+      holder.append(svg)
+    }
+    svg.removeAttribute('height')
+    svg.style.cssText += `; width: ${width}px; height: auto; max-width: max(100%, ${width * 0.75}px)`
+  }
+}
+
+// ---------------------------------------------------------------- arrows
+
+const box = (el, r = el.getBoundingClientRect()) => {
+  const o = root.getBoundingClientRect()
+  return { x: r.x - o.x, y: r.y - o.y, w: r.width, h: r.height, el }
+}
+/** A heading is as wide as its row; only its words are in the way of an arrow. */
+const wordsBox = (el) => {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  return box(el, range.getBoundingClientRect())
+}
+const find = (id) => document.getElementById(id) ?? [...root.querySelectorAll('.mermaid g.node')].find((n) => mermaidName(n) === id)
+
+/** Widens the gaps of a row until the labels of its arrows fit between the boxes. */
+function makeRoom() {
+  for (const link of root.querySelectorAll('tb-link')) {
+    const [a, b] = [find(link.getAttribute('from')), find(link.getAttribute('to'))]
+    let row = a?.closest('.row')
+    while (row && !row.contains(b)) row = row.parentElement.closest('.row')
+    if (!row || !clean(link.innerHTML) || [...row.children].some((c) => c.contains(a) && c.contains(b))) continue
+    const label = root.appendChild(document.createElement('div'))
+    label.className = 'tb-label'
+    label.innerHTML = link.innerHTML
+    const need = label.offsetWidth + 44
+    label.remove()
+    if (need > parseFloat(getComputedStyle(row).columnGap)) row.style.columnGap = `${need}px`
+  }
+}
+
+let wired = [] // the points of every arrow, for the checks
+
+function drawLinks(first) {
+  root.querySelector('#tb-lines')?.remove()
+  root.querySelectorAll('.tb-label').forEach((el) => el.remove())
+  const links = [...root.querySelectorAll('tb-link')]
+  if (!links.length) return
+  const layer = root.appendChild(document.createElementNS(NS, 'svg'))
+  layer.id = 'tb-lines'
+  layer.setAttribute('width', root.clientWidth)
+  layer.setAttribute('height', root.scrollHeight)
+  const solids = [...root.querySelectorAll(`${SOLID}, h1, h2, h3, p, li, table, .tb-scroll, div.mermaid`)].filter((el) => !el.parentElement.closest(`${SOLID}, li, table`)).map((el) => (el.matches('h1, h2, h3, p') ? wordsBox(el) : box(el)))
+  const wires = [], labels = [], todo = [], named = []
+  for (const link of links) {
+    const [from, to] = [link.getAttribute('from'), link.getAttribute('to')]
+    const [a, b] = [find(from), find(to)]
+    if (!a || !b) {
+      if (first) problem('link', `Arrow ${from} → ${to}: there is no object with id "${a ? to : from}"`, 'error')
+      continue
+    }
+    const [A, B] = [box(a), box(b)]
+    todo.push({ link, a, b, A, B, far: Math.hypot(A.x + A.w / 2 - B.x - B.w / 2, A.y + A.h / 2 - B.y - B.h / 2) })
+  }
+  for (const { link, a, b, A, B } of todo.sort((p, q) => p.far - q.far)) {
+    const [from, to] = [link.getAttribute('from'), link.getAttribute('to')]
+    const walls = solids.filter(({ el }) => !el.contains(a) && !el.contains(b) && !a.contains(el) && !b.contains(el))
+    const pts = route(A, B, walls, wires, root.clientWidth)
+    if (!pts) continue
+    wires.push(pts)
+    const name = link.id || `${from}>${to}`
+    const wire = layer.appendChild(document.createElementNS(NS, 'path'))
+    wire.setAttribute('d', pathData(pts))
+    wire.setAttribute('class', `wire${link.hasAttribute('dashed') ? ' dashed' : ''}`)
+    wire.dataset.wire = name
+    // An arrow takes its own tone, or else looks as unsettled as what it touches.
+    const state = a.dataset.state ?? b.dataset.state
+    const looks = link.dataset.tone ? { tone: link.dataset.tone } : state ? { state } : {}
+    const heads = [[pts.at(-2), pts.at(-1)], ...(link.hasAttribute('both') ? [[pts[1], pts[0]]] : [])]
+    for (const [p, q] of heads) {
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = [(q[0] - p[0]) / len, (q[1] - p[1]) / len]
+      const head = layer.appendChild(document.createElementNS(NS, 'path'))
+      head.setAttribute('class', 'head')
+      head.setAttribute('d', `M${q}L${[q[0] - u[0] * 11 - u[1] * 6, q[1] - u[1] * 11 + u[0] * 6]}L${[q[0] - u[0] * 11 + u[1] * 6, q[1] - u[1] * 11 - u[0] * 6]}Z`)
+      Object.assign(head.dataset, looks)
+    }
+    Object.assign(wire.dataset, looks)
+    if (first) for (const w of walls) {
+      if (pts.slice(1).some((p, i) => cutsBox([pts[i], p], w, -2))) problem('crossing', `Arrow ${name} runs across "${labelOf(w.el)}". Move the objects or leave a gap`)
+    }
+    if (!clean(link.innerHTML)) {
+      const hit = layer.appendChild(document.createElementNS(NS, 'path'))
+      hit.setAttribute('d', pathData(pts))
+      hit.setAttribute('class', 'hit')
+      hit.setAttribute('aria-label', `${labelOf(a)} → ${labelOf(b)}`)
+      hit.dataset.link = name
+    } else named.push({ link, name, pts })
+  }
+  wired = wires
+  const lines = wires.flatMap((pts) => pts.slice(1).map((p, i) => ({ x: Math.min(p[0], pts[i][0]) - 3, y: Math.min(p[1], pts[i][1]) - 3, w: Math.abs(p[0] - pts[i][0]) + 6, h: Math.abs(p[1] - pts[i][1]) + 6, pts })))
+  for (const { link, name, pts } of named) {
+    const label = root.appendChild(document.createElement('div'))
+    label.className = 'tb-label'
+    label.innerHTML = link.innerHTML
+    label.dataset.link = name
+    const w = label.offsetWidth, h = label.offsetHeight
+    const at = placeLabel(pts, w, h, solids, [...labels, ...lines.filter((l) => l.pts !== pts)], root.clientWidth)
+    if (at.beside) label.classList.add('beside')
+    label.style.left = `${at.x - w / 2}px`
+    label.style.top = `${at.y - h / 2}px`
+    labels.push({ x: at.x - w / 2, y: at.y - h / 2, w, h })
+  }
+}
+
+// ---------------------------------------------------------------- what changed since the previous version
+
+function signatures(html) {
+  const doc = new DOMParser().parseFromString(`<div id="tb-board">${html}</div>`, 'text/html')
+  const map = new Map()
+  const list = [...objects(doc.getElementById('tb-board'))]
+  const own = new Set(list.map(([, el]) => el))
+  for (const [key, el] of list) {
+    const copy = el.cloneNode(true)
+    const inner = [...el.querySelectorAll('*')], innerCopy = [...copy.querySelectorAll('*')]
+    inner.forEach((child, i) => own.has(child) && innerCopy[i].remove())
+    map.set(key, clean(copy.outerHTML))
+  }
+  for (const link of doc.querySelectorAll('tb-link')) map.set(`#${link.id || `${link.getAttribute('from')}>${link.getAttribute('to')}`}`, clean(link.outerHTML))
+  const mermaid = [...doc.querySelectorAll('.mermaid')].flatMap((el) => el.textContent.split(/\n|<?[-=.]+[-=.>)]+/).map(clean))
+  return { map, mermaid }
+}
+
+function changedKeys() {
+  if (data.prev == null) return []
+  const [now, was] = [signatures(data.source), signatures(data.prev)]
+  return [...objects(root)].filter(([key, el]) => {
+    if (el.closest('.mermaid')) {
+      // ponytail: a Mermaid node counts as changed when the pieces of text naming it differ (split at lines and arrows); parse both diagrams if this marks too much.
+      const word = key.slice(1).replace(/@\d+$/, '')
+      const lines = (m) => m.filter((l) => l.split(/[^\p{L}\p{N}_]+/u).includes(word) || l.includes(word) && key[0] === '~').sort().join('\n')
+      return lines(now.mermaid) !== lines(was.mermaid)
+    }
+    return now.map.get(key) !== was.map.get(key)
+  }).map(([key]) => key)
+}
+
+// ---------------------------------------------------------------- checks an agent cannot do by eye
+
+export function check() {
+  const found = [...problems]
+  const add = (kind, message) => found.push({ kind, level: 'warn', message })
+  const origin = root.getBoundingClientRect()
+  const texts = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let node; (node = walker.nextNode()); ) {
+    const el = node.parentElement
+    if (!clean(node.data) || el.closest('tb-link, style, script, template, title, desc, #tb-marks') || getComputedStyle(el).visibility === 'hidden') continue
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const rects = [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1)
+    for (const r of rects) texts.push({ el, r, text: short(clean(node.data), 30) })
+    const svg = el.closest('svg')
+    const scale = svg ? Math.abs(el.getScreenCTM?.()?.d ?? svg.getScreenCTM()?.d ?? 1) : 1
+    const size = parseFloat(getComputedStyle(el).fontSize) * scale
+    if (rects.length && size < 11) add('small', `"${short(clean(node.data), 30)}" is only ${size.toFixed(1)}px on a ${innerWidth}px screen`)
+  }
+  const told = new Set()
+  for (const [i, a] of texts.entries()) for (const b of texts.slice(i + 1)) {
+    if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue
+    const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top)
+    if (w > 2 && h > 4 && !told.has(a.text + b.text)) {
+      told.add(a.text + b.text)
+      add('overlap', `Text "${a.text}" overlaps "${b.text}"`)
+    }
+  }
+  for (const el of root.querySelectorAll(SOLID)) {
+    if (el.scrollWidth > el.clientWidth + 2) add('overflow', `The content of "${labelOf(el)}" is wider than its box`)
+  }
+  const solids = [...root.querySelectorAll('.box, .db, .person')]
+  for (const label of root.querySelectorAll('.tb-label')) {
+    const l = label.getBoundingClientRect()
+    for (const el of solids) {
+      const r = el.getBoundingClientRect()
+      const w = Math.min(l.right, r.right) - Math.max(l.left, r.left), h = Math.min(l.bottom, r.bottom) - Math.max(l.top, r.top)
+      if (w > 4 && h > 4) add('overlap', `Arrow label "${labelOf(label)}" covers "${labelOf(el)}". Shorten it or widen the gap`)
+    }
+  }
+  for (const label of root.querySelectorAll('.tb-label.beside')) {
+    const b = box(label)
+    if (wired.some((pts) => pts.slice(1).some((p, i) => cutsBox([pts[i], p], b, -2)))) add('strike', `An arrow runs through the label "${labelOf(label)}". Shorten it or widen the gap`)
+  }
+  // Lines drawn over words, unless something opaque sits between them.
+  const opaque = (el) => {
+    const s = getComputedStyle(el)
+    const paint = el instanceof SVGElement && !(el instanceof SVGSVGElement) ? s.fill : s.backgroundColor
+    return !/^(none|transparent)|, 0\)$|\/ 0\)$/.test(paint)
+  }
+  for (const line of root.querySelectorAll('svg path, svg line, svg polyline')) {
+    const s = getComputedStyle(line)
+    if (line.closest('defs, marker, #tb-lines') || s.stroke === 'none' || (line.tagName !== 'line' && s.fill !== 'none')) continue
+    const m = line.getScreenCTM(), len = line.getTotalLength?.() ?? 0
+    if (!m || !len) continue
+    const hit = new Set()
+    for (let d = 6; d < len - 6; d += 5) {
+      const p = line.getPointAtLength(d).matrixTransform(m)
+      for (const t of texts) {
+        if (hit.has(t) || p.x < t.r.left + 2 || p.x > t.r.right - 2 || p.y < t.r.top + 4 || p.y > t.r.bottom - 4) continue
+        const stack = document.elementsFromPoint(p.x, p.y), at = stack.indexOf(line)
+        if (at < 0 || stack.slice(0, at).some((el) => !['text', 'tspan'].includes(el.tagName) && opaque(el))) continue
+        hit.add(t)
+        add('strike', `A line runs through the text "${t.text}"`)
+      }
+    }
+  }
+  if (document.documentElement.scrollWidth > innerWidth + 2) add('wide', `The board is ${document.documentElement.scrollWidth}px wide on a ${innerWidth}px screen, so the whole page scrolls sideways`)
+  for (const el of root.querySelectorAll('.tb-scroll, div.mermaid')) {
+    if (el.scrollWidth > el.clientWidth * 1.15) add('sideways', `Only the left ${Math.round((el.clientWidth / el.scrollWidth) * 100)}% of a drawing shows on a ${innerWidth}px screen. Boxes with <tb-link> stack to fit; a drawing does not`)
+  }
+  for (const t of texts) {
+    if (!t.el.closest('.tb-scroll, .mermaid, #tb-lines') && (t.r.left < -1 || t.r.right > Math.max(innerWidth, document.documentElement.scrollWidth) + 1)) add('cut', `"${t.text}" is cut off at the edge of the screen`)
+  }
+  const ids = [...root.querySelectorAll('[id]')].filter((el) => !el.closest('.mermaid, #tb-lines')).map((el) => el.id)
+  for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) found.push({ kind: 'id', level: 'error', message: `The id "${id}" is used more than once; comments and arrows need unique ids` })
+  return { problems: found, objects: [...objects(root)].map(([key, el]) => ({ key, label: labelOf(el) })), height: Math.ceil(root.scrollHeight), top: origin.top }
+}
+
+// ---------------------------------------------------------------- pointing and marks
+
+const state = { marks: [], picked: null, changed: [], showChanged: false }
+const byKey = () => new Map(objects(root))
+
+function paint() {
+  const map = byKey()
+  root.querySelectorAll('.tb-picked, .tb-changed').forEach((el) => el.classList.remove('tb-picked', 'tb-changed'))
+  if (state.showChanged) for (const key of state.changed) map.get(key)?.classList.add('tb-changed')
+  map.get(state.picked)?.classList.add('tb-picked')
+  root.querySelector('#tb-marks')?.remove()
+  const layer = root.appendChild(document.createElement('div'))
+  layer.id = 'tb-marks'
+  const used = []
+  for (const mark of state.marks) {
+    const el = map.get(mark.key)
+    if (!el) continue
+    const r = box(el)
+    const pin = layer.appendChild(document.createElement('button'))
+    pin.className = `tb-pin${mark.answered ? ' answered' : ''}`
+    pin.textContent = `${mark.answered ? '↩ ' : ''}${mark.count}`
+    pin.setAttribute('aria-label', mark.title)
+    const x = Math.min(Math.max(r.x + r.w - 4, 18), root.clientWidth - 18)
+    let y = Math.max(r.y, 16)
+    while (used.some(([u, v]) => Math.abs(u - x) < 26 && Math.abs(v - y) < 26)) y += 28
+    used.push([x, y])
+    pin.style.left = `${x}px`
+    pin.style.top = `${y}px`
+    pin.addEventListener('click', (e) => {
+      e.stopPropagation()
+      tell({ type: 'pick', key: mark.key, label: labelOf(el) })
+    })
+  }
+}
+
+function listen() {
+  document.body.classList.add('tb-live')
+  const pick = (e) => {
+    const el = e.target.closest?.('[data-tb]')
+    if (e.target.closest?.('a[href], summary') || (e.type === 'click' && !getSelection().isCollapsed)) return
+    tell(el ? { type: 'pick', key: el.dataset.tb, label: labelOf(el) } : { type: 'pick', key: null })
+  }
+  document.addEventListener('click', pick)
+  document.addEventListener('keydown', (e) => e.key === 'Enter' && e.target.dataset?.tb && pick(e))
+  document.addEventListener('pointerover', (e) => {
+    root.querySelector('.tb-hover')?.classList.remove('tb-hover')
+    if (e.pointerType === 'mouse' && matchMedia('(hover: hover)').matches) e.target.closest?.('[data-tb]')?.classList.add('tb-hover')
+  })
+  addEventListener('message', ({ source, data: m }) => {
+    if (source !== parent || m?.tb !== 1) return
+    if (m.type === 'state') Object.assign(state, m.state)
+    if (m.type === 'scroll') return scrollTo(0, m.y)
+    root.querySelector('.tb-hover')?.classList.remove('tb-hover')
+    if (m.type === 'reveal') byKey().get(m.key)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    paint()
+  })
+  addEventListener('scroll', () => tell({ type: 'scroll', y: scrollY }), { passive: true })
+  let width = root.clientWidth
+  new ResizeObserver(() => {
+    if (root.clientWidth === width) return
+    width = root.clientWidth
+    layout(false)
+  }).observe(root)
+}
+
+function layout(first) {
+  drawLinks(first)
+  for (const [key, el] of objects(root)) {
+    el.dataset.tb = key
+    if (key[0] === '#') el.setAttribute('tabindex', '0')
+  }
+  paint()
+}
+
+await drawMermaid()
+keepReadable()
+await document.fonts.ready
+makeRoom()
+layout(true)
+state.changed = changedKeys()
+globalThis.talkboardCheck = check
+if (parent !== window) {
+  listen()
+  tell({ type: 'ready', keys: [...byKey().keys()], changed: state.changed, title: clean(root.querySelector('h1')?.textContent) })
+}
+document.documentElement.dataset.ready = '1'

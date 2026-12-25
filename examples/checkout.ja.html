@@ -1,0 +1,19 @@
+<h1>注文は支払いの前に残す。だから、支払いに失敗してもやり直せる</h1>
+<style>
+  .screen { border: 1.5px solid var(--edge); border-radius: 18px; width: 210px; padding: 14px; background: var(--paper); font-size: 14px; }
+  .screen b { display: block; font-size: 16px; margin-bottom: 6px; }
+  .screen .bad { color: var(--red); font-weight: 700; margin: 10px 0; }
+  .screen .go { background: var(--blue); color: var(--paper); border-radius: 8px; text-align: center; padding: 8px; font-weight: 700; }
+</style>
+<div class="row">
+  <div class="screen" id="screen"><b>海の図鑑 ほか 1 冊</b>¥3,200<div class="bad">カードが使えませんでした</div><div class="go">もう一度払う</div></div>
+  <div class="box" id="api"><strong>注文 API</strong>在庫を見て、注文を残す</div>
+  <div class="col">
+    <div class="db" id="orders">注文の記録</div>
+    <div class="box" id="pay" data-tone="amber"><strong>決済サービス</strong>他社のもの。止まることがある</div>
+  </div>
+</div>
+<tb-link from="screen" to="api">本を 2 冊</tb-link>
+<tb-link from="api" to="orders">「未払い」で残す</tb-link>
+<tb-link from="api" to="pay" dashed>¥3,200 を請求</tb-link>
+<div class="note" id="q-retry" data-tone="amber"><strong>「未払い」の注文は、いつまで残す？</strong><br>その間、在庫 2 冊はほかの人が買えない</div>

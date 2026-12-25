@@ -1,0 +1,126 @@
+// The whole loop in a real browser: point → comment → the agent reads it → redraws → the person sees what changed.
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import { chromium } from 'playwright-core'
+import { findBrowser, SCREENS } from '../src/look.js'
+import { createTalkboard } from '../src/server.js'
+
+const shots = process.env.TALKBOARD_SHOTS
+let dir, talkboard, base, browser
+const V1 = `<h1>Order flow</h1>
+<div class="row"><div class="box" id="api"><strong>Order API</strong>takes orders</div><div class="db" id="db">Orders</div><div class="box" id="board">Board</div></div>
+<tb-link from="api" to="db">writes</tb-link>
+<div style="height:700px"></div><p>Plain words can be pointed at too.</p>
+<svg viewBox="0 0 400 80"><g id="drawn"><rect width="120" height="60" x="4" y="4" fill="#ddd"/><text x="20" y="40">drawn</text></g></svg>
+<pre class="mermaid">flowchart LR
+  start[Start] --> stop[Stop]</pre>
+<script>document.title = 'hacked'; parent.postMessage({ tb: 1, type: 'pick', key: '#evil', label: 'evil' }, '*')</script>
+<img src="x" onerror="document.body.innerHTML = 'hacked'">`
+const V2 = V1.replace('takes orders', 'takes orders and checks stock').replace('stop[Stop]', 'stop[Finish]')
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'talkboard-e2e-'))
+  talkboard = createTalkboard({ dir })
+  await new Promise((r) => talkboard.server.listen(0, '127.0.0.1', r))
+  base = `http://127.0.0.1:${talkboard.server.address().port}`
+  browser = await chromium.launch({ executablePath: findBrowser() })
+})
+after(async () => {
+  await browser?.close()
+  talkboard.server.close()
+  talkboard.server.closeAllConnections()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name}`, { timeout: 60000 }, async () => {
+  const slug = `loop-${name}`
+  talkboard.store.show(slug, { source: V1, title: 'Order flow' })
+  const page = await browser.newPage({ ...screen, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const shot = (n) => shots && page.screenshot({ path: join(shots, `${name}-${n}.png`) })
+  await page.goto(`${base}/${slug}`)
+  const board = page.frameLocator('iframe')
+  await board.locator('html[data-ready]').waitFor({ state: 'attached' })
+  await shot('1-open')
+
+  // The board's own scripts never ran.
+  assert.equal(await page.getByLabel('Comment', { exact: true }).count(), 0)
+  assert.match(await board.locator('h1').innerText(), /Order flow/)
+
+  // Every kind of object can be pointed at.
+  const targets = { '#api': 'Order API', '#board': 'Board', '#db': 'Orders', '#drawn': 'drawn', '#stop': 'Stop', '#api>db': 'writes', '~Plain words can be pointed at too.': 'Plain words can be pointed at too.' }
+  for (const [key, label] of Object.entries(targets)) {
+    await board.locator(`[data-tb="${key}"]`).first().click()
+    await page.locator('aside h2', { hasText: label }).waitFor()
+    await page.getByRole('button', { name: 'Close' }).click()
+  }
+
+  await board.locator('[data-tb="#api"]').click()
+  await page.getByLabel('Comment').last().fill('Does it check the stock?')
+  await shot('2-write')
+  await page.getByRole('button', { name: 'Send later' }).click()
+  await page.reload()
+  await board.locator('html[data-ready]').waitFor({ state: 'attached' })
+  assert.equal(talkboard.store.get(slug).threads.length, 0, 'a kept comment is not sent')
+  await board.locator('[data-tb="#db"]').click()
+  await page.getByLabel('Comment').last().fill('Which database?')
+
+  const waiting = fetch(`${base}/api/wait?board=${slug}`).then((r) => r.json())
+  await page.getByText('Your agent is waiting').waitFor()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  const { threads } = await waiting
+  assert.deepEqual(threads.map((x) => [x.key, x.label, x.messages[0].text]), [['#api', 'Order API', 'Does it check the stock?'], ['#db', 'Orders', 'Which database?']])
+  await page.getByText('Read', { exact: false }).first().waitFor()
+
+  const json = (path, method, body) => fetch(`${base}/api/boards/${slug}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  await json('/replies/2', 'POST', { text: 'PostgreSQL, the one we already run.' })
+  await page.getByText('PostgreSQL, the one we already run.').waitFor()
+  await shot('3-answer')
+  await page.getByRole('button', { name: 'Close' }).click()
+  await board.locator('html').evaluate(() => scrollTo(0, 60))
+  await page.waitForTimeout(200)
+  await json('', 'PUT', { source: V2, note: 'API checks the stock' })
+  const changed = page.getByRole('button', { name: 'See changes 2' })
+  await changed.waitFor()
+  await board.locator('#api.tb-changed').waitFor()
+  assert.equal(await board.locator('.tb-changed').count(), 2, 'the API box and the Mermaid node')
+  assert.equal(await board.locator('.tb-pin').count(), 2)
+  assert.equal(await board.locator('html').evaluate(() => scrollY), 60, 'the redraw keeps the place')
+  await shot('4-changed')
+  await changed.click()
+  await page.getByRole('button', { name: 'See changes 1/2' }).click()
+  await page.getByRole('button', { name: 'See changes 2/2' }).click()
+  await board.locator('.tb-changed').waitFor({ state: 'detached' })
+
+  // A comment whose object is gone stays readable.
+  await json('', 'PUT', { source: V2.replace(/<div class="db".*?<\/div>/, '').replace(/<tb-link.*/, '') })
+  await board.locator('#db').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Comments 2' }).click()
+  await page.getByText('No longer on the board').waitFor()
+  await shot('5-list')
+  assert.deepEqual(errors, [])
+  await page.close()
+})
+
+test('what is undecided or unchecked looks it, and the check does not trip over that', { timeout: 60000 }, async () => {
+  const boxes = (lang) => `<h1>${lang}</h1><div class="row"><div class="box" id="a">A</div><div class="box" id="b" data-state="undecided">B</div><div class="db" id="c" data-state="unchecked">C</div></div><tb-link from="a" to="b"></tb-link><tb-link from="a" to="c" data-tone="red"></tb-link>`
+  for (const [slug, title, word] of [['state-en', 'Orders', '"not checked"'], ['state-ja', 'ちゅうもん', '"未確認"']]) {
+    talkboard.store.show(slug, { source: boxes(title), title })
+    const page = await browser.newPage({ ...SCREENS.pc })
+    await page.goto(`${base}/${slug}`)
+    const frame = await (await page.waitForSelector('iframe')).contentFrame()
+    await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+    const seen = await frame.evaluate(() => ({
+      word: getComputedStyle(document.querySelector('#c'), '::after').content,
+      wires: Object.fromEntries([...document.querySelectorAll('path.wire')].map((w) => [w.dataset.wire, w.dataset.state ?? w.dataset.tone])),
+      problems: globalThis.talkboardCheck().problems,
+    }))
+    assert.deepEqual(seen, { word, wires: { 'a>b': 'undecided', 'a>c': 'red' }, problems: [] })
+    await page.close()
+  }
+})

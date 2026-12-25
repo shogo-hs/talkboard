@@ -1,0 +1,10 @@
+# talkboard
+
+- `src/` is the server and the CLI (plain JS), `board/` runs inside the sandboxed frame, `web/` is the page around it (React + Astryx), `skills/talkboard/SKILL.md` is what agents read through `talkboard guide`.
+- After changing `web/`, run `npm run build`; the server serves `dist/`. `board/` and `src/` need no build.
+- `npm test` runs everything. Run only the file you touched while working: `node --test test/server.test.js`.
+- The theme CSS in `web/src/themes/talkboard/` is generated: edit `talkboardTheme.ts`, then `npx @astryxdesign/cli theme build web/src/themes/talkboard/talkboardTheme.ts`.
+- When a command, a flag or a board class changes, change `skills/talkboard/SKILL.md`, both READMEs and `--help` with it.
+- README screenshots come from `node scripts/screenshots.js`.
+- To release: raise `version`, `npm pack`, rename the file to `talkboard.tgz`, attach it to a GitHub release `v<version>`. The install command in the READMEs points at the latest one. It is not on npm.
+- Do not add MCP. The CLI and HTTP are the interface.

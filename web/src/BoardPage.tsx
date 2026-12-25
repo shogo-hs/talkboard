@@ -1,0 +1,199 @@
+import { Button } from '@astryxdesign/core/Button'
+import { Selector } from '@astryxdesign/core/Selector'
+import { TextArea } from '@astryxdesign/core/TextArea'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Failed, follow, getBoard, sendComments, settle, type Board, type Draft, type Thread } from './api.ts'
+import { t } from './words.ts'
+
+type Target = { key: string | null; label: string }
+
+/** State kept in this browser, so half-written comments survive a reload. */
+function useKept<T>(name: string, first: T) {
+  const [value, set] = useState<T>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(name)!) ?? first
+    } catch {
+      return first
+    }
+  })
+  useEffect(() => localStorage.setItem(name, JSON.stringify(value)), [name, value])
+  return [value, set] as const
+}
+
+export function BoardPage({ slug }: { slug: string }) {
+  const [board, setBoard] = useState<Board>()
+  const [problem, setProblem] = useState('')
+  const [chosen, setChosen] = useState<number>() // an older version the person picked; undefined follows the latest
+  const [seen, setSeen] = useKept(`talkboard-seen-${slug}`, 0)
+  const [drafts, setDrafts] = useKept<Draft[]>(`talkboard-kept-${slug}`, [])
+  const [target, setTarget] = useState<Target>()
+  const [panel, setPanel] = useState(false)
+  const [drawn, setDrawn] = useState<{ keys: string[]; changed: string[] }>()
+  const [showChanged, setShowChanged] = useState(false)
+  const [visit, setVisit] = useState(-1) // which of the changed things was last jumped to
+  const frame = useRef<HTMLIFrameElement>(null)
+  const scroll = useRef(0)
+
+  const load = useCallback(() => getBoard(slug).then((b) => (setBoard(b), setProblem(''), (document.title = `${b.title} — talkboard`)))
+    .catch((e) => setProblem(!(e instanceof Failed) ? t.lost : e.status === 401 ? t.key : e.status === 404 ? t.missing : t.lost)), [slug])
+  useEffect(() => follow(load, (up) => !up && setProblem(t.lost)), [load])
+
+  const latest = board?.versions.at(-1)?.n
+  const shown = chosen ?? latest
+  // What changed is measured from the version this person last saw, fixed when a version opens.
+  const src = useMemo(() => shown && `/frame/${encodeURIComponent(slug)}/${shown}${seen && seen < shown ? `?since=${seen}` : ''}`, [slug, shown]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setDrawn(undefined), [src])
+
+  const tell = useCallback((message: object) => frame.current?.contentWindow?.postMessage({ tb: 1, ...message }, '*'), [])
+  useEffect(() => {
+    const hear = ({ source, data }: MessageEvent) => {
+      if (source !== frame.current?.contentWindow || data?.tb !== 1) return
+      if (data.type === 'ready') {
+        setDrawn({ keys: data.keys, changed: data.changed })
+        setVisit(-1)
+        tell({ type: 'scroll', y: scroll.current }) // a redraw must not lose the place the person was looking at
+        setShowChanged(seen > 0 && seen < shown! && data.changed.length > 0 && data.changed.length * 2 <= data.keys.length)
+        if (shown! > seen) setSeen(shown!)
+      }
+      if (data.type === 'scroll' && Number.isFinite(data.y)) scroll.current = data.y
+      if (data.type === 'pick') {
+        setTarget(typeof data.key === 'string' ? { key: data.key, label: String(data.label) } : undefined)
+        if (typeof data.key === 'string') setPanel(true)
+      }
+    }
+    addEventListener('message', hear)
+    return () => removeEventListener('message', hear)
+  }, [seen, shown, setSeen, tell])
+
+  const threads = board?.threads ?? []
+  const open = threads.filter((x) => !x.done)
+  useEffect(() => {
+    if (!drawn) return
+    const marks = [...Map.groupBy([...open.map((x) => ({ key: x.key, answered: x.messages.at(-1)!.by === 'agent' })), ...drafts.filter((d) => !d.thread).map((d) => ({ key: d.key, answered: false }))], (x) => x.key)]
+      .filter(([key]) => key).map(([key, list]) => ({ key, count: list.length, answered: list.every((x) => x.answered), title: t.talk(list.length) }))
+    tell({ type: 'state', state: { marks, picked: target?.key ?? null, showChanged } })
+  }, [drawn, board, drafts, target, showChanged, tell]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (target?.key && panel) tell({ type: 'reveal', key: target.key })
+  }, [target, panel, tell])
+
+  /** Jumps to the next changed thing; after the last one the marks go away. */
+  const nextChange = () => {
+    const next = showChanged ? visit + 1 : 0, key = drawn!.changed[next]
+    setShowChanged(key !== undefined)
+    setVisit(key === undefined ? -1 : next)
+    if (key !== undefined) tell({ type: 'reveal', key })
+  }
+
+  const noticed = open.some((x) => x.read && x.messages.at(-1)!.by === 'person')
+  const send = async (list: Draft[]) => setBoard(await sendComments(slug, list))
+  const onTarget = target ? open.filter((x) => x.key === target.key) : []
+  const close = () => (setPanel(false), setTarget(undefined))
+  const goTo = (x: Target) => (setTarget({ key: x.key, label: x.label }), setPanel(true))
+
+  if (!board) return <main className="home"><p className="problem" role="status">{problem}</p></main>
+  return (
+    <div className={`page${panel ? ' with-panel' : ''}`}>
+      <header>
+        <a className="back" href="/">‹ {t.boards}</a>
+        <h1>{board.title}</h1>
+        {board.versions.length > 1 && (
+          <Selector label="version" isLabelHidden variant="ghost" value={String(shown)} onChange={(v) => (setChosen(Number(v) === latest ? undefined : Number(v)), setTarget(undefined))}
+            options={[...board.versions].reverse().map((v) => ({ value: String(v.n), label: `${t.version(v.n)}${v.n === latest ? t.latest : ''}`, description: v.note || undefined }))} />
+        )}
+      </header>
+
+      <div className="stage">
+        {src && <iframe ref={frame} key={src} src={src} sandbox="allow-scripts allow-popups" title={board.title} />}
+        {problem && <p className="problem floating" role="status">{problem}</p>}
+      </div>
+
+      <footer>
+        {!threads.length && !drafts.length && !panel && <p className="soft">{t.hint}</p>}
+        {drawn && drawn.changed.length > 0 && <Button size="lg" variant="ghost" label={t.changed(drawn.changed.length, visit + 1)} aria-pressed={showChanged} className="changed" onClick={nextChange} />}
+        {threads.length > 0 && shown! > 1 && <p className="soft">{board.versions.find((v) => v.n === shown)?.note}</p>}
+        {drafts.length > 0 && !panel
+          ? <SendKept drafts={drafts} send={send} clear={() => setDrafts([])} />
+          : <Button size="lg" label={t.talk(open.length)} onClick={() => (panel ? close() : setPanel(true))} aria-expanded={panel} />}
+      </footer>
+
+      {panel && (
+        <aside aria-label={t.ask}>
+          <div className="panel-head">
+            <p className={`status${board.watched || noticed ? ' here' : ''}`} role="status">{board.watched ? t.watching : noticed ? t.noticed : t.away}</p>
+            <Button variant="ghost" size="lg" label={t.close} onClick={close} />
+          </div>
+          {target ? (
+            <section>
+              <h2>{target.key ? target.label : t.whole}</h2>
+              {onTarget.map((x) => <Talk key={x.id} slug={slug} thread={x} setBoard={setBoard} />)}
+              <Composer key={`${target.key}`} name={`talkboard-text-${slug}-${target.key}`} label={onTarget.length ? t.reply : t.ask} autoFocus={!onTarget.length}
+                send={(text) => send([...drafts, { ...target, text, version: shown!, thread: onTarget.at(-1)?.id }]).then(() => setDrafts([]))}
+                keep={(text) => (setDrafts([...drafts, { ...target, text, version: shown!, thread: onTarget.at(-1)?.id }]), close())} />
+            </section>
+          ) : (
+            <>
+              {drafts.length > 0 && (
+                <section>
+                  <h2>{t.kept}</h2>
+                  <ul className="kept">{drafts.map((d, i) => <li key={i}><b>{d.key ? d.label : t.whole}</b><p>{d.text}</p><Button variant="ghost" label={t.drop} onClick={() => setDrafts(drafts.filter((_, j) => j !== i))} /></li>)}</ul>
+                  <SendKept drafts={drafts} send={send} clear={() => setDrafts([])} />
+                </section>
+              )}
+              {!open.length && !drafts.length && <p className="soft">{t.hint}</p>}
+              {open.map((x) => (
+                <button key={x.id} className="row" onClick={() => goTo(x)}>
+                  <b>{x.key ? x.label : t.whole}</b>
+                  {x.key && drawn && !drawn.keys.includes(x.key) && <span className="soft">{t.gone(x.version)}</span>}
+                  <span className={x.messages.at(-1)!.by === 'agent' ? 'say ai' : 'say shu'}>{x.messages.at(-1)!.text}</span>
+                </button>
+              ))}
+              <Button label={t.wholeAsk} size="lg" onClick={() => setTarget({ key: null, label: '' })} />
+              {threads.length > open.length && (
+                <details>
+                  <summary>{t.settled(threads.length - open.length)}</summary>
+                  {threads.filter((x) => x.done).map((x) => <div key={x.id} className="done"><h3>{x.key ? x.label : t.whole}</h3><Talk slug={slug} thread={x} setBoard={setBoard} /></div>)}
+                </details>
+              )}
+            </>
+          )}
+        </aside>
+      )}
+    </div>
+  )
+}
+
+function SendKept({ drafts, send, clear }: { drafts: Draft[]; send: (d: Draft[]) => Promise<void>; clear: () => void }) {
+  const [failed, setFailed] = useState(false)
+  return <><Button variant="primary" size="lg" label={t.sendAll(drafts.length)} clickAction={() => send(drafts).then(clear, () => setFailed(true))} />{failed && <p className="problem" role="alert">{t.failed}</p>}</>
+}
+
+function Talk({ slug, thread, setBoard }: { slug: string; thread: Thread; setBoard: (b: Board) => void }) {
+  return (
+    <div className="talk">
+      {thread.messages.map((m, i) => (
+        <div key={i} className={`message ${m.by === 'agent' ? 'ai' : 'shu'}`}>
+          <span className="who">{m.by === 'agent' ? t.agent : t.you}{m.by === 'person' && i === thread.messages.length - 1 && !thread.done && `・${thread.read ? t.read : t.unread}`}</span>
+          <p>{m.text}</p>
+        </div>
+      ))}
+      <Button label={thread.done ? t.reopen : t.settle} clickAction={async () => setBoard(await settle(slug, thread.id, !thread.done))} />
+    </div>
+  )
+}
+
+function Composer({ name, label, autoFocus, send, keep }: { name: string; label: string; autoFocus: boolean; send: (text: string) => Promise<void>; keep: (text: string) => void }) {
+  const [text, setText] = useKept(name, '')
+  const [failed, setFailed] = useState(false)
+  const empty = !text.trim()
+  const go = () => send(text).then(() => (setText(''), setFailed(false)), () => setFailed(true))
+  return (
+    <div className="composer" onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !empty && void go()}>
+      <TextArea label={label} value={text} onChange={setText} placeholder={autoFocus ? t.placeholder : undefined} rows={autoFocus ? 3 : 2} hasAutoFocus={autoFocus} width="100%" status={failed ? { type: 'error', message: t.failed } : undefined} />
+      <div className="actions">
+        <Button size="lg" label={t.keep} isDisabled={empty} onClick={() => (keep(text), setText(''))} />
+        <Button size="lg" variant="primary" label={t.send} isDisabled={empty} clickAction={go} />
+      </div>
+    </div>
+  )
+}

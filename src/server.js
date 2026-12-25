@@ -1,0 +1,192 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { extname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { frameHtml, policy } from './frame.js'
+import { Refused, Store } from './store.js'
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/
+const isLocalAddress = (a) => /^(::1|(::ffff:)?127\.)/.test(a ?? '')
+
+export function loadKey(dir) {
+  if (process.env.TALKBOARD_KEY) return process.env.TALKBOARD_KEY
+  const file = join(dir, 'key')
+  if (!existsSync(file)) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    writeFileSync(file, randomBytes(18).toString('base64url'), { mode: 0o600 })
+  }
+  return readFileSync(file, 'utf8').trim()
+}
+
+const same = (a, b) => {
+  const [x, y] = [Buffer.from(String(a)), Buffer.from(String(b))]
+  return x.length === y.length && timingSafeEqual(x, y)
+}
+
+async function body(req) {
+  // A JSON content type cannot be sent across sites without a preflight, which this server never grants.
+  if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Refused(415, 'Send application/json')
+  const parts = []
+  let size = 0
+  for await (const part of req) {
+    if ((size += part.length) > 20_000_000) throw new Refused(413, 'The request is larger than 20 MB')
+    parts.push(part)
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(parts).toString('utf8'))
+    if (value && typeof value === 'object') return value
+  } catch {}
+  throw new Refused(400, 'The request body is not a JSON object')
+}
+
+/** @param {{ dir: string, publicUrl?: string, open?: boolean }} options `open` drops the key for publicUrl, when a proxy already decides who gets in. */
+export function createTalkboard({ dir, publicUrl, open = false }) {
+  const store = new Store(dir), key = loadKey(dir)
+  const publicHost = publicUrl && new URL(publicUrl).host
+  const watchers = new Set(), streams = new Set()
+  const grace = new Map() // a board stays "watched" for a moment between two polls
+
+  const watched = (slug) => [...watchers].some((w) => !w.slugs.length || w.slugs.includes(slug)) || Date.now() - Math.max(grace.get(slug) ?? 0, grace.get('') ?? 0) < 4000
+  const emit = (slug) => {
+    const line = `data: ${JSON.stringify({ board: slug })}\n\n`
+    for (const res of streams) res.write(line)
+    for (const w of [...watchers]) w.check()
+  }
+
+  const allowed = (req, url) => {
+    const host = req.headers.host ?? '', name = host.replace(/:\d+$/, '')
+    // Behind a proxy every request comes from this machine, and the caller can write any Host.
+    const direct = !['x-forwarded-for', 'x-forwarded-host', 'forwarded', 'via'].some((h) => h in req.headers)
+    if (isLocalAddress(req.socket.remoteAddress) && ((direct && LOCAL.test(name)) || (open && host === publicHost))) return true
+    const cookie = req.headers.cookie?.match(/(?:^|;\s*)talkboard=([^;]+)/)?.[1]
+    const given = req.headers.authorization?.replace(/^Bearer /, '') ?? url.searchParams.get('key') ?? cookie
+    return given != null && same(given, key)
+  }
+
+  const json = (res, value, status = 200) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(JSON.stringify(value))
+  }
+  const file = (res, path, headers = {}) => {
+    if (!existsSync(path)) throw new Refused(404, 'Not found')
+    res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', ...headers })
+    res.end(readFileSync(path))
+  }
+  const view = (b) => ({ ...b, watched: watched(b.slug), url: `${publicUrl?.replace(/\/$/, '') ?? ''}/${encodeURIComponent(b.slug)}` })
+
+  function wait(req, res, url) {
+    const slugs = url.searchParams.getAll('board')
+    const seconds = Math.min(Math.max(Number(url.searchParams.get('seconds')) || 50, 1), 300)
+    slugs.forEach((s) => store.get(s)) // an unknown board is an error now, not an endless wait
+    const finish = (threads) => {
+      clearTimeout(timer)
+      watchers.delete(me)
+      for (const s of slugs.length ? slugs : ['']) grace.set(s, Date.now())
+      if (res.destroyed) return
+      json(res, { threads })
+      if (threads.length) {
+        store.markRead(threads)
+        for (const s of new Set(threads.map((t) => t.board))) emit(s)
+      }
+    }
+    const me = { slugs, check: () => {
+      const threads = store.unread(slugs)
+      if (threads.length) finish(threads)
+    } }
+    const timer = setTimeout(() => finish([]), seconds * 1000)
+    res.on('close', () => {
+      clearTimeout(timer)
+      if (watchers.delete(me)) announce()
+    })
+    const before = slugs.map(watched)
+    watchers.add(me)
+    if (!before.length || before.includes(false)) announce()
+    me.check()
+  }
+  const announce = () => streams.forEach((res) => res.write('data: {}\n\n'))
+
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://talkboard')
+    const path = decodeURIComponent(url.pathname), method = req.method
+    const asset = path.match(/^\/assets\/([\w.-]+)$/)?.[1]
+    if (asset && method === 'GET') {
+      // The kit is public code. The frame has an opaque origin, so module scripts need CORS.
+      const built = join(ROOT, 'dist', 'board', asset)
+      return file(res, existsSync(built) ? built : join(ROOT, 'board', asset), { 'access-control-allow-origin': '*', 'cache-control': 'no-cache' })
+    }
+    if (!allowed(req, url)) {
+      res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' })
+      return res.end('This talkboard needs its key. Open the address that `talkboard serve` or `talkboard url` prints.\n')
+    }
+    if (url.searchParams.has('key') && method === 'GET' && !path.startsWith('/api/')) {
+      url.searchParams.delete('key')
+      const secure = req.headers['x-forwarded-proto'] === 'https' || publicUrl?.startsWith('https:') && req.headers.host === publicHost
+      res.writeHead(303, { location: encodeURI(path) + url.search, 'set-cookie': `talkboard=${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secure ? '; Secure' : ''}`, 'referrer-policy': 'no-referrer' })
+      return res.end()
+    }
+    if (method !== 'GET') {
+      const origin = req.headers.origin
+      if (origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.host)) throw new Refused(403, 'Requests from other sites are refused')
+    }
+
+    const frame = path.match(/^\/frame\/([^/]+)\/(\d+)$/)
+    if (frame && method === 'GET') {
+      const n = Number(frame[2]), assets = `${req.headers.host}/assets/`
+      const since = Number(url.searchParams.get('since')) || n - 1
+      const prev = since > 0 && since < n ? store.source(frame[1], since) : null
+      res.writeHead(200, { 'content-type': TYPES['.html'], 'content-security-policy': `${policy(assets)}; sandbox allow-scripts allow-popups`, 'referrer-policy': 'no-referrer', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+      return res.end(frameHtml(store.source(frame[1], n), prev))
+    }
+
+    if (path === '/api/health' && method === 'GET') return json(res, { talkboard: 1, publicUrl: publicUrl ?? null })
+    if (path === '/api/wait' && method === 'GET') return wait(req, res, url)
+    if (path === '/api/events' && method === 'GET') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
+      res.write('retry: 2000\n\n')
+      streams.add(res)
+      const beat = setInterval(() => res.write(': beat\n\n'), 25000)
+      res.on('close', () => (clearInterval(beat), streams.delete(res)))
+      return
+    }
+    if (path === '/api/boards' && method === 'GET') return json(res, store.list().map((b) => ({ ...view(b), threads: undefined, open: b.threads.filter((t) => !t.done).length, answered: b.threads.filter((t) => !t.done && t.messages.at(-1).by === 'agent').length })))
+
+    const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done)(?:\/(\d+))?)?$/) ?? []
+    if (slug) {
+      if (method === 'GET' && !rest) return json(res, view(store.get(slug)))
+      if (method === 'GET' && rest === 'source') {
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' })
+        return res.end(store.source(slug, id ? Number(id) : store.get(slug).versions.at(-1).n))
+      }
+      const act = {
+        'PUT ': (b) => store.show(slug, b),
+        'POST comments': (b) => store.comment(slug, b.comments),
+        'POST replies': (b) => store.reply(slug, id, b),
+        'POST done': (b) => store.settle(slug, id, b.done ?? true),
+      }[`${method} ${rest}`]
+      if (act) {
+        const board = act(await body(req))
+        json(res, view(board))
+        return emit(slug)
+      }
+    }
+    if (method !== 'GET' || path.startsWith('/api/')) throw new Refused(404, 'Not found')
+
+    const app = path.match(/^\/app\/([\w./-]+)$/)?.[1]
+    if (app && !app.includes('..')) return file(res, join(ROOT, 'dist', 'app', app), { 'cache-control': 'max-age=31536000, immutable' })
+    if (path === '/icon.svg') return file(res, join(ROOT, 'dist', 'icon.svg'))
+    return file(res, join(ROOT, 'dist', 'index.html'), { 'cache-control': 'no-cache', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'referrer-policy': 'no-referrer' })
+  }
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      if (res.headersSent) return res.destroy()
+      const status = e.status ?? (e instanceof URIError ? 400 : 500)
+      if (status === 500) console.error(e)
+      json(res, { error: status === 500 ? 'The server failed; see its log' : e.message }, status)
+    })
+  })
+  return { server, store, key }
+}

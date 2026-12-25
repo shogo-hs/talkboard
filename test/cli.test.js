@@ -1,0 +1,58 @@
+// The agent's side, as the agent runs it.
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { createTalkboard } from '../src/server.js'
+
+const BIN = fileURLToPath(new URL('../bin/talkboard.js', import.meta.url))
+let dir, talkboard, env
+const run = (...args) => new Promise((done) => execFile(process.execPath, [BIN, ...args], { env, cwd: dir }, (e, out, err) => done({ code: e?.code ?? 0, out, err })))
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'talkboard-cli-'))
+  talkboard = createTalkboard({ dir })
+  await new Promise((r) => talkboard.server.listen(0, '127.0.0.1', r))
+  env = { ...process.env, TALKBOARD_HOME: dir, TALKBOARD_URL: `http://127.0.0.1:${talkboard.server.address().port}` }
+})
+after(() => (talkboard.server.close(), talkboard.server.closeAllConnections(), rmSync(dir, { recursive: true, force: true })))
+
+test('show, wait, reply, comments', { timeout: 60000 }, async () => {
+  writeFileSync(join(dir, 'shop.html'), '<h1>Shop &amp; stock</h1><div class="box" id="api">API</div>')
+  const shown = await run('show', 'shop.html', '--note', 'first', '--no-look')
+  assert.match(shown.out, /published shop v1: http:\/\/127\.0\.0\.1:\d+\/shop/)
+  assert.equal(talkboard.store.get('shop').title, 'Shop & stock')
+
+  assert.equal((await run('wait', 'shop', '--timeout', '1')).code, 2)
+  const waiting = run('wait', 'shop')
+  talkboard.store.comment('shop', [{ key: '#api', label: 'API', text: 'Why\ntwo?', version: 1 }])
+  const { code, out } = await waiting
+  assert.equal(code, 0)
+  assert.match(out, /shop\/1 on "API" \[#api\]\n {2}person: Why\n {4}two\?/)
+
+  assert.match((await run('reply', 'shop/1', 'There', 'is', 'one.', '--done')).out, /marked it done/)
+  assert.equal(talkboard.store.get('shop').threads[0].messages[1].text, 'There is one.')
+  assert.equal((await run('comments', 'shop')).out.trim(), 'No open threads.')
+  assert.match((await run('comments', 'shop', '--all')).out, /agent: There is one\./)
+  assert.equal((await run('source', 'shop')).out, '<h1>Shop &amp; stock</h1><div class="box" id="api">API</div>')
+})
+
+test('a board with a broken arrow is not published', { timeout: 60000 }, async () => {
+  writeFileSync(join(dir, 'broken.html'), '<h1>x</h1><div class="box" id="a">A</div><tb-link from="a" to="nowhere"></tb-link>')
+  const { code, out, err } = await run('show', 'broken.html')
+  assert.equal(code, 1)
+  assert.match(out, /ERROR \(pc, phone\) .*"nowhere"/)
+  assert.match(err, /Not published/)
+  assert.equal(talkboard.store.has('broken'), false)
+})
+
+test('mistakes are explained in one line', async () => {
+  for (const args of [['fly'], ['show'], ['show', 'none.html'], ['reply', 'shop'], ['wait', 'nothing'], ['show', '--bogus']]) {
+    const { code, err } = await run(...args)
+    assert.equal(code, 1, args.join(' '))
+    assert.match(err, /^talkboard: .+\n$/, args.join(' '))
+  }
+})

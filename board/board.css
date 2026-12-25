@@ -1,0 +1,110 @@
+/* The visual kit a board can use. Boards may add their own <style>. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#ffffff, #1b1f24);
+  --ground: light-dark(#f1f4f6, #23282e);
+  --ink: light-dark(#1d2329, #e8ebee);
+  --soft: light-dark(#56616b, #a9b3bc);
+  --line: light-dark(#6d7983, #8f9aa4);
+  --edge: light-dark(#b9c2ca, #4c5660);
+  --shu: light-dark(#cf3a24, #ff7a63);   /* the person's marks */
+  --ai: light-dark(#24527a, #8cbbe6);    /* the agent's marks */
+  --blue-bg: light-dark(#e3eefa, #1d3347);   --blue: light-dark(#2b5f94, #8cbbe6);
+  --green-bg: light-dark(#e2f2e6, #1d3a29);  --green: light-dark(#2c6e42, #8fd0a5);
+  --amber-bg: light-dark(#fbefd0, #41341a);  --amber: light-dark(#7d5a00, #e5c06a);
+  --red-bg: light-dark(#fbe6e3, #4a2522);    --red: light-dark(#a3322a, #f2a39b);
+  --purple-bg: light-dark(#eee8f8, #342b4a); --purple: light-dark(#644a99, #c3aff0);
+  --gray-bg: light-dark(#eceff2, #2c3239);   --gray: light-dark(#56616b, #a9b3bc);
+}
+* { box-sizing: border-box; }
+html { font-family: sans-serif; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-size: 16px; line-height: 1.5; line-break: strict; }
+#tb-board { position: relative; padding: 24px 24px 96px; min-width: 0; }
+h1 { font-size: 26px; line-height: 1.35; margin: 0 0 8px; text-wrap: balance; }
+h2 { font-size: 20px; line-height: 1.4; margin: 40px 0 16px; text-wrap: balance; }
+h3 { font-size: 16px; line-height: 1.4; margin: 0 0 8px; }
+h1, h2, h3, strong, p, .box, .note, .person, .db { word-break: auto-phrase; }
+p { margin: 0 0 12px; max-width: 42em; }
+small { font-size: 14px; color: var(--soft); }
+ul, ol { margin: 0; padding-left: 1.3em; }
+img, svg { max-width: 100%; }
+
+/* Layout: rows turn into columns on a narrow screen; arrows are routed again after that. */
+.row, .col, .grid { display: flex; gap: 40px 72px; margin: 24px 0; }
+.row { flex-flow: row wrap; align-items: center; }
+.row.top { align-items: flex-start; }
+.col { flex-direction: column; align-items: stretch; gap: 48px; margin: 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px; }
+.tight { gap: 12px; }
+
+.box, .note, .group, .db, .person {
+  position: relative; border: 1.5px solid var(--t, var(--edge)); border-radius: 8px;
+  background: var(--tb, var(--paper)); color: var(--ink); padding: 12px 16px; min-width: 0; overflow-wrap: anywhere;
+}
+.box, .db, .person { max-width: 300px; }
+.grid > * { max-width: none; }
+.box > strong:first-child, .db > strong:first-child, .person > strong:first-child { display: block; }
+.group { border-style: solid; border-color: transparent; background: var(--tb, var(--ground)); border-radius: 14px; padding: 16px 20px 20px; }
+.group > h3 { color: var(--t, var(--soft)); }
+.group > .row { margin: 0; }
+.note { border-width: 0 0 0 4px; border-radius: 0; background: none; padding: 4px 0 4px 14px; max-width: 42em; }
+.db { border-radius: 50% / 14px; padding: 32px 22px 18px; text-align: center; }
+.db::before { content: ""; position: absolute; inset: -1.5px -1.5px auto; height: 26px; border: 1.5px solid var(--t, var(--edge)); border-radius: 50%; }
+.person { border-radius: 999px; padding: 10px 22px; text-align: center; }
+[data-tone=blue] { --t: var(--blue); --tb: var(--blue-bg); }
+[data-tone=green] { --t: var(--green); --tb: var(--green-bg); }
+[data-tone=amber] { --t: var(--amber); --tb: var(--amber-bg); }
+[data-tone=red] { --t: var(--red); --tb: var(--red-bg); }
+[data-tone=purple] { --t: var(--purple); --tb: var(--purple-bg); }
+[data-tone=gray] { --t: var(--gray); --tb: var(--gray-bg); }
+/* What is not settled looks that way: a sketched outline until a person decides, no colour until the agent has checked. */
+[data-state=undecided] { --t: var(--amber); --tb: var(--paper); }
+[data-state=unchecked] { --t: var(--edge); --tb: var(--gray-bg); }
+:is(.box, .group, .db, .person)[data-state=undecided] { border: 2px solid var(--t); }
+:is(.box, .group)[data-state=undecided] { border-radius: 180px 12px 150px 10px / 10px 150px 12px 170px; }
+:is(.box, .group, .db, .person)[data-state=undecided]::after { content: ""; position: absolute; inset: 2px -1px 1px 2px; border: 1.5px solid var(--t); border-radius: inherit; opacity: .5; transform: rotate(-.6deg); pointer-events: none; }
+:is(.box, .group, .db, .person)[data-state=unchecked], .group[data-state=unchecked] > h3 { color: var(--soft); }
+.group[data-state=unchecked]::after { margin-top: 10px; }
+:is(.box, .group, .db, .person)[data-state=unchecked]::after { content: "not checked"; display: block; font-size: 14px; font-weight: 700; }
+:is(.box, .group, .db, .person)[data-state=unchecked]:lang(ja)::after { content: "未確認"; }
+table { border-collapse: collapse; }
+th, td { padding: 8px 14px; border-bottom: 1px solid var(--edge); text-align: left; vertical-align: top; }
+
+/* Arrows */
+tb-link { display: none; }
+#tb-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; max-width: none; }
+#tb-lines path.wire { fill: none; stroke: var(--t, var(--line)); stroke-width: 2; }
+#tb-lines path.wire.dashed { stroke-dasharray: 6 5; }
+#tb-lines path.head { fill: var(--t, var(--line)); stroke: none; }
+#tb-lines [data-state=unchecked] { --t: var(--line); opacity: .55; }
+#tb-lines path.hit { fill: none; stroke: transparent; stroke-width: 24; pointer-events: stroke; }
+#tb-lines path.hit.tb-picked, #tb-lines path.hit.tb-hover { outline: none; stroke: var(--shu); stroke-width: 6; opacity: .5; }
+.tb-label { position: absolute; background: var(--paper); color: var(--ink); font-size: 14px; line-height: 1.35; padding: 2px 6px; border-radius: 4px; max-width: 11em; width: max-content; text-align: center; }
+
+.tb-label.beside { background: none; }
+
+/* Drawings keep a readable size and scroll sideways instead of shrinking to nothing. */
+.tb-scroll { overflow-x: auto; margin: 24px 0; }
+div.mermaid { margin: 24px 0; overflow-x: auto; }
+div.mermaid svg { display: block; }
+.tb-error { white-space: pre-wrap; color: var(--red); border-left: 4px solid var(--red); padding: 4px 14px; font-family: monospace; font-size: 14px; }
+
+/* Pointing and marks */
+.tb-live [data-tb] { cursor: pointer; }
+.tb-hover { outline: 2px solid var(--shu); outline-offset: 3px; }
+.tb-picked { outline: 3px solid var(--shu); outline-offset: 3px; }
+.tb-changed { outline: 3px dashed var(--ai); outline-offset: 1px; }
+#tb-marks { position: absolute; left: 0; top: 0; }
+.tb-pin { position: absolute; min-width: 28px; height: 28px; margin: -14px 0 0 -14px; padding: 0 8px; border: 2px solid var(--paper); border-radius: 14px 14px 14px 3px; background: var(--shu); color: var(--paper); font: 700 14px/1 sans-serif; cursor: pointer; white-space: nowrap; }
+.tb-pin::after { content: ""; position: absolute; inset: -9px; }
+.tb-pin.answered { background: var(--ai); }
+@media (max-width: 640px) {
+  #tb-board { padding: 16px 16px 120px; }
+  .row { flex-flow: column nowrap; align-items: stretch; gap: 56px; }
+  .row.tight { gap: 12px; }
+  .row > .box, .row > .db, .row > .person, .col > * { max-width: none; margin-inline: 24px; }
+  .group .row > *, .group .col > * { margin-inline: 12px; }
+  .group .row > .col { margin-inline: 0; }
+  .group { padding-inline: 16px; }
+  h1 { font-size: 22px; }
+}

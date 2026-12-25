@@ -1,0 +1,19 @@
+<h1>Orders are saved before payment, so a failed payment can be retried</h1>
+<style>
+  .screen { border: 1.5px solid var(--edge); border-radius: 18px; width: 210px; padding: 14px; background: var(--paper); font-size: 14px; }
+  .screen b { display: block; font-size: 16px; margin-bottom: 6px; }
+  .screen .bad { color: var(--red); font-weight: 700; margin: 10px 0; }
+  .screen .go { background: var(--blue); color: var(--paper); border-radius: 8px; text-align: center; padding: 8px; font-weight: 700; }
+</style>
+<div class="row">
+  <div class="screen" id="screen"><b>Sea Atlas and 1 more</b>$32<div class="bad">Your card was declined</div><div class="go">Pay again</div></div>
+  <div class="box" id="api"><strong>Order API</strong>saves the order</div>
+  <div class="col">
+    <div class="db" id="orders">Orders</div>
+    <div class="box" id="pay" data-tone="amber"><strong>Payment service</strong>another company, can fail</div>
+  </div>
+</div>
+<tb-link from="screen" to="api">2 books</tb-link>
+<tb-link from="api" to="orders">saves as “unpaid”</tb-link>
+<tb-link from="api" to="pay" dashed>charges $32</tb-link>
+<div class="note" id="q-retry" data-tone="amber"><strong>How long do we keep an unpaid order?</strong><br>Nobody else can buy those 2 books in the meantime</div>

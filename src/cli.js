@@ -1,0 +1,264 @@
+import { spawn } from 'node:child_process'
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { networkInterfaces, tmpdir } from 'node:os'
+import { basename, dirname, extname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { frameHtml, readBoard, titleOf } from './frame.js'
+import { look } from './look.js'
+import { createTalkboard, loadKey } from './server.js'
+import { home, toSlug } from './store.js'
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const PORT = 4870
+const HELP = `talkboard — draw a board, let a person point at it, read what they said
+
+  talkboard show <file> [--board name] [--title text] [--note text]   check and publish a board (.html .svg .mmd, or - for stdin)
+  talkboard wait [board…] [--timeout seconds]                         block until the person comments, then print the comments
+  talkboard reply <board>/<thread> <text> [--done]                    answer in the thread
+  talkboard comments [board…] [--all]                                 print open threads again
+  talkboard look <file | board>                                       only check and take screenshots
+  talkboard source <board> [version]                                  print the source of a board
+  talkboard list                                                      boards and their addresses
+  talkboard serve [--host 127.0.0.1] [--port ${PORT}] [--public-url https://…] [--no-key]
+  talkboard url                                                       addresses to open, with the key
+  talkboard guide [--skill]                                           how to draw a good board (read this first); --skill prints it as a SKILL.md
+
+Environment: TALKBOARD_URL (a server elsewhere, may contain ?key=…), TALKBOARD_HOME (data), TALKBOARD_BROWSER (Chrome for checks), TALKBOARD_KEY`
+
+const OPTIONS = {
+  board: { type: 'string' }, title: { type: 'string' }, note: { type: 'string' }, timeout: { type: 'string' }, all: { type: 'boolean' }, done: { type: 'boolean' }, dark: { type: 'boolean' },
+  force: { type: 'boolean' }, 'no-look': { type: 'boolean' }, host: { type: 'string' }, port: { type: 'string' }, 'public-url': { type: 'string' }, 'no-key': { type: 'boolean' }, skill: { type: 'boolean' },
+  help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
+}
+
+class Stop extends Error {}
+const say = (...lines) => console.log(lines.join('\n'))
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// ---------------------------------------------------------------- talking to the server
+
+function target() {
+  const url = new URL(process.env.TALKBOARD_URL ?? `http://127.0.0.1:${PORT}`)
+  const key = url.searchParams.get('key') ?? process.env.TALKBOARD_KEY
+  return { base: url.origin + url.pathname.replace(/\/$/, ''), key, remote: Boolean(process.env.TALKBOARD_URL) }
+}
+
+async function call(path, { method = 'GET', body, signal } = {}) {
+  const { base, key } = target()
+  const headers = { ...(key && { authorization: `Bearer ${key}` }), ...(body && { 'content-type': 'application/json' }) }
+  const res = await fetch(base + path, { method, headers, body: body && JSON.stringify(body), signal })
+  const text = await res.text()
+  if (res.ok) return res.headers.get('content-type')?.startsWith('application/json') ? JSON.parse(text) : text
+  let message = text.trim()
+  try {
+    message = JSON.parse(text).error
+  } catch {}
+  throw new Stop(message)
+}
+
+const alive = async () => {
+  try {
+    return Boolean((await call('/api/health', { signal: AbortSignal.timeout(3000) })).talkboard)
+  } catch (e) {
+    if (e instanceof Stop) throw e
+    return false
+  }
+}
+
+/** Starts a local server when none is running. A server given by TALKBOARD_URL is never started. */
+async function ready() {
+  if (await alive()) return
+  const { base, remote } = target()
+  if (remote) throw new Stop(`No talkboard answers at ${base}`)
+  mkdirSync(home(), { recursive: true, mode: 0o700 })
+  const log = join(home(), 'server.log'), out = openSync(log, 'a')
+  spawn(process.execPath, [join(ROOT, 'bin', 'talkboard.js'), 'serve'], { detached: true, stdio: ['ignore', out, out] }).unref()
+  closeSync(out)
+  for (let i = 0; i < 50; i++) {
+    await sleep(100)
+    if (await alive()) return
+  }
+  throw new Stop(`The server did not start; see ${log}`)
+}
+
+const addressOf = (board) => (board.url.startsWith('/') ? target().base + board.url : board.url)
+
+// ---------------------------------------------------------------- checking a board before anyone sees it
+
+/** Serves one draft on a private port, just for the browser that checks it. */
+async function inspect(source, name, dark) {
+  const types = { '.js': 'text/javascript', '.css': 'text/css' }
+  const server = createServer((req, res) => {
+    const asset = req.url.match(/^\/assets\/([\w.-]+)$/)?.[1]
+    if (!asset) return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(frameHtml(source))
+    res.writeHead(200, { 'content-type': types[extname(asset)] }).end(readFileSync(join(ROOT, asset === 'mermaid.js' ? 'dist/board' : 'board', asset)))
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  try {
+    return await look(`http://127.0.0.1:${server.address().port}/`, join(mkdtempSync(join(tmpdir(), 'talkboard-')), name), { dark })
+  } finally {
+    server.close()
+    server.closeAllConnections()
+  }
+}
+
+/** Prints what the check found. Returns the errors, which stop `show`. */
+async function report(source, name, { dark, optional }) {
+  let result
+  try {
+    result = await inspect(source, name, dark)
+  } catch (e) {
+    if (!optional || e.code !== 'NO_BROWSER') throw e.code === 'NO_BROWSER' ? new Stop(e.message) : e
+    say(`not checked: ${e.message}`)
+    return []
+  }
+  const problems = Object.entries(result).flatMap(([screen, r]) => r.problems.map((p) => ({ ...p, screen })))
+  const lines = new Map()
+  for (const p of problems) lines.set(p.message, { ...p, screens: [...(lines.get(p.message)?.screens ?? []), p.screen] })
+  say(...Object.entries(result).map(([screen, r]) => `${screen.padEnd(5)} ${r.file}`))
+  if (!lines.size) say('No problems measured. Look at both pictures yourself before you rely on that.')
+  for (const p of lines.values()) say(`${p.level === 'error' ? 'ERROR' : 'fix'} (${p.screens.join(', ')}) ${p.message}`)
+  return problems.filter((p) => p.level === 'error')
+}
+
+function load(file) {
+  if (!file) throw new Stop('Which file? talkboard show <file>')
+  let text
+  try {
+    text = readFileSync(file === '-' ? 0 : file, 'utf8')
+  } catch (e) {
+    throw new Stop(`Cannot read ${file}: ${e.message}`)
+  }
+  return readBoard(text, basename(file), file === '-' ? '.' : dirname(resolve(file)))
+}
+
+// ---------------------------------------------------------------- threads as text
+
+const threadText = (t) => {
+  const at = t.key ? `"${t.label}" [${t.key}]` : 'the whole board'
+  const old = t.version < t.latest ? ` (they were looking at v${t.version}; v${t.latest} is the latest)` : ''
+  return [`${t.board}/${t.id} on ${at}${old}${t.done ? ' — done' : ''}`, ...t.messages.map((m) => `  ${m.by}: ${m.text.replace(/\n/g, '\n    ')}`)].join('\n')
+}
+const NEXT = 'Next: redraw with `talkboard show` if the board should change, answer each thread with `talkboard reply <board>/<thread> "…"` (add --done when it is settled), then run `talkboard wait` again.'
+
+// ---------------------------------------------------------------- commands
+
+const commands = {
+  async show([file], o) {
+    const source = load(file)
+    const slug = toSlug(o.board ?? (file === '-' ? '' : basename(file, extname(file))))
+    if (!slug) throw new Stop('Give the board a name: --board <name>')
+    if (!o['no-look']) {
+      const errors = await report(source, slug, { dark: o.dark, optional: true })
+      if (errors.length && !o.force) throw new Stop('Not published because of the errors above (--force publishes anyway)')
+    }
+    await ready()
+    const board = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'PUT', body: { source, title: o.title ?? titleOf(source), note: o.note ?? '' } })
+    say(`published ${slug} v${board.versions.at(-1).n}: ${addressOf(board)}`, `Tell the person the address, then run: talkboard wait ${slug}`)
+  },
+
+  async wait(boards, o) {
+    await ready()
+    const end = o.timeout ? Date.now() + Number(o.timeout) * 1000 : Infinity
+    if (Number.isNaN(end)) throw new Stop('--timeout takes seconds')
+    let failures = 0
+    while (Date.now() < end) {
+      const seconds = Math.min(50, Math.max(1, Math.ceil((end - Date.now()) / 1000)))
+      try {
+        const { threads } = await call(`/api/wait?${new URLSearchParams([...boards.map((b) => ['board', b]), ['seconds', seconds]])}`)
+        failures = 0
+        if (threads.length) return say(...threads.map(threadText), '', NEXT)
+      } catch (e) {
+        if (e instanceof Stop || ++failures > 60) throw e // a restart of the server should not end the wait
+        await sleep(2000)
+      }
+    }
+    say('No comments yet.')
+    return 2
+  },
+
+  async reply([id, ...words], o) {
+    const [, slug, n] = id?.match(/^(.+)\/(\d+)$/) ?? []
+    if (!slug) throw new Stop('Which thread? talkboard reply <board>/<thread> "text"')
+    await ready()
+    await call(`/api/boards/${encodeURIComponent(slug)}/replies/${n}`, { method: 'POST', body: { text: words.join(' '), done: o.done } })
+    say(`replied to ${id}${o.done ? ' and marked it done' : ''}`)
+  },
+
+  async comments(boards, o) {
+    await ready()
+    const slugs = boards.length ? boards : (await call('/api/boards')).map((b) => b.slug)
+    const all = (await Promise.all(slugs.map((s) => call(`/api/boards/${encodeURIComponent(s)}`)))).flatMap((b) => b.threads.map((t) => ({ ...t, board: b.slug, latest: b.versions.at(-1).n })))
+    const shown = all.filter((t) => o.all || !t.done)
+    say(shown.length ? shown.map(threadText).join('\n') : 'No open threads.')
+  },
+
+  async look([what], o) {
+    const isFile = what === '-' || /\.(html?|svg|mmd|mermaid)$/.test(what ?? '')
+    if (!isFile) await ready()
+    const source = isFile ? load(what) : await call(`/api/boards/${encodeURIComponent(what ?? '')}/source`)
+    return (await report(source, toSlug(basename(what, extname(what))) || 'board', { dark: o.dark })).length ? 1 : 0
+  },
+
+  async source([slug, version]) {
+    if (!slug) throw new Stop('Which board? talkboard source <board>')
+    await ready()
+    process.stdout.write(await call(`/api/boards/${encodeURIComponent(slug)}/source${version ? `/${version}` : ''}`))
+  },
+
+  async list() {
+    await ready()
+    const boards = await call('/api/boards')
+    say(boards.length ? boards.map((b) => `${b.slug}  v${b.versions.length}  ${b.open} open  ${b.title}\n  ${addressOf(b)}`).join('\n') : 'No boards yet.')
+  },
+
+  async serve(_, o) {
+    const host = o.host ?? '127.0.0.1', port = Number(o.port ?? PORT), publicUrl = o['public-url']
+    if (publicUrl && !URL.canParse(publicUrl)) throw new Stop('--public-url takes a full address such as https://talkboard.example.com')
+    if (o['no-key'] && !publicUrl) throw new Stop('--no-key only applies to --public-url')
+    const { server } = createTalkboard({ dir: home(), publicUrl, open: o['no-key'] })
+    await new Promise((ok, no) => server.once('error', no).listen(port, host, ok)).catch((e) => {
+      throw new Stop(e.code === 'EADDRINUSE' ? `Port ${port} is taken; is talkboard already running? Try --port` : e.message)
+    })
+    say(`talkboard on ${addresses(host, server.address().port, publicUrl, o['no-key']).join('\n       ')}`)
+    const stop = () => (server.close(), server.closeAllConnections(), process.exit(0))
+    process.once('SIGINT', stop).once('SIGTERM', stop)
+    return new Promise(() => {})
+  },
+
+  async url() {
+    await ready()
+    const { publicUrl } = await call('/api/health')
+    say(...addresses('127.0.0.1', new URL(target().base).port || PORT, publicUrl))
+  },
+
+  guide: (_, o) => {
+    const text = readFileSync(join(ROOT, 'skills/talkboard/SKILL.md'), 'utf8')
+    process.stdout.write(o.skill ? text : text.replace(/^---[\s\S]*?---\s*/, ''))
+  },
+}
+
+function addresses(host, port, publicUrl, open) {
+  const key = `/?key=${loadKey(home())}`
+  const out = [`http://127.0.0.1:${port}/`]
+  if (/^(0\.0\.0\.0|::)$/.test(host)) for (const list of Object.values(networkInterfaces())) for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) out.push(`http://${a.address}:${port}${key}`)
+  else if (!/^(127\.|localhost|::1)/.test(host)) out.push(`http://${host}:${port}${key}`)
+  if (publicUrl) out.push(publicUrl.replace(/\/$/, '') + (open ? '/' : key))
+  return out
+}
+
+export async function main(argv) {
+  try {
+    const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true })
+    const [name, ...rest] = positionals
+    if (values.version) return say(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version)
+    if (values.help || !name) return say(HELP)
+    if (!Object.hasOwn(commands, name)) throw new Stop(`There is no command "${name}". Run talkboard --help`)
+    return (await commands[name](rest, values)) ?? 0
+  } catch (e) {
+    console.error(e instanceof Stop || e.code?.startsWith?.('ERR_PARSE_ARGS') ? `talkboard: ${e.message}` : e)
+    return 1
+  }
+}
