@@ -191,10 +191,8 @@ const commands = {
 
   async comments(boards, o) {
     await ready()
-    const slugs = boards.length ? boards : (await call('/api/boards')).map((b) => b.slug)
-    const all = (await Promise.all(slugs.map((s) => call(`/api/boards/${encodeURIComponent(s)}`)))).flatMap((b) => b.threads.map((t) => ({ ...t, board: b.slug, latest: b.versions.at(-1).n })))
-    const shown = all.filter((t) => o.all || !t.done)
-    say(shown.length ? shown.map(threadText).join('\n') : 'No open threads.')
+    const { threads } = await call(`/api/comments?${new URLSearchParams([...boards.map((b) => ['board', b]), ...(o.all ? [['all', '1']] : [])])}`)
+    say(threads.length ? threads.map(threadText).join('\n') : 'No open threads.')
   },
 
   async look([what], o) {

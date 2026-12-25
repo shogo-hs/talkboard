@@ -113,6 +113,7 @@ Everything is plain HTTP. When a key is needed, send `Authorization: Bearer <key
 PUT  /api/boards/checkout            {"source": "<h1>…", "title": "…", "note": "…"}
 GET  /api/wait?board=checkout&seconds=50      {"threads": [{"board", "id", "key", "label", "version", "messages"}]}
 POST /api/boards/checkout/replies/3  {"text": "…", "done": false}
+GET  /api/comments?board=checkout    open threads again, without waiting
 GET  /api/boards/checkout            versions and threads
 GET  /api/boards/checkout/source     the board as text
 ```

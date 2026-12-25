@@ -40,6 +40,20 @@ test('show, wait, reply, comments', { timeout: 60000 }, async () => {
   assert.equal((await run('source', 'shop')).out, '<h1>Shop &amp; stock</h1><div class="box" id="api">API</div>')
 })
 
+test('a comment answered after `comments` does not come again, but words written after that do', async () => {
+  talkboard.store.show('twice', { source: '<p id="x">x</p>', title: 'Twice' })
+  talkboard.store.comment('twice', [{ key: '#x', label: 'x', text: 'Why?' }])
+  assert.match((await run('comments', 'twice')).out, /person: Why\?/)
+  assert.equal(talkboard.store.unread(['twice']).length, 1, 'looking takes it from no other agent')
+  await run('reply', 'twice/1', 'Because.')
+  assert.equal((await run('wait', 'twice', '--timeout', '1')).code, 2)
+
+  await run('comments', 'twice')
+  talkboard.store.comment('twice', [{ thread: 1, text: 'One more thing' }])
+  await run('reply', 'twice/1', 'An answer to the first')
+  assert.match((await run('wait', 'twice', '--timeout', '1')).out, /One more thing/, 'an answer does not swallow what the agent has not seen')
+})
+
 test('a board with a broken arrow is not published', { timeout: 60000 }, async () => {
   writeFileSync(join(dir, 'broken.html'), '<h1>x</h1><div class="box" id="a">A</div><tb-link from="a" to="nowhere"></tb-link>')
   const { code, out, err } = await run('show', 'broken.html')

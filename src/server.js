@@ -143,6 +143,7 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
 
     if (path === '/api/health' && method === 'GET') return json(res, { talkboard: 1, publicUrl: publicUrl ?? null })
     if (path === '/api/wait' && method === 'GET') return wait(req, res, url)
+    if (path === '/api/comments' && method === 'GET') return json(res, { threads: store.look(url.searchParams.getAll('board'), url.searchParams.has('all')) })
     if (path === '/api/events' && method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
       res.write('retry: 2000\n\n')

@@ -109,6 +109,8 @@ export class Store {
   reply(slug, id, { text: words, done = false }) {
     const board = this.get(slug), thread = this.#thread(board, id)
     board.updated = new Date().toISOString()
+    // Only when the agent saw everything: the person may have written more in the meantime.
+    if (thread.seen === thread.messages.length) thread.read = true
     thread.messages.push({ by: 'agent', text: text(words, 'The reply', 10_000), at: board.updated })
     thread.done = Boolean(done)
     return this.#save(board)
@@ -122,13 +124,28 @@ export class Store {
 
   /** Threads whose latest words from the person no agent has read. */
   unread(slugs) {
-    return (slugs.length ? slugs.map((s) => this.get(s)) : this.list()).flatMap((b) => b.threads.filter((t) => !t.read).map((t) => ({ board: b.slug, title: b.title, latest: b.versions.at(-1).n, ...t })))
+    return this.#threads(slugs, (t) => !t.read)
+  }
+
+  #threads(slugs, keep) {
+    return (slugs.length ? slugs.map((s) => this.get(s)) : this.list()).flatMap((b) => b.threads.filter(keep).map((t) => ({ board: b.slug, title: b.title, latest: b.versions.at(-1).n, ...t })))
   }
 
   markRead(threads) {
+    this.#mark(threads, (thread) => (thread.read = true))
+  }
+
+  /** Threads for an agent that asks instead of waiting. They stay unread, since they may be another agent's; answering what was seen makes them read. */
+  look(slugs, all) {
+    const threads = this.#threads(slugs, (t) => all || !t.done)
+    this.#mark(threads.filter((t) => !t.read && t.seen !== t.messages.length), (thread) => (thread.seen = thread.messages.length))
+    return threads
+  }
+
+  #mark(threads, change) {
     for (const slug of new Set(threads.map((t) => t.board))) {
       const board = this.get(slug)
-      for (const t of threads) if (t.board === slug) this.#thread(board, t.id).read = true
+      for (const t of threads) if (t.board === slug) change(this.#thread(board, t.id))
       this.#save(board)
     }
   }
