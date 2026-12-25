@@ -67,20 +67,26 @@ img, svg { max-width: 100%; }
 .group[data-state=unchecked]::after { margin-top: 10px; }
 :is(.box, .group, .db, .person)[data-state=unchecked]::after { content: "not checked"; display: block; font-size: 14px; font-weight: 700; }
 :is(.box, .group, .db, .person)[data-state=unchecked]:lang(ja)::after { content: "未確認"; }
-/* Icons: a line icon takes the colour of the words, a logo keeps its own and gets a light ground in the dark. */
-.tb-icon { --w: 1.3em; display: inline-block; width: var(--w); height: var(--w); margin-right: .4em; vertical-align: -.28em; background: currentColor; mask: var(--i) center / contain no-repeat; }
-.tb-icon.logo { --w: 1.8em; padding: 3px; vertical-align: -.55em; background: var(--i) center / contain no-repeat content-box border-box light-dark(transparent, #fff); mask: none; border-radius: 7px; }
-:is(p, h1, h2, h3):has(> .tb-icon) { padding-left: 1.7em; }
-:is(p, h1, h2, h3) > .tb-icon { margin-left: -1.7em; }
-:is(p, h1, h2, h3):has(> .tb-icon.logo) { padding-left: 2.2em; }
-:is(p, h1, h2, h3) > .tb-icon.logo { margin-left: -2.2em; }
+/* Icons: a line icon takes the colour of the words, the others keep their own. Logos get a light ground in the dark. */
+.tb-icon { --w: 1.6em; display: inline-block; width: var(--w); height: var(--w); margin-right: .4em; vertical-align: -.42em; background: var(--i) center / contain no-repeat; }
+.tb-icon.line { --w: 1.3em; vertical-align: -.28em; background: currentColor; mask: var(--i) center / contain no-repeat; }
+.tb-icon.logo { --w: 1.8em; padding: 3px; vertical-align: -.55em; background-origin: content-box; background-color: light-dark(transparent, #fff); border-radius: 7px; }
+:is(p, h1, h2, h3):has(> .tb-icon) { --in: 2em; padding-left: var(--in); }
+:is(p, h1, h2, h3):has(> .tb-icon.line) { --in: 1.7em; }
+:is(p, h1, h2, h3):has(> .tb-icon.logo) { --in: 2.2em; }
+:is(p, h1, h2, h3) > .tb-icon { margin-left: calc(-1 * var(--in)); }
 :is(.box, .db, .person)[icon]:has(> .tb-icon) { padding-left: 56px; min-height: 52px; text-align: left; }
-:is(.box, .db, .person) > .tb-icon { --w: 28px; position: absolute; left: 14px; top: calc(50% - var(--w) / 2); margin: 0; }
-:is(.box, .db, .person) > .tb-icon.logo { --w: 34px; left: 11px; padding: 4px; }
+:is(.box, .db, .person) > .tb-icon { --w: 34px; position: absolute; left: 11px; top: calc(50% - var(--w) / 2); margin: 0; }
+:is(.box, .db, .person) > .tb-icon.line { --w: 28px; left: 14px; }
+:is(.box, .db, .person) > .tb-icon.logo { padding: 4px; }
+:is(.box, .db)[icon]:has(> .tb-icon.color) { padding-left: 66px; min-height: 66px; }
+:is(.box, .db) > .tb-icon.color { --w: 42px; left: 12px; }
+.person > .tb-icon:not(.line) { --w: 30px; }
+.tb-icon.flag { border-radius: 50%; box-shadow: 0 0 0 1px var(--edge); }
 .db > .tb-icon { translate: 0 9px; }
 .person > .tb-icon { translate: 6px 0; }
 .person[icon]:has(> .tb-icon) { padding-block: 13px; }
-[data-state=unchecked] .tb-icon.logo { filter: grayscale(1); opacity: .75; }
+[data-state=unchecked] .tb-icon:not(.line) { filter: grayscale(1); opacity: .75; }
 table { border-collapse: collapse; }
 th, td { padding: 8px 14px; border-bottom: 1px solid var(--edge); text-align: left; vertical-align: top; }
 

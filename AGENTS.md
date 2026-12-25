@@ -5,7 +5,7 @@
 - `npm test` runs everything. Run only the file you touched while working: `node --test test/server.test.js`.
 - The theme CSS in `web/src/themes/talkboard/` is generated: edit `talkboardTheme.ts`, then `npx @astryxdesign/cli theme build web/src/themes/talkboard/talkboardTheme.ts`.
 - When a command, a flag or a board class changes, change `skills/talkboard/SKILL.md`, both READMEs and `--help` with it.
-- `dist/icons.json` is made from Lucide by `scripts/copy-assets.js`. Do not add company logos to the package: Slack, for one, forbids handing out its logo.
+- `dist/icons/` is made by `scripts/copy-assets.js`. A new set needs a license that allows handing it out, and its text in `scripts/icons.LICENSE`. Do not add company logos to the package: Slack, for one, forbids handing out its logo.
 - README screenshots come from `node scripts/screenshots.js`.
 - To release: raise `version`, `npm pack`, rename the file to `talkboard.tgz`, attach it to a GitHub release `v<version>`. The install command in the READMEs points at the latest one. It is not on npm.
 - Do not add MCP. The CLI and HTTP are the interface.

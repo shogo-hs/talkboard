@@ -6,6 +6,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { frameHtml, readBoard, titleOf } from './frame.js'
+import { searchIcons } from './icons.js'
 import { look } from './look.js'
 import { createTalkboard, loadKey } from './server.js'
 import { home, toSlug } from './store.js'
@@ -20,6 +21,7 @@ const HELP = `talkboard — draw a board, let a person point at it, read what th
   talkboard comments [board…] [--all]                                 print open threads again
   talkboard look <file | board>                                       only check and take screenshots
   talkboard source <board> [version]                                  print the source of a board
+  talkboard icons <word…>                                             names to use in icon="…"
   talkboard list                                                      boards and their addresses
   talkboard serve [--host 127.0.0.1] [--port ${PORT}] [--public-url https://…] [--no-key]
   talkboard url                                                       addresses to open, with the key
@@ -232,6 +234,14 @@ const commands = {
     await ready()
     const { publicUrl } = await call('/api/health')
     say(...addresses('127.0.0.1', new URL(target().base).port || PORT, publicUrl))
+  },
+
+  icons(words) {
+    if (!words.length) throw new Stop('Which icon? talkboard icons truck hospital')
+    for (const word of words) {
+      const names = searchIcons(word.toLowerCase()), kinds = Map.groupBy(names, (n) => n.match(/^\w+:/)?.[0] ?? 'line')
+      say(`${word}: ${names.length ? [...kinds.values()].map((k) => k.slice(0, 12).join(' ') + (k.length > 12 ? ` (+${k.length - 12})` : '')).join('\n  ') : 'nothing. The names are English; try a simpler word'}`)
+    }
   },
 
   guide: (_, o) => {

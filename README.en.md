@@ -74,7 +74,16 @@ A board is one HTML file. Write boxes in HTML and say only what connects to what
 <tb-link from="api" to="orders">saves as “unpaid”</tb-link>
 ```
 
-Add `icon="database"` to a box and a line icon ([Lucide](https://lucide.dev/icons), included) stands beside its words. Company logos such as `icon="slack"` belong to their companies, so they are not included. To use them in your own drawings, install the logo pack on the machine that runs talkboard. Before you publish a drawing with logos in it, check the rules of each company.
+Add an `icon` to a box and a small picture stands beside its words. About 9,000 are included, and `talkboard icons truck` finds their names.
+
+| Write | Get | From |
+|---|---|---|
+| `icon="truck"` | a line icon in the colour of the words | [Lucide](https://lucide.dev), [Tabler](https://tabler.io/icons) |
+| `icon="color:hospital"` | a coloured picture | Microsoft [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) |
+| `icon="flag:jp"` | a flag | [circle-flags](https://github.com/HatScripts/circle-flags) |
+| `icon="k8s:pod"` | a part of Kubernetes | [Kubernetes Icons Set](https://github.com/kubernetes/community/tree/master/icons) |
+
+ Company logos such as `icon="slack"` belong to their companies, so they are not included. To use them in your own drawings, install the logo pack on the machine that runs talkboard. Before you publish a drawing with logos in it, check the rules of each company.
 
 ```bash
 npm install --prefix ~/.local/share/talkboard @iconify-json/logos
@@ -125,4 +134,4 @@ npm run build   # builds the page into dist/
 npm test        # includes a run in a real browser; needs Chrome or Chromium
 ```
 
-[MIT License](LICENSE). The line icons are from Lucide (ISC License).
+[MIT License](LICENSE). The icons keep the licenses of their projects (ISC, MIT, Apache-2.0), listed in [icons.LICENSE](scripts/icons.LICENSE). Kubernetes is a trademark of The Linux Foundation.

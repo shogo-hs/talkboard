@@ -74,7 +74,16 @@ sequenceDiagram
 <tb-link from="api" to="orders">「未払い」で残す</tb-link>
 ```
 
-箱に `icon="database"` と書くと、言葉の横に線のアイコン（同梱の [Lucide](https://lucide.dev/icons)）が付きます。`icon="slack"` のような製品のロゴは各社のものなので、同梱していません。自分の図で使うときは、talkboard を動かすマシンにロゴ集を入れます。ロゴの入った図を公開するときは、先に各社の決まりを確かめてください。
+箱に `icon` を書くと、言葉の横に小さな絵が付きます。約 9,000 個を同梱していて、名前は `talkboard icons truck` で探せます。
+
+| 書き方 | 付くもの | 出どころ |
+|---|---|---|
+| `icon="truck"` | 文字と同じ色の線の絵 | [Lucide](https://lucide.dev)、[Tabler](https://tabler.io/icons) |
+| `icon="color:hospital"` | 色つきの絵 | Microsoft の [Fluent Emoji](https://github.com/microsoft/fluentui-emoji)、[Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) |
+| `icon="flag:jp"` | 国旗 | [circle-flags](https://github.com/HatScripts/circle-flags) |
+| `icon="k8s:pod"` | Kubernetes の部品 | [Kubernetes Icons Set](https://github.com/kubernetes/community/tree/master/icons) |
+
+`icon="slack"` のような製品のロゴは各社のものなので、同梱していません。自分の図で使うときは、talkboard を動かすマシンにロゴ集を入れます。ロゴの入った図を公開するときは、先に各社の決まりを確かめてください。
 
 ```bash
 npm install --prefix ~/.local/share/talkboard @iconify-json/logos
@@ -125,4 +134,4 @@ npm run build   # 画面を dist/ に作る
 npm test        # ブラウザーでの通しも流れる。Chrome か Chromium が要る
 ```
 
-[MIT License](LICENSE)。線のアイコンは Lucide のものです（ISC License）。
+[MIT License](LICENSE)。アイコンには元のプロジェクトのライセンス（ISC、MIT、Apache-2.0）が付きます。一覧は [icons.LICENSE](scripts/icons.LICENSE) にあります。Kubernetes は The Linux Foundation の商標です。

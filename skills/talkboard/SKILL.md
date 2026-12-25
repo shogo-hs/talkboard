@@ -64,11 +64,12 @@ Write boxes in HTML and say only what connects to what. talkboard draws the arro
 | `.group` with an `<h3>` | a named area around other things |
 | `data-tone="blue"` | also `green` `amber` `red` `purple` `gray`; on boxes, groups, notes and arrows |
 | `data-state="undecided"` | a sketched outline; `data-state="unchecked"` a grey one with "not checked" written in it. On boxes, stores, people and groups; arrows that touch them follow |
-| `icon="database"` | a small picture: at the left of a box, store or person, before the words of a heading or text. Names are those of [Lucide](https://lucide.dev/icons), e.g. `user` `server` `file-text` `clock` `triangle-alert` |
+| `icon="database"` | a small picture: at the left of a box, store or person, before the words of a heading or text. `icon="color:hospital"` is a coloured one, `flag:jp` a flag, `k8s:pod` a part of Kubernetes. Find names with `talkboard icons truck hospital` |
 | `<tb-link from="a" to="b">label</tb-link>` | an arrow; the label is optional and should be one to four words. Add `dashed` or `both` |
 
 - Give an `id` to everything a person may want to talk about. Make it a name (`orders`), not a number. Text without an id can be pointed at too, but the comment comes loose when the words change.
 - Give an `icon` to things of different kinds, so they can be told apart before reading. Keep the words, the name of the product included: a picture alone gets misread. Leave it out where every box would get the same one.
+- Use line icons or coloured ones for the boxes of one board, not both. Line icons suit a design; coloured ones suit a picture for people outside the trade.
 - Company logos (`icon="slack"`, `postgresql`, `aws`) work once the person has installed the logo pack on the machine that runs the server. talkboard does not ship logos, because they belong to their companies. The check prints the command when a logo is missing: ask the person before you install it, or use a line icon.
 - Things joined by an arrow should be neighbours. If the check says an arrow runs across something, move the boxes; do not add bends.
 - Plain HTML works: headings, tables, lists, `<img src="local.png">` (it is embedded). Add your own `<style>` for mock-ups. Use the variables `--paper --ink --soft --edge --blue --blue-bg …`; they follow dark mode.
@@ -96,6 +97,7 @@ talkboard wait [board…] [--timeout seconds]                         wait for c
 talkboard reply <board>/<thread> "text" [--done]                    answer
 talkboard comments [board…] [--all]                                 open threads again, e.g. in a new session
 talkboard source <board> [version]                                  what is on the board now
+talkboard icons <word…>                                             names for icon="…"
 talkboard list                                                      all boards
 ```
 

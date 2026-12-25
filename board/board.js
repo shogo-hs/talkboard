@@ -52,11 +52,11 @@ const labelOf = (el) => {
 
 function drawIcons() {
   for (const el of root.querySelectorAll('[icon]')) {
-    const { url, logo, problem: wrong } = data.icons[el.getAttribute('icon')] ?? {}
+    const { url, kind, problem: wrong } = data.icons[el.getAttribute('icon')] ?? {}
     if (wrong) problem('icon', wrong)
     if (!url) continue
     const icon = document.createElement('i')
-    icon.className = `tb-icon${logo ? ' logo' : ''}`
+    icon.className = `tb-icon ${kind}`
     icon.style.setProperty('--i', `url("${url}")`)
     // In a box the icon stands at the left, whatever the box contains; elsewhere it leads the words.
     if (el.matches('.box, .db, .person')) el.append(icon)
