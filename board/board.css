@@ -66,7 +66,6 @@ img, svg { max-width: 100%; }
 :is(.box, .group, .db, .person)[data-state=unchecked], .group[data-state=unchecked] > h3 { color: var(--soft); }
 .group[data-state=unchecked]::after { margin-top: 10px; }
 :is(.box, .group, .db, .person)[data-state=unchecked]::after { content: "not checked"; display: block; font-size: 14px; font-weight: 700; }
-:is(.box, .group, .db, .person)[data-state=unchecked]:lang(ja)::after { content: "未確認"; }
 /* Icons: a line icon takes the colour of the words, the others keep their own. Logos get a light ground in the dark. */
 .tb-icon { --w: 1.6em; display: inline-block; width: var(--w); height: var(--w); margin-right: .4em; vertical-align: -.42em; background: var(--i) center / contain no-repeat; }
 .tb-icon.line { --w: 1.3em; vertical-align: -.28em; background: currentColor; mask: var(--i) center / contain no-repeat; }

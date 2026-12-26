@@ -22,11 +22,11 @@ export function Home() {
           <li key={b.slug}>
             <a href={`/${encodeURIComponent(b.slug)}`}>
               <span className="thumb"><iframe src={`/frame/${encodeURIComponent(b.slug)}/${b.versions.at(-1)!.n}`} sandbox="allow-scripts" loading="lazy" tabIndex={-1} aria-hidden title="" /></span>
-              <strong>{b.title}</strong>
+              <strong lang={/[\u3040-\u30ff]/.test(b.title) ? 'ja' : undefined}>{b.title}</strong> {/* Japanese line breaking needs it */}
             </a>
             <div className="about">
               <span className="soft">
-                {t.version(b.versions.length)}・{new Date(b.updated).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                {t.version(b.versions.length)} · {new Date(b.updated).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 {b.answered > 0 ? <b className="ai">{t.answered(b.answered)}</b> : b.open > 0 && <b className="shu">{t.open(b.open)}</b>}
               </span>
               <Button variant="secondary" size="lg" label={t.remove} aria-label={`${t.remove}: ${b.title}`} onClick={() => setLeaving(b)} />

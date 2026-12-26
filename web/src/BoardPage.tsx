@@ -175,7 +175,7 @@ function Talk({ slug, thread, setBoard }: { slug: string; thread: Thread; setBoa
     <div className="talk">
       {thread.messages.map((m, i) => (
         <div key={i} className={`message ${m.by === 'agent' ? 'ai' : 'shu'}`}>
-          <span className="who">{m.by === 'agent' ? t.agent : t.you}{m.by === 'person' && i === thread.messages.length - 1 && !thread.done && `・${thread.read ? t.read : t.unread}`}</span>
+          <span className="who">{m.by === 'agent' ? t.agent : t.you}{m.by === 'person' && i === thread.messages.length - 1 && !thread.done && ` · ${thread.read ? t.read : t.unread}`}</span>
           <p>{m.text}</p>
         </div>
       ))}

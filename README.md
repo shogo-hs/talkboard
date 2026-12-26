@@ -1,138 +1,166 @@
 # talkboard
 
-[English](README.en.md)
+[日本語](README.ja.md)
 
-コーディングエージェントと、図を見ながら設計を話し合うためのホワイトボードです。エージェントが図を描き、あなたはスマホか PC で開いて、気になる物を押してコメントします。エージェントはそれを読んで、返事をし、図を描き直します。
+A whiteboard for talking about a design with your coding agent.
 
-![図の中の「未払いの注文」を押すと、右にコメントと返事が並ぶ。描き直された所は点線で囲まれている](docs/pc-answer.ja.png)
+A long explanation in a terminal is hard to picture, and hard to answer: which part do you mean? With talkboard the agent draws it. You open the picture on a phone or a PC, tap the thing you mean, and comment. The agent reads that, answers, and redraws.
 
-<img src="docs/phone-comment.ja.png" alt="スマホでは箱が縦に並び直し、下にコメント欄が出る" width="300">
+![A note in the picture is selected; the comment and the answer are on the right, and the part that was redrawn has a dashed outline](docs/pc-answer.en.png)
 
-- **場所を言葉で説明しなくてよい。** 箱、矢印、図の中の文字、どれでも押せばそこにコメントが付きます。描き直してもコメントは同じ物に付いたままです。
-- **スマホで読める。** 狭い画面では箱が縦に並び直し、矢印も引き直されます。
-- **決まっていない所が分かる。** まだ決めていない物は手描き風に、エージェントが確かめていない物は灰色で「未確認」と出ます。
-- **変わった所が分かる。** 前に見た版から変わった物を点線で囲みます。前の版も全部残ります。
-- **MCP は要らない。** エージェントは `talkboard` コマンドを打つだけです。コマンドが使えない環境からは HTTP で同じことができます。
+<img src="docs/phone-comment.en.png" alt="On a phone the boxes stack and the comment box opens below" width="300">
 
-## 使い始める
+- **Point instead of describing.** Tap a box, an arrow or a word in the drawing. The comment stays on it, even after a redraw.
+- **Readable on a phone.** On a narrow screen the boxes stack and the arrows are routed again.
+- **See what is still open.** Undecided parts look hand-sketched. Anything the agent has not verified is gray and marked "not checked".
+- **Any language on the board.** Write boards and comments in the language you think in. The interface itself is in English.
+- **See what changed.** Anything that changed since you last looked gets a dashed outline. Old versions are kept.
+- **Works with any agent that can run a command.** No MCP server to set up. Where the command is not available, plain HTTP does the same.
 
-Node.js 22 以上が要ります。
+talkboard is young: the first release was in December 2026, and commands may still change between 0.x versions. CI runs on Linux with Node.js 22 and 24.
+
+## Install
+
+You need Node.js 22 or newer. With Chrome or Chromium installed, every drawing is also checked before you see it.
 
 ```bash
 npm install -g https://github.com/shogo-hs/talkboard/releases/latest/download/talkboard.tgz
 ```
 
-エージェントに使い方を渡します。Claude Code なら、スキルとして置きます。
+Try it with the [example board](examples/checkout.en.html):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/shogo-hs/talkboard/main/examples/checkout.en.html | talkboard show - --board checkout
+```
+
+If it worked, you will see a line like this:
+
+```
+published checkout v1: http://127.0.0.1:4870/checkout
+```
+
+Open the address, tap something, and leave a comment. No agent is connected yet, so nothing answers. `talkboard comments checkout` prints what your agent would read.
+
+## Teach your agent to draw
+
+For Claude Code, install the skill:
 
 ```bash
 mkdir -p ~/.claude/skills/talkboard && talkboard guide --skill > ~/.claude/skills/talkboard/SKILL.md
 ```
 
-ほかのエージェントには、`AGENTS.md` などに次の 1 行を足します。
+For other agents, add a line to `AGENTS.md` or its equivalent:
 
 ```
-設計や仕組みの説明を図で見せるときは、先に `talkboard guide` を読み、その手順で描く。
+To show a design or explain how something works, read `talkboard guide` first and draw it that way.
 ```
 
-あとは「注文の流れを talkboard で図にして」のように頼むと、エージェントが図を描いて、開くアドレスを返します。
+Then ask: "Draw the order flow with talkboard." The agent draws it and gives you the address.
 
-エージェントなしで試すときは、[例の図](examples/checkout.ja.html)を出してみてください。
-
-```bash
-talkboard show checkout.ja.html
-```
-
-## 1 回の流れ
+## How a conversation goes
 
 ```mermaid
 sequenceDiagram
-  participant A as エージェント
+  participant A as Agent
   participant E as talkboard
-  participant P as あなた
+  participant P as You
   A->>E: talkboard show checkout.html
-  E-->>A: PC とスマホの画像、重なりや小さい字の指摘
-  A->>P: アドレス
+  E-->>A: PC and phone screenshots, overlaps, tiny text
+  A->>P: the address
   A->>E: talkboard wait checkout
-  P->>E: 物を押してコメント
-  E-->>A: どの物への、どんなコメントか
-  A->>E: talkboard reply（返事）と talkboard show（描き直し）
-  E-->>P: 返事と、変わった所
+  P->>E: tap a thing, comment
+  E-->>A: which thing, which words
+  A->>E: talkboard reply, and talkboard show to redraw
+  E-->>P: the answer and what changed
 ```
 
-`talkboard show` は、見せる前に図を Chrome で開いて検査します。文字の重なり、小さすぎる字、箱を突き抜ける矢印、スマホで切れる図を見つけて、エージェントに直させます。Chrome か Chromium が無いときは、検査だけを省きます。
+Before you see anything, `talkboard show` opens the board in Chrome and looks for overlapping text, text that is too small, arrows that run through boxes, and drawings cut off on a phone. The agent fixes those first. Without Chrome or Chromium, only this check is skipped.
 
-## 図の書き方
+## A board is one HTML file, without coordinates
 
-図は HTML 1 枚です。箱を HTML で書き、矢印は「どれからどれへ」だけを書きます。座標は要りません。
+Your agent writes this, but you can too. Write boxes in HTML and say only what connects to what.
 
 ```html
-<h1>注文は支払いの前に残す</h1>
+<h1>Orders are saved before payment</h1>
 <div class="row">
-  <div class="box" id="api"><strong>注文 API</strong>在庫を見て、注文を残す</div>
-  <div class="db" id="orders">注文の記録</div>
+  <div class="box" id="api"><strong>Order API</strong>checks the stock, saves the order</div>
+  <div class="db" id="orders">Orders</div>
 </div>
-<tb-link from="api" to="orders">「未払い」で残す</tb-link>
+<tb-link from="api" to="orders">saves as “unpaid”</tb-link>
 ```
 
-箱に `icon` を書くと、言葉の横に小さな絵が付きます。約 9,000 個を同梱していて、名前は `talkboard icons truck` で探せます。
+<details>
+<summary>Icons: about 9,000 are included</summary>
 
-| 書き方 | 付くもの | 出どころ |
+Add an `icon` to a box to put a small picture beside its words. `talkboard icons truck` finds the names.
+
+| Write | Get | From |
 |---|---|---|
-| `icon="truck"` | 文字と同じ色の線の絵 | [Lucide](https://lucide.dev)、[Tabler](https://tabler.io/icons) |
-| `icon="color:hospital"` | 色つきの絵 | Microsoft の [Fluent Emoji](https://github.com/microsoft/fluentui-emoji)、[Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) |
-| `icon="flag:jp"` | 国旗 | [circle-flags](https://github.com/HatScripts/circle-flags) |
-| `icon="k8s:pod"` | Kubernetes の部品 | [Kubernetes Icons Set](https://github.com/kubernetes/community/tree/master/icons) |
+| `icon="truck"` | a line icon in the color of the words | [Lucide](https://lucide.dev), [Tabler](https://tabler.io/icons) |
+| `icon="color:hospital"` | a colored picture | Microsoft [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) |
+| `icon="flag:jp"` | a flag | [circle-flags](https://github.com/HatScripts/circle-flags) |
+| `icon="k8s:pod"` | a part of Kubernetes | [Kubernetes Icons Set](https://github.com/kubernetes/community/tree/master/icons) |
 
-`icon="slack"` のような製品のロゴは各社のものなので、同梱していません。自分の図で使うときは、talkboard を動かすマシンにロゴ集を入れます。ロゴの入った図を公開するときは、先に各社の決まりを確かめてください。
+Company logos such as `icon="slack"` belong to their companies, so they are not included. `talkboard show` tells you how to add them.
+
+</details>
+
+Mermaid (`<pre class="mermaid">`) and inline SVG can go on the same board, and `.mmd` and `.svg` files work as they are. `talkboard guide` has the rest.
+
+### Why not just Mermaid or SVG?
+
+We had an agent draw two subjects, twice each, in four notations. At phone width (390px), wide diagrams in Mermaid, SVG and Eraser Diagrams showed only their left edge. Only the talkboard version could be read in full. On a PC, SVG looked the tidiest, but took about four times the output (about 3,800 tokens per drawing on average, against about 970).
+
+## Open it on your phone
+
+By default the server listens on `127.0.0.1` only. To reach it from your phone, stop the server that `talkboard show` started in the background:
 
 ```bash
-npm install --prefix ~/.local/share/talkboard @iconify-json/logos
+pkill -f "talkboard.* serve"
 ```
 
-同じ図に、Mermaid（`<pre class="mermaid">`）とインラインの SVG も混ぜられます。`.mmd` と `.svg` のファイルもそのまま出せます。書き方の全部は `talkboard guide` にあります。
+Then start it again in one of these two ways, and keep it running. If it stops, the next `talkboard show` starts a local-only server again.
 
-この形にしたのは、同じ題材 2 つを 4 つの形式で 2 回ずつエージェントに描かせて比べた結果です。スマホの幅（390px）で開くと、横長の図は Mermaid・SVG・Eraser Diagrams のどれでも左端しか見えず、この形だけが全体を読めました。PC では SVG がいちばん整っていましたが、書く量はこの形の約 4 倍でした（1 枚あたりの出力トークンの平均で、約 3,800 と約 970）。
-
-## スマホから開く
-
-サーバーは、何もしなければ `127.0.0.1` だけで待ちます。同じマシンの外から開くには、次のどちらかを選びます。
-
-**同じ Wi-Fi の中で開く。** 表示されるアドレスに鍵が付いています。1 回開けば、その端末は覚えます。通信は暗号化されないので、信用できるネットワークだけで使ってください。
+**On the same Wi-Fi.** The traffic is not encrypted, so only do this on a network you trust.
 
 ```bash
 talkboard serve --host 0.0.0.0
 ```
 
-**Tailscale などの HTTPS のプロキシを通す。** こちらを勧めます。
+**Through an HTTPS proxy such as Tailscale (recommended).**
 
 ```bash
 tailscale serve --bg --https=8456 http://127.0.0.1:4870
-talkboard serve --public-url https://<マシンの名前>.<tailnet>.ts.net:8456
+talkboard serve --public-url https://<machine>.<tailnet>.ts.net:8456
 ```
 
-プロキシの側で開ける人が決まっているなら、`--no-key` を付けると鍵を省けます。付けると、そのアドレスに届く人は誰でも読み書きできます。
+`serve` prints addresses that end in `?key=…`. Open one of them on your phone once, and the phone remembers the key. On Wi-Fi, pick your board from the list there: the address your agent gives you starts with `127.0.0.1` and only opens on the same machine.
 
-別のマシンのエージェントからは、`TALKBOARD_URL='https://…/?key=…'` を渡すと同じサーバーを使えます。
+If the proxy already decides who gets in, `--no-key` drops the key. Then anyone who reaches that address can read and write.
 
-## 安全について
+An agent on another machine can use the same server with `TALKBOARD_URL='https://…/?key=…'`.
 
-- 図の中の script は動きません。図は、外と通信できない枠（iframe の sandbox と CSP）の中に表示します。
-- `127.0.0.1` 以外から来た要求には鍵が要ります。ほかのサイトからの書き込みは断ります。
-- 図とコメントは `~/.local/share/talkboard` に普通のファイルで残ります（`TALKBOARD_HOME` で変えられます）。外には何も送りません。
-- いらなくなった図は、一覧の画面の「削除」か `talkboard delete <図の名前>` で消せます。ファイルは同じ場所の `deleted` フォルダに残るので、間違えても戻せます。完全に消すには、そのフォルダの中身を消してください。
+## What runs, and where your data stays
 
-## まだできないこと
+- Scripts on a board do not run. Boards are shown in a sandboxed frame that cannot reach the network.
+- Requests from anywhere but this machine need the key. Writes from other sites are refused.
+- Boards and comments are plain files in `~/.local/share/talkboard` (change it with `TALKBOARD_HOME`). Nothing is sent anywhere.
+- When you are done with a board, press "Delete" in the list or run `talkboard delete <board>`. Its files stay in the `deleted` folder next to the others, so a mistake can be undone. To remove them for good, empty that folder.
 
-- 手書きで線を引くこと、箱を動かすこと
-- 返事が来たときの通知
-- 複数の人の区別。コメントはどれも同じ「あなた」になります
+## What it cannot do yet
 
-## 開発
+- Drawing by hand, moving boxes
+- Notifications when an answer arrives
+- Telling people apart: every comment is from the same "You"
+
+Found a bug, or missing something? [Open an issue](https://github.com/shogo-hs/talkboard/issues).
+
+## Development
 
 ```bash
 npm ci
-npm run build   # 画面を dist/ に作る
-npm test        # ブラウザーでの通しも流れる。Chrome か Chromium が要る
+npm run build   # builds the page into dist/
+npm test        # includes a run in a real browser; needs Chrome or Chromium
 ```
 
-[MIT License](LICENSE)。アイコンには元のプロジェクトのライセンス（ISC、MIT、Apache-2.0）が付きます。一覧は [icons.LICENSE](scripts/icons.LICENSE) にあります。Kubernetes は The Linux Foundation の商標です。
+[MIT License](LICENSE). The icons keep the licenses of their projects (ISC, MIT, Apache-2.0), listed in [icons.LICENSE](scripts/icons.LICENSE). Kubernetes is a trademark of The Linux Foundation.

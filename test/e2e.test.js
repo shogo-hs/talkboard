@@ -110,7 +110,7 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
 test('a person deletes a board from the list, and one with the same name starts clean', { timeout: 60000 }, async () => {
   const draw = (text) => talkboard.store.show('wiped', { source: `<div class="box" id="a">${text}</div>`, title: 'Wiped board' })
   draw('one'), draw('two')
-  const context = await browser.newContext({ ...SCREENS.phone, locale: 'en-US' }), page = await context.newPage(), open = await context.newPage()
+  const context = await browser.newContext({ ...SCREENS.phone, locale: 'ja-JP' }), page = await context.newPage(), open = await context.newPage()
   page.setDefaultTimeout(5000)
   await open.goto(`${base}/wiped`)
   await open.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
@@ -152,7 +152,7 @@ test('an icon is part of its box: nothing extra to point at, and it leaves the w
 
 test('what is undecided or unchecked looks it, and the check does not trip over that', { timeout: 60000 }, async () => {
   const boxes = (lang) => `<h1>${lang}</h1><div class="row"><div class="box" id="a">A</div><div class="box" id="b" data-state="undecided">B</div><div class="db" id="c" data-state="unchecked">C</div></div><tb-link from="a" to="b"></tb-link><tb-link from="a" to="c" data-tone="red"></tb-link>`
-  for (const [slug, title, word] of [['state-en', 'Orders', '"not checked"'], ['state-ja', 'ちゅうもん', '"未確認"']]) {
+  for (const [slug, title] of [['state-en', 'Orders'], ['state-ja', 'ちゅうもん']]) {
     talkboard.store.show(slug, { source: boxes(title), title })
     const page = await browser.newPage({ ...SCREENS.pc })
     await page.goto(`${base}/${slug}`)
@@ -163,7 +163,7 @@ test('what is undecided or unchecked looks it, and the check does not trip over 
       wires: Object.fromEntries([...document.querySelectorAll('path.wire')].map((w) => [w.dataset.wire, w.dataset.state ?? w.dataset.tone])),
       problems: globalThis.talkboardCheck().problems,
     }))
-    assert.deepEqual(seen, { word, wires: { 'a>b': 'undecided', 'a>c': 'red' }, problems: [] })
+    assert.deepEqual(seen, { word: '"not checked"', wires: { 'a>b': 'undecided', 'a>c': 'red' }, problems: [] })
     await page.close()
   }
 })

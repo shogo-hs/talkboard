@@ -1,0 +1,166 @@
+# talkboard
+
+[English](README.md)
+
+コーディングエージェントと、図を見ながら設計を話し合うためのホワイトボードです。
+
+ターミナルに流れる長い説明は、頭に絵が浮かびにくく、「どこの話か」を返事で伝えるのも手間です。talkboard では、エージェントが図を描きます。あなたはスマホか PC で開いて、気になる物を押してコメントします。エージェントはそれを読んで、返事をし、図を描き直します。
+
+![図の中の「未払いの注文」を押すと、右にコメントと返事が並ぶ。描き直された所は点線で囲まれている](docs/pc-answer.ja.png)
+
+<img src="docs/phone-comment.ja.png" alt="スマホでは箱が縦に並び直し、下にコメント欄が出る" width="300">
+
+- **場所を言葉で説明しなくてよい。** 箱、矢印、図の中の文字、どれでも押せばそこにコメントが付きます。描き直してもコメントは同じ物に付いたままです。
+- **スマホで読める。** 狭い画面では箱が縦に並び直し、矢印も引き直されます。
+- **決まっていない所が分かる。** まだ決めていない物は手描き風に、エージェントが確かめていない物は灰色で「not checked」（未確認）と出ます。
+- **図とコメントは日本語で書ける。** 画面のボタンや案内だけは英語です。
+- **変わった所が分かる。** 前に見た版から変わった物を点線で囲みます。前の版も全部残ります。
+- **コマンドを打てるエージェントなら使える。** MCP サーバーの設定は要りません。コマンドが使えない環境からは HTTP で同じことができます。
+
+2026 年 12 月に最初の版を出したばかりで、0.x のあいだはコマンドが変わることがあります。CI は Linux の Node.js 22 と 24 で流しています。
+
+## 入れて試す
+
+Node.js 22 以上が要ります。Chrome か Chromium があると、見せる前の図の検査も働きます。
+
+```bash
+npm install -g https://github.com/shogo-hs/talkboard/releases/latest/download/talkboard.tgz
+```
+
+[例の図](examples/checkout.ja.html)を出してみます。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/shogo-hs/talkboard/main/examples/checkout.ja.html | talkboard show - --board checkout
+```
+
+次のような行が出れば成功です。
+
+```
+published checkout v1: http://127.0.0.1:4870/checkout
+```
+
+アドレスを開き、何かを押してコメントしてみてください。まだエージェントがつながっていないので、返事は来ません。エージェントが読む内容は `talkboard comments checkout` で見られます。
+
+## エージェントに使い方を渡す
+
+Claude Code なら、スキルとして置きます。
+
+```bash
+mkdir -p ~/.claude/skills/talkboard && talkboard guide --skill > ~/.claude/skills/talkboard/SKILL.md
+```
+
+ほかのエージェントには、`AGENTS.md` などに次の 1 行を足します。
+
+```
+設計や仕組みの説明を図で見せるときは、先に `talkboard guide` を読み、その手順で描く。
+```
+
+あとは「注文の流れを talkboard で図にして」のように頼むと、エージェントが図を描いて、開くアドレスを返します。
+
+## やり取りの流れ
+
+```mermaid
+sequenceDiagram
+  participant A as エージェント
+  participant E as talkboard
+  participant P as あなた
+  A->>E: talkboard show checkout.html
+  E-->>A: PC とスマホの画像、重なりや小さい字の指摘
+  A->>P: アドレス
+  A->>E: talkboard wait checkout
+  P->>E: 物を押してコメント
+  E-->>A: どの物への、どんなコメントか
+  A->>E: talkboard reply（返事）と talkboard show（描き直し）
+  E-->>P: 返事と、変わった所
+```
+
+`talkboard show` は、見せる前に図を Chrome で開いて検査します。文字の重なり、小さすぎる字、箱を突き抜ける矢印、スマホで切れる図を見つけて、エージェントに直させます。Chrome か Chromium が無いときは、検査だけを省きます。
+
+## 図は HTML 1 枚で、座標は要らない
+
+ふだんはエージェントが書きますが、自分でも書けます。箱を HTML で書き、矢印は「どれからどれへ」だけを書きます。
+
+```html
+<h1>注文は支払いの前に残す</h1>
+<div class="row">
+  <div class="box" id="api"><strong>注文 API</strong>在庫を見て、注文を残す</div>
+  <div class="db" id="orders">注文の記録</div>
+</div>
+<tb-link from="api" to="orders">「未払い」で残す</tb-link>
+```
+
+<details>
+<summary>アイコン: 約 9,000 個を同梱</summary>
+
+箱に `icon` を書くと、言葉の横に小さな絵が付きます。名前は `talkboard icons truck` で探せます。
+
+| 書き方 | 付くもの | 出どころ |
+|---|---|---|
+| `icon="truck"` | 文字と同じ色の線の絵 | [Lucide](https://lucide.dev)、[Tabler](https://tabler.io/icons) |
+| `icon="color:hospital"` | 色つきの絵 | Microsoft の [Fluent Emoji](https://github.com/microsoft/fluentui-emoji)、[Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) |
+| `icon="flag:jp"` | 国旗 | [circle-flags](https://github.com/HatScripts/circle-flags) |
+| `icon="k8s:pod"` | Kubernetes の部品 | [Kubernetes Icons Set](https://github.com/kubernetes/community/tree/master/icons) |
+
+`icon="slack"` のような製品のロゴは各社のものなので、同梱していません。足し方は `talkboard show` が案内します。
+
+</details>
+
+同じ図に、Mermaid（`<pre class="mermaid">`）とインラインの SVG も混ぜられます。`.mmd` と `.svg` のファイルもそのまま出せます。書き方の全部は `talkboard guide` にあります。
+
+### Mermaid や SVG だけではだめなのか
+
+同じ題材 2 つを、4 つの形式で 2 回ずつエージェントに描かせて比べました。スマホの幅（390px）で開くと、横長の図は Mermaid・SVG・Eraser Diagrams のどれでも左端しか見えず、この形だけが全体を読めました。PC では SVG がいちばん整っていましたが、書く量はこの形の約 4 倍でした（1 枚あたりの出力トークンの平均で、約 3,800 と約 970）。
+
+## スマホから開く
+
+サーバーは、何もしなければ `127.0.0.1` だけで待ちます。スマホから開くには、`talkboard show` が裏で起動したサーバーをまず止めます。
+
+```bash
+pkill -f "talkboard.* serve"
+```
+
+次のどちらかで起動し直し、動かしたままにします。止まると、次の `talkboard show` が、同じマシンからしか開けないサーバーをまた起動します。
+
+**同じ Wi-Fi の中で開く。** 通信は暗号化されないので、信用できるネットワークだけで使ってください。
+
+```bash
+talkboard serve --host 0.0.0.0
+```
+
+**Tailscale などの HTTPS のプロキシを通す（おすすめ）。**
+
+```bash
+tailscale serve --bg --https=8456 http://127.0.0.1:4870
+talkboard serve --public-url https://<マシンの名前>.<tailnet>.ts.net:8456
+```
+
+`serve` は、末尾に `?key=…` の付いたアドレスを表示します。スマホで 1 回開けば、その端末は鍵を覚えます。Wi-Fi で使うときは、そこに並ぶ一覧から図を選んでください。エージェントが返すアドレスは `127.0.0.1` で始まり、同じマシンでしか開けません。
+
+プロキシの側で開ける人が決まっているなら、`--no-key` を付けると鍵を省けます。付けると、そのアドレスに届く人は誰でも読み書きできます。
+
+別のマシンのエージェントからは、`TALKBOARD_URL='https://…/?key=…'` を渡すと同じサーバーを使えます。
+
+## 何が動き、データはどこに残るか
+
+- 図の中の script は動きません。図は、外と通信できない枠（iframe の sandbox と CSP）の中に表示します。
+- `127.0.0.1` 以外から来た要求には鍵が要ります。ほかのサイトからの書き込みは断ります。
+- 図とコメントは `~/.local/share/talkboard` に普通のファイルで残ります（`TALKBOARD_HOME` で変えられます）。外には何も送りません。
+- いらなくなった図は、一覧の画面の「Delete」か `talkboard delete <図の名前>` で消せます。ファイルは同じ場所の `deleted` フォルダに残るので、間違えても戻せます。完全に消すには、そのフォルダの中身を消してください。
+
+## まだできないこと
+
+- 手書きで線を引くこと、箱を動かすこと
+- 返事が来たときの通知
+- 複数の人の区別。コメントはどれも同じ「You」になります
+
+不具合や足りないものは [Issues](https://github.com/shogo-hs/talkboard/issues) で知らせてください。
+
+## 開発
+
+```bash
+npm ci
+npm run build   # 画面を dist/ に作る
+npm test        # ブラウザーでの通しも流れる。Chrome か Chromium が要る
+```
+
+[MIT License](LICENSE)。アイコンには元のプロジェクトのライセンス（ISC、MIT、Apache-2.0）が付きます。一覧は [icons.LICENSE](scripts/icons.LICENSE) にあります。Kubernetes は The Linux Foundation の商標です。

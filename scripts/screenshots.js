@@ -17,7 +17,7 @@ for (const [lang, talk] of Object.entries(TALK)) {
   const url = `http://127.0.0.1:${server.address().port}/checkout`
   const source = readFileSync(new URL(`../examples/checkout.${lang}.html`, import.meta.url), 'utf8')
   const open = async (screen) => {
-    const page = await browser.newPage({ ...screen, deviceScaleFactor: 2, locale: lang })
+    const page = await browser.newPage({ ...screen, deviceScaleFactor: 2 })
     await page.goto(url)
     const board = page.frameLocator('iframe')
     await board.locator('html[data-ready]').waitFor({ state: 'attached' })
