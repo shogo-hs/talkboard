@@ -1,6 +1,6 @@
 {
   "name": "talkboard",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "A whiteboard for talking about designs with a coding agent: it draws, you tap the picture and comment, it answers and redraws. CLI and HTTP, no MCP.",
   "keywords": [
     "diagram",
