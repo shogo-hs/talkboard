@@ -11,12 +11,142 @@ A **board** is one HTML file. The person opens it, taps the thing they mean and 
 
 1. Write the board to a file, e.g. `checkout.html`.
 2. `talkboard show checkout.html --note "what is new in this version"`. It checks the board at a PC and a phone width, prints two screenshots and the problems it measured, and publishes. The file name is the board's name.
-3. **Look at both screenshots.** Fix what is wrong and show again. The check finds overlaps, tiny text and arrows that run through boxes; it does not know whether the picture makes sense.
+3. **Look at both screenshots.** Fix what is wrong and show again. The check finds overlaps, tiny text and arrows that run through boxes; it does not know whether the picture makes sense. Cover the words, as described below, and ask what is still visible.
 4. Give the person the address, with one or two sentences on what you want them to look at or decide.
 5. `talkboard wait checkout` blocks until they comment. If your shell tool can run a command in the background and wake you when it ends, use that. Otherwise run it in the foreground with a limit your tool allows (`--timeout 100`; exit code 2 means no comments yet) and repeat.
 6. For every comment: change the board if the design should change, and always answer in the thread, `talkboard reply checkout/3 "…"`. Then go back to step 5.
 
 Answer in the thread, not only in chat: that is where the person is looking. A question gets an answer, or a question back, not silent edits. If a comment would make the design worse, say so in the thread and why. Add `--done` only when nothing is left to say; otherwise leave closing to the person.
+
+## Find the picture before you write boxes
+
+A row of equal boxes with words in them is a text in disguise: the person still has to read everything and build the picture in their head. Before you write any HTML:
+
+1. **Say what the person should see happen**, in one sentence with a verb: "five people get in and the sixth waits outside", not "connection pool architecture". No verb means you do not know yet what the board is about.
+2. **Pick the shape that behaves like that sentence**, from the table below. The shape carries the idea; the words only name its parts.
+3. **Make that one picture big**, right under the `<h1>`. What it leaves out goes below, smaller, or on another board.
+4. **Put the cast in it.** Draw the people, machines and places that act as things one recognises at a glance: a person, a van, a house. Large, at the spot where they act, the same each time they come back, with the name beside them. Let what happens show on them: the one who is out is faint, the full one is full. The scene should be there before the first word is read.
+5. **Exaggerate what matters and drop the rest.** A box that would not be missed goes away, even if the system has it.
+6. **Cover the words.** Look at the screenshot and ignore all text. Can you still see what grows, moves, waits, breaks or is left over? If only equal boxes and arrows remain, go back to step 2, unless "who is connected to whom" really is the question.
+
+| The person should see | Draw | Not |
+|---|---|---|
+| how much more, how much less | bars from one shared line, at true scale. Length and position are read more exactly than area or angle | numbers in boxes, circles of different size |
+| what happens at the same time, what waits for what | one lane per actor on a shared time axis; the width is the duration | boxes in a chain |
+| a limit, a queue, something running out | the places themselves: filled, free, and the ones left outside | "max 5" in a box |
+| many becoming few | a field of small marks, then fewer, each mark one real item | a funnel with labels |
+| a threshold, a rule that sorts | a line with a cut, real cases on both sides, the doubtful one near the cut | a decision diamond |
+| what changed, what stayed | the same thing twice, in the same place and size, only the change coloured | two lists |
+| where it goes wrong, and for whom | the path, broken at that spot, and what the person sees then | an arrow labelled "error" |
+| something tried and given up, or kept | branches; the dropped ones end and fade, the kept one goes on | a list of steps |
+| what is inside what, who can reach what | areas inside areas; what is cut off stands outside the wall | arrows labelled "contains" |
+| something that comes round again | a closed ring with the thing that travels on it | a chain with an arrow back |
+| what using it feels like | the screens in order, with real content, and the moment that hurts | boxes named "UI" |
+| two wishes that pull against each other | two axes, every option at its place | a table of pros and cons |
+| an idea with no shape of its own | an everyday thing that behaves the same way, with the real names written on its parts | a metaphor that fits in one point only |
+
+Up is more or better, left to right is earlier to later. Show a process as a few still steps, not as an animation. Draw the same idea with the same shape everywhere on the board. Who acts gets a picture; a picture that only decorates a heading costs attention and goes.
+
+Expressive pictures mislead in their own ways. Look for these before you show the board:
+
+- **A size that means nothing.** People read every length and height as an amount. If a size only comes from the layout, make those parts equal, or break the bar visibly.
+- **A colour with a second job.** If brown is the person's voice, it cannot also be the count of successes further down.
+- **A copy that does not look like one.** When a thing appears again, keep its proportions, colours and name, so it is recognised before it is read.
+- **Something lost that is simply missing.** Draw what is covered, dropped or forgotten as a faint or struck-out mark. An empty place looks as if nothing was ever there.
+
+Some pictures to start from. They are plain HTML in per cent and grid columns, so they also fit a phone. Change the content, keep the idea.
+
+**A scene.** Weak: `Courier → Delivery failed → Neighbour`. Better: you see who is missing and where the parcel ends up. An `icon` outside a box takes the size of the text around it.
+
+```html
+<style>
+  .scene { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; align-items: end; margin: 16px 0; }
+  .scene [icon] { font-size: clamp(26px, 5vw, 48px); line-height: 1; }
+  .scene .faint { opacity: .25; }
+  .scene .kept { color: var(--blue); font-weight: 700; }
+</style>
+<div class="scene">
+  <div id="courier"><span icon="truck"></span><br>courier</div>
+  <div id="aya"><span icon="house"></span><br><span icon="user" class="faint"></span><br>Aya is out</div>
+  <div id="neighbour" class="kept"><span icon="house"></span><br><span icon="user"></span><span icon="package"></span><br>the neighbour keeps it</div>
+</div>
+```
+
+**Same time.** Weak: `Order → Kitchen → Bar → Table`. Better: you see that the bar starts late on purpose.
+
+```html
+<style>
+  .lane { display: grid; grid-template-columns: 5em 1fr; align-items: center; margin: 6px 0; }
+  .time { display: grid; grid-template-columns: repeat(12, 1fr); background: var(--ground); border-radius: 6px; }
+  .time > * { background: var(--blue-bg); border: 1.5px solid var(--blue); border-radius: 6px; padding: 8px; }
+</style>
+<div class="lane"><b>Kitchen</b><div class="time"><span id="pasta" style="grid-column: 1 / 13">pasta, 12 min</span></div></div>
+<div class="lane"><b>Bar</b><div class="time"><span id="drinks" style="grid-column: 10 / 13">drinks, 3</span></div></div>
+```
+
+**A limit.** Weak: a box "Connection pool (max 5)". Better: the sixth stands outside.
+
+```html
+<style>
+  .seats { display: flex; gap: 6px; margin: 12px 0; }
+  .seats i { flex: 1; max-width: 64px; height: 56px; border-radius: 8px; border: 2px solid var(--line); background: var(--gray-bg); }
+  .seats .out { border: 2px dashed var(--red); background: none; margin-left: 28px; }
+</style>
+<div class="seats" id="pool"><i></i><i></i><i></i><i></i><i></i><i class="out" id="sixth"></i></div>
+<p>5 connections are in use. <b style="color: var(--red)">The 6th request waits</b> until one is given back.</p>
+```
+
+**Many to few.** Weak: `Search → Filter → Result`. Better: every dot is one house, and the size of the cut is visible.
+
+```html
+<style>.dots { --d: 14px; height: calc(var(--rows) * var(--d)); width: calc(var(--cols) * var(--d)); background: radial-gradient(circle, var(--c, var(--line)) 38%, transparent 42%) 0 0 / var(--d) var(--d); }</style>
+<div class="row top">
+  <div id="all"><div class="dots" style="--cols: 20; --rows: 10"></div>200 houses in town</div>
+  <div id="near"><div class="dots" style="--cols: 6; --rows: 3"></div>18 near the station</div>
+  <div id="picked"><div class="dots" style="--cols: 1; --rows: 1; --c: var(--blue); --d: 30px"></div>1 with a garden</div>
+</div>
+```
+
+**A threshold.** Weak: a diamond "score > 70?". Better: you see how close the wrong one is.
+
+```html
+<style>
+  .scale { position: relative; height: 96px; margin: 24px 0; background: linear-gradient(to right, var(--gray-bg) var(--cut), var(--green-bg) var(--cut)); border-radius: 8px; }
+  .scale::before { content: ""; position: absolute; left: var(--cut); top: -10px; bottom: -10px; border-left: 3px solid var(--ink); }
+  .scale span { position: absolute; left: var(--at); bottom: 12px; translate: -50%; text-align: center; white-space: nowrap; }
+  .scale span::after { content: ""; display: block; width: 14px; height: 14px; margin: 2px auto; border-radius: 50%; background: var(--dot, var(--line)); }
+</style>
+<div class="scale" id="cut" style="--cut: 70%"><span style="--at: 22%">spam</span><span id="invoice" style="--at: 62%; --dot: var(--red)">real<br>invoice, 62</span><span style="--at: 88%">letter, 88</span></div>
+<p>Mail above 70 is delivered. One real invoice falls just short.</p>
+```
+
+**What changed.** Weak: "adds the tax to the receipt". Better: both receipts, same size, one line coloured.
+
+```html
+<style>
+  .paper { width: 190px; border: 1.5px solid var(--edge); padding: 14px; }
+  .paper div { display: flex; justify-content: space-between; padding: 3px 6px; }
+  .paper .new { background: var(--green-bg); font-weight: 700; }
+</style>
+<div class="row top">
+  <div class="paper" id="before"><div>Tea<span>¥500</span></div><div>Cake<span>¥600</span></div><div>&nbsp;</div><div>Total<span>¥1,100</span></div></div>
+  <div class="paper" id="after"><div>Tea<span>¥500</span></div><div>Cake<span>¥600</span></div><div class="new">of which tax<span>¥100</span></div><div>Total<span>¥1,100</span></div></div>
+</div>
+```
+
+**Where it breaks.** Weak: an arrow labelled "error". Better: the road ends, and you see who is left standing there.
+
+```html
+<style>
+  .road { display: grid; grid-template-columns: 3fr 1fr 3fr; align-items: center; }
+  .road i { height: 14px; background: var(--line); border-radius: 7px; }
+  .road i.gone { background: none; border: 2px dashed var(--edge); }
+  .road b { color: var(--red); text-align: center; font-size: 28px; line-height: 1; }
+  .road div { padding-top: 8px; }
+</style>
+<div class="road" id="ticket"><i></i><b>✕</b><i class="gone"></i><div>Paid ¥8,000</div><div></div><div>Ticket by mail</div></div>
+<p>The mail server is down for a minute. The buyer has paid, <b>and sees “You have no tickets”</b>.</p>
+```
 
 ## What to draw
 
