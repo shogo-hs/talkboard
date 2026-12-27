@@ -7,7 +7,7 @@ const root = document.getElementById('tb-board')
 const data = JSON.parse(document.getElementById('tb-data').textContent)
 const NS = 'http://www.w3.org/2000/svg'
 const SOLID = '.box, .db, .person, .note, tb-say, [pic]:not(p, h1, h2, h3, li, td, th, span, strong, small, .group)'
-const AUTO = `${SOLID}, .group, h1, h2, h3, p, li, th, td, figure, img, text, .edgeLabel, .messageText, .tb-label`
+const AUTO = `${SOLID}, tb-slide, .group, h1, h2, h3, p, li, th, td, figure, img, text, .edgeLabel, .messageText, .tb-label`
 const problems = []
 const problem = (kind, message, level = 'warn') => problems.push({ kind, level, message })
 const clean = (s) => (s ?? '').replace(/\s+/g, ' ').trim()
@@ -39,14 +39,14 @@ function* objects(scope) {
     if (el.dataset?.link) yield [unique('#' + el.dataset.link), el]
     else if (el.id && !el.matches('pre.mermaid')) yield [unique('#' + el.id), el]
     else if (el.matches(AUTO) && !el.parentElement.closest(`${SOLID}, li, td, th, text, g[id]`)) {
-      const words = clean(el.matches('.group') ? el.querySelector('h3')?.textContent : el.getAttribute('alt') ?? el.textContent)
+      const words = clean(el.matches('.group, tb-slide') ? el.getAttribute('name') ?? el.querySelector('h1, h2, h3')?.textContent : el.getAttribute('alt') ?? el.textContent)
       if (words) yield [unique('~' + short(words, 60)), el]
     }
   }
 }
 
 const labelOf = (el) => {
-  const head = el.getAttribute('aria-label') ?? el.getAttribute('alt') ?? el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > strong, :scope > title')?.textContent
+  const head = el.getAttribute('aria-label') ?? (el.matches('tb-slide') ? el.getAttribute('name') : null) ?? el.getAttribute('alt') ?? el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > strong, :scope > title')?.textContent
   return short(clean(head || el.textContent) || el.id)
 }
 
@@ -415,7 +415,7 @@ export function check() {
     const svg = el.closest('svg')
     const scale = svg ? Math.abs(el.getScreenCTM?.()?.d ?? svg.getScreenCTM()?.d ?? 1) : 1
     const size = parseFloat(getComputedStyle(el).fontSize) * scale
-    if (rects.length && size < 11) add('small', `"${short(clean(node.data), 30)}" is only ${size.toFixed(1)}px on a ${innerWidth}px screen`)
+    if (rects.length && size < (el.closest('tb-slide') ? 12 : 11)) add('small', `"${short(clean(node.data), 30)}" is only ${size.toFixed(1)}px on a ${el.closest('tb-slide') ? 'slide' : `${innerWidth}px screen`}`)
   }
   const told = new Set()
   for (const [i, a] of texts.entries()) for (const b of texts.slice(i + 1)) {
@@ -428,6 +428,16 @@ export function check() {
   }
   for (const el of root.querySelectorAll(SOLID)) {
     if (el.scrollWidth > el.clientWidth + 2) add('overflow', `The content of "${labelOf(el)}" is wider than its box`)
+  }
+  for (const slide of root.querySelectorAll('tb-slide')) {
+    const s = slide.getBoundingClientRect(), inside = [...slide.children, ...slide.querySelectorAll(`${SOLID}, .group, table, img, svg`)].map((el) => el.getBoundingClientRect())
+    const all = [...inside, ...texts.filter((t) => slide.contains(t.el)).map((t) => t.r)].filter((r) => r.width && r.height)
+    const out = Math.round(Math.max(...all.map((r) => Math.max(r.bottom - s.bottom, r.right - s.right, s.left - r.left, s.top - r.top))))
+    // Half a diamond may stand out at the end of a schedule.
+    for (const el of slide.children) if (el.scrollWidth > el.clientWidth + 11 && el.clientWidth) add('slide', `Something on slide "${labelOf(slide)}" is ${el.scrollWidth - el.clientWidth}px too wide for its margins`)
+    const source = slide.querySelector(':scope > small:last-child'), top = source?.getBoundingClientRect().top
+    if (source && [...slide.children].some((el) => el !== source && !el.matches('tb-band[side]') && el.getBoundingClientRect().bottom > top + 2)) add('slide', `The source line of slide "${labelOf(slide)}" is covered. Say less above it`)
+    if (out > 1) add('slide', `The content of slide "${labelOf(slide)}" goes ${out}px past its edge. Say less, or make two slides`)
   }
   const solids = [...root.querySelectorAll('.box, .db, .person')]
   for (const label of root.querySelectorAll('.tb-label')) {
@@ -490,7 +500,8 @@ function paint() {
   root.querySelector('#tb-marks')?.remove()
   const layer = root.appendChild(document.createElement('div'))
   layer.id = 'tb-marks'
-  const used = []
+  layer.style.setProperty('--pin', state.pin ?? 1)
+  const used = [], size = state.pin ?? 1
   for (const mark of state.marks) {
     const el = map.get(mark.key)
     if (!el) continue
@@ -499,9 +510,9 @@ function paint() {
     pin.className = `tb-pin${mark.answered ? ' answered' : ''}`
     pin.textContent = `${mark.answered ? '↩ ' : ''}${mark.count}`
     pin.setAttribute('aria-label', mark.title)
-    const x = Math.min(Math.max(r.x + r.w - 4, 18), root.clientWidth - 18)
-    let y = Math.max(r.y, 16)
-    while (used.some(([u, v]) => Math.abs(u - x) < 26 && Math.abs(v - y) < 26)) y += 28
+    const x = Math.min(Math.max(r.x + r.w - 4, 18 * size), root.clientWidth - 18 * size)
+    let y = Math.max(r.y, 16 * size)
+    while (used.some(([u, v]) => Math.abs(u - x) < 26 * size && Math.abs(v - y) < 26 * size)) y += 28 * size
     used.push([x, y])
     pin.style.left = `${x}px`
     pin.style.top = `${y}px`

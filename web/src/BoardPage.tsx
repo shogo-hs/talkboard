@@ -1,7 +1,7 @@
 import { Button } from '@astryxdesign/core/Button'
 import { Selector } from '@astryxdesign/core/Selector'
 import { TextArea } from '@astryxdesign/core/TextArea'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Failed, follow, getBoard, sendComments, settle, type Board, type Draft, type Thread } from './api.ts'
 import { t } from './words.ts'
 
@@ -33,6 +33,8 @@ export function BoardPage({ slug }: { slug: string }) {
   const [visit, setVisit] = useState(-1) // which of the changed things was last jumped to
   const frame = useRef<HTMLIFrameElement>(null)
   const scroll = useRef(0)
+  const stage = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(1)
 
   const load = useCallback(() => getBoard(slug).then((b) => (setBoard(b), setProblem(''), (document.title = `${b.title} — talkboard`)))
     .catch((e) => setProblem(!(e instanceof Failed) ? t.lost : e.status === 401 ? t.key : e.status === 404 ? t.missing : t.lost)), [slug])
@@ -45,6 +47,18 @@ export function BoardPage({ slug }: { slug: string }) {
   // What changed is measured from the version this person last saw, fixed when a version opens.
   const src = useMemo(() => shown && `/frame/${encodeURIComponent(slug)}/${shown}${seen && seen < shown ? `?since=${seen}` : ''}`, [slug, shown]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setDrawn(undefined), [src])
+
+  // Slides keep their layout and are shrunk or enlarged as a whole: to the width of a phone, or so that one fits a larger screen.
+  const slides = board?.versions.find((v) => v.n === shown)?.slides
+  useLayoutEffect(() => {
+    const el = stage.current
+    if (!el || !slides) return setScale(1)
+    const fit = () => setScale(Math.min(el.clientWidth / 1000, Math.max(1, el.clientHeight / 650)))
+    const watch = new ResizeObserver(fit)
+    watch.observe(el)
+    fit()
+    return () => watch.disconnect()
+  }, [slides])
 
   const tell = useCallback((message: object) => frame.current?.contentWindow?.postMessage({ tb: 1, ...message }, '*'), [])
   useEffect(() => {
@@ -73,8 +87,8 @@ export function BoardPage({ slug }: { slug: string }) {
     if (!drawn) return
     const marks = [...Map.groupBy([...open.map((x) => ({ key: x.key, answered: x.messages.at(-1)!.by === 'agent' })), ...drafts.filter((d) => !d.thread).map((d) => ({ key: d.key, answered: false }))], (x) => x.key)]
       .filter(([key]) => key).map(([key, list]) => ({ key, count: list.length, answered: list.every((x) => x.answered), title: t.talk(list.length) }))
-    tell({ type: 'state', state: { marks, picked: target?.key ?? null, showChanged } })
-  }, [drawn, board, drafts, target, showChanged, tell]) // eslint-disable-line react-hooks/exhaustive-deps
+    tell({ type: 'state', state: { marks, picked: target?.key ?? null, showChanged, pin: Math.max(1, 1 / scale) } })
+  }, [drawn, board, drafts, target, showChanged, scale, tell]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (target?.key && panel) tell({ type: 'reveal', key: target.key })
   }, [target, panel, tell])
@@ -105,8 +119,8 @@ export function BoardPage({ slug }: { slug: string }) {
         )}
       </header>
 
-      <div className="stage">
-        {src && <iframe ref={frame} key={src} src={src} sandbox="allow-scripts allow-popups" title={board.title} />}
+      <div className="stage" ref={stage}>
+        {src && <iframe ref={frame} key={src} src={src} sandbox="allow-scripts allow-popups" title={board.title} style={slides && { width: `${100 / scale}%`, height: `${100 / scale}%`, transform: `scale(${scale})` }} />}
         {problem && <p className="problem floating" role="status">{problem}</p>}
       </div>
 

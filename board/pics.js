@@ -364,7 +364,7 @@ const STATES = {
   waiting: mark(W, l('M20 9V20L28 25', N, 4), N),
   new: (s) => s + flat(spark(100, 20, 22, O) + spark(78, 4, 9, O)),
   faint: (s) => `<g opacity=".28">${s}</g>`,
-  broken: (s, who) => turn(who ? 10 : -9, s + (who ? '' : l('M70 16L52 46L70 58L46 98', K, 9) + l('M70 16L52 46L70 58L46 98', W, 4))) + l('M88 18Q78 10 88 2M104 24Q94 16 104 6', M),
+  broken: (s, who) => turn(who ? 10 : -9, s + (who ? '' : l('M70 16L52 46L70 58L46 98', K, 9) + l('M70 16L52 46L70 58L46 98', W, 4))) + l('M88 22Q78 14 88 6M104 28Q94 20 104 10', M),
   burning: (s) => s + at(2, 66, 0.46, flame()) + at(60, 66, 0.46, flame()) + at(28, 54, 0.56, flame()),
   crossed: (s) => s + l('M14 106L106 14', W, 15) + l('M14 106L106 14', D, 9),
   many: (s) => at(26, 0, 0.78, s) + at(13, 13, 0.78, s) + at(0, 26, 0.78, s),

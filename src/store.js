@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { isSlides } from './frame.js'
 
 export const home = () => process.env.TALKBOARD_HOME ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'talkboard')
 
@@ -71,7 +72,7 @@ export class Store {
     if (!last || this.source(slug, last.n) !== source) {
       const n = (last?.n ?? 0) + 1
       this.#write(this.#path(slug, `v${n}.html`), source)
-      board.versions.push({ n, at: now, note: String(note).slice(0, 500) })
+      board.versions.push({ n, at: now, note: String(note).slice(0, 500), ...(isSlides(source) && { slides: true }) })
       board.updated = now
     }
     return this.#save(board)

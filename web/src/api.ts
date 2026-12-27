@@ -1,6 +1,6 @@
 export type Message = { by: 'person' | 'agent'; text: string; at: string }
 export type Thread = { id: number; key: string | null; label: string; version: number; read: boolean; done: boolean; messages: Message[] }
-export type Board = { slug: string; title: string; updated: string; watched: boolean; versions: { n: number; at: string; note: string }[]; threads: Thread[] }
+export type Board = { slug: string; title: string; updated: string; watched: boolean; versions: { n: number; at: string; note: string; slides?: true }[]; threads: Thread[] }
 export type Listed = Omit<Board, 'threads'> & { open: number; answered: number }
 export type Draft = { key: string | null; label: string; text: string; version: number; thread?: number }
 

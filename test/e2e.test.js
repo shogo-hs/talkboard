@@ -245,6 +245,39 @@ test('a schedule: weeks under the months, a line for today, a diamond on its day
   }
 })
 
+test('slides keep their layout on every screen, and can be pointed at', { timeout: 60000 }, async () => {
+  const slide = (id, name, inside) => `<tb-slide id="${id}" ${name ? `name="${name}"` : ''}><h2>Less is built twice</h2>${inside}</tb-slide>`
+  const source = slide('a', 'A  a scene', '<div class="row"><div id="late" pic="woman angry"><strong>late</strong></div><div id="early" pic="woman point"><strong>early</strong></div></div>') + slide('b', '', '<div><div class="box" style="height: 520px">too much</div></div>') + slide('c', '', '<div><div style="width: 900px">wide</div></div>')
+  assert.equal(talkboard.store.show('slides', { source, title: 'Slides' }).versions[0].slides, true)
+  talkboard.store.comment('slides', [{ key: '#a', label: 'A', text: 'this one' }])
+  const seen = []
+  for (const screen of [...Object.values(SCREENS), { ...SCREENS.phone, colorScheme: 'dark' }]) {
+    const page = await browser.newPage({ ...screen })
+    await page.goto(`${base}/slides`)
+    const handle = await page.waitForSelector('iframe'), frame = await handle.contentFrame()
+    await frame.waitForSelector('.tb-pin')
+    const at = await handle.boundingBox(), { width } = screen.viewport
+    assert.ok(Math.abs(at.width - width) < 2, `the frame fills the ${width}px screen`)
+    seen.push(await frame.evaluate(() => {
+      const s = document.querySelector('#a').getBoundingClientRect(), rel = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.x - s.x, r.y - s.y, r.width, r.height].map(Math.round) }
+      return { size: [s.width, s.height], late: rel('#late'), early: rel('#early'), paper: getComputedStyle(document.querySelector('#a')).backgroundColor, problems: globalThis.talkboardCheck().problems.map((p) => p.kind + ' ' + p.message) }
+    }))
+    // Playwright gives places inside a scaled frame as if it were not scaled.
+    const place = (q) => frame.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.x / innerWidth, y: r.y / innerWidth, w: r.width / innerWidth } }, q)
+    const pin = await place('.tb-pin'), early = await place('#early')
+    assert.ok(pin.w * width > 27, `the pin is ${pin.w * width}px wide on the screen`)
+    assert.ok(pin.x + pin.w <= 1)
+    await page.mouse.click(at.x + (early.x + early.w / 2) * width, at.y + early.y * width + 20)
+    await page.waitForSelector('aside h2:text("early")')
+    await page.close()
+  }
+  assert.deepEqual(seen[1], seen[0])
+  assert.deepEqual(seen[2], seen[0])
+  assert.deepEqual([seen[0].size, seen[0].paper], [[960, 540], 'rgb(255, 255, 255)'])
+  assert.equal(seen[0].problems.length, 2)
+  assert.match(seen[0].problems.join(), /slide "Less is built twice" goes \d+px past its edge.*too wide for its margins|too wide for its margins.*goes \d+px past/)
+})
+
 test('what is undecided or unchecked looks it, and the check does not trip over that', { timeout: 60000 }, async () => {
   const boxes = (lang) => `<h1>${lang}</h1><div class="row"><div class="box" id="a">A</div><div class="box" id="b" data-state="undecided">B</div><div class="db" id="c" data-state="unchecked">C</div></div><tb-link from="a" to="b"></tb-link><tb-link from="a" to="c" data-tone="red"></tb-link>`
   for (const [slug, title] of [['state-en', 'Orders'], ['state-ja', 'ちゅうもん']]) {

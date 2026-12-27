@@ -1,6 +1,6 @@
 ---
 name: talkboard
-description: Draw a design, a plan or an explanation as a picture the person can open on a phone or a PC, point at and comment on, then read the comments and redraw. Use it when a design is being discussed, when an explanation has parts that relate to each other, when options need comparing, or when the person asks for a diagram, a picture, a whiteboard, 図, 図解, 可視化, 板 or talkboard.
+description: Draw a design, a plan or an explanation as a picture the person can open on a phone or a PC, point at and comment on, then read the comments and redraw. Use it when a design is being discussed, when an explanation has parts that relate to each other, when options need comparing, when the person wants a slide or ideas for one, or when they ask for a diagram, a picture, a whiteboard, a slide, 図, 図解, 可視化, 板, スライド, パワポ or talkboard.
 ---
 
 # talkboard: talk about a design over a picture
@@ -276,6 +276,36 @@ A schedule:
 - Let the picture say what happens, not what the word is: a queue that overflows is `bucket over`, not `queue`. If the picture would be the same after things went wrong, it says nothing yet.
 - Keep the name beside it. Small pictures get misread, and the person needs a word to answer with.
 - For a design among engineers, plain boxes are often enough. Pictures are for who acts, what goes wrong and what gets carried.
+
+## Slides
+
+When the person wants a slide, or does not know yet what picture their slide needs, take that work off them: they give the message, you think of the pictures.
+
+1. **One slide, one message.** Write it as a sentence, that is the `<h2>`: "Decide on a picture first, and less is built twice", not "Our process". If they gave you notes or a text, say first which message you took from it.
+2. **Draw two or three drafts of the same slide that show it in different ways**: a scene, lengths on one time axis, a before and an after, one large moment. The same layout in other colours is not another draft. Give each a `name`, start it with A, B, C, and say in it what the draft does.
+3. Publish them on one board, say which one you would take and why, and let the person point at what they like. Then draw only the chosen one, further. `show` and `look` also print one 1920×1080 PNG for each slide, ready to put into PowerPoint or Keynote.
+
+```html
+<tb-slide id="a" name="A  the moment one notices">
+  <h2>Decide on a picture first, and less is built twice</h2>
+  <div class="row" style="justify-content: space-evenly">
+    <div id="late" pic="woman angry"><strong>After it is built</strong>all over again</div>
+    <div id="early" pic="woman point blueprint"><strong>On the drawing</strong>one line to move</div>
+  </div>
+</tb-slide>
+<tb-slide id="b" name="B  how long it takes">…</tb-slide>
+```
+
+- A `<tb-slide>` is 960 × 540, and one px in it is one pt on a PowerPoint slide of 13.33 × 7.5 inches. Text is 16px there, nothing may be under 12. Pictures, arrows, schedules and boxes all work inside.
+- **The words carry the slide, the pictures help to find them.** A picture is 64px there, about an eighth of the height; 34 to 46 in a table or a box. Three to six of one size, each with its name. Larger only when the picture itself is the message, and then one.
+- **The parts of a slide that explains**, from the top: a `<small>` as the first thing says what the deck or chapter is about, the `<h2>` is the message in one line, an `<h3>` names the figure, then the figure, a `<tb-band>` with two or three things to remember, and a `<small>` as the last thing for notes and the source, at the bottom left.
+- `<tb-band>` is a dark band along the bottom: `<tb-band><div icon="ear"><strong>Listens while it talks</strong>one or two lines</div>…</tb-band>`. `<tb-band side>` stands at the left instead and holds the `<h2>` too. One band on a slide.
+- **One colour, light and dark, with greys, and one more colour at the one place to look at.** `style="--main: #0a5c4a"` changes the dark blue of titles and band.
+- What the band says must agree with the figure and the note. "Nothing leaves the house" next to an arrow that goes out is the first thing a reader sees. Name the kind of thing next to a product name: "Haas-ja, speech recognition".
+- A slide is a picture: it looks the same on every screen and in the dark, only smaller on a phone. A board with a slide on it holds slides only. Put what you want to say about them in the `name` or in chat.
+- What is left between title and bottom edge is shared out evenly. `flex: 1` makes a part fill it. To reach the edges of the slide, add `margin: 16px -40px -44px !important`.
+- Without a `name` slides are numbered, as in a deck. `class="cover"` is a title page, with an `<h1>`.
+- Numbers you made up to show the idea are marked as such on the slide. They get copied into real talks.
 
 ## Other notations
 

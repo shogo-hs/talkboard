@@ -5,7 +5,7 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { frameHtml, readBoard, titleOf } from './frame.js'
+import { frameHtml, isSlides, readBoard, titleOf } from './frame.js'
 import { picWords, searchPics } from '../board/pics.js'
 import { searchIcons } from './icons.js'
 import { look } from './look.js'
@@ -20,7 +20,7 @@ const HELP = `talkboard — draw a board, let a person point at it, read what th
   talkboard wait [board…] [--timeout seconds]                         block until the person comments, then print the comments
   talkboard reply <board>/<thread> <text> [--done]                    answer in the thread
   talkboard comments [board…] [--all]                                 print open threads again
-  talkboard look <file | board>                                       only check and take screenshots
+  talkboard look <file | board>                                       only check and take screenshots; of slides, one 1920×1080 PNG each
   talkboard source <board> [version]                                  print the source of a board
   talkboard icons <word…>                                             names to use in icon="…"
   talkboard pics [word…]                                              words to use in pic="…": people, robots, faces, things
@@ -102,7 +102,7 @@ async function inspect(source, name, dark) {
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   try {
-    return await look(`http://127.0.0.1:${server.address().port}/`, join(mkdtempSync(join(tmpdir(), 'talkboard-')), name), { dark })
+    return await look(`http://127.0.0.1:${server.address().port}/`, join(mkdtempSync(join(tmpdir(), 'talkboard-')), name), { dark, slides: isSlides(source) })
   } finally {
     server.close()
     server.closeAllConnections()
@@ -122,8 +122,8 @@ async function report(source, name, { dark, optional }) {
   const problems = Object.entries(result).flatMap(([screen, r]) => r.problems.map((p) => ({ ...p, screen })))
   const lines = new Map()
   for (const p of problems) lines.set(p.message, { ...p, screens: [...(lines.get(p.message)?.screens ?? []), p.screen] })
-  say(...Object.entries(result).map(([screen, r]) => `${screen.padEnd(5)} ${r.file}`))
-  if (!lines.size) say('No problems measured. Look at both pictures yourself before you rely on that.')
+  say(...Object.entries(result).flatMap(([screen, r]) => r.files.map((file) => `${screen.padEnd(5)} ${file}`)))
+  if (!lines.size) say('No problems measured. Look at the pictures yourself before you rely on that.')
   for (const p of lines.values()) say(`${p.level === 'error' ? 'ERROR' : 'fix'} (${p.screens.join(', ')}) ${p.message}`)
   return problems.filter((p) => p.level === 'error')
 }

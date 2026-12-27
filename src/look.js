@@ -1,6 +1,7 @@
 // Opens a board in the installed Chromium at a desktop and a phone width: screenshots, plus the problems board.js can measure.
 import { existsSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
+import { SLIDE_WIDTH } from './frame.js'
 
 const NAMES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge']
 const PLACES = [
@@ -19,24 +20,28 @@ export const SCREENS = {
   phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
 }
 
-/** `url` must show a board document at the top level. Returns { pc: { file, problems, objects }, phone: … }. */
-export async function look(url, out, { dark = false } = {}) {
+const SLIDES = { slides: { viewport: { width: SLIDE_WIDTH, height: 800 }, deviceScaleFactor: 2 } }
+
+/** `url` must show a board document at the top level. Returns { pc: { files, problems, objects }, phone: … }, or for slides one entry with a 1920×1080 file for each. */
+export async function look(url, out, { dark = false, slides = false } = {}) {
   const executablePath = findBrowser()
   if (!executablePath) throw Object.assign(new Error('No Chrome or Chromium found (set TALKBOARD_BROWSER to its path)'), { code: 'NO_BROWSER' })
   const { chromium } = await import('playwright-core')
   // Without a display Chromium first tries the GPU, fails and switches; a screenshot taken at that moment is refused.
   const browser = await chromium.launch({ executablePath, args: ['--disable-gpu'] })
   try {
-    const entries = await Promise.all(Object.entries(SCREENS).map(async ([name, screen]) => {
+    const entries = await Promise.all(Object.entries(slides ? SLIDES : SCREENS).map(async ([name, screen]) => {
       const page = await browser.newPage({ ...screen, colorScheme: dark ? 'dark' : 'light' })
       await page.goto(url)
       await page.waitForSelector('html[data-ready]', { state: 'attached', timeout: 20000 })
       const height = await page.evaluate(() => document.documentElement.scrollHeight)
       await page.setViewportSize({ width: screen.viewport.width, height: Math.min(Math.max(height, 200), 8000) })
       const report = await page.evaluate(() => globalThis.talkboardCheck())
-      const file = `${out}-${name}.png`
-      await page.screenshot({ path: file })
-      return [name, { file, ...report }]
+      const files = []
+      const shoot = (what, path) => what.screenshot({ path }).then(() => files.push(path))
+      if (!slides) await shoot(page, `${out}-${name}.png`)
+      else for (const [i, slide] of (await page.locator('tb-slide').all()).entries()) await shoot(slide, `${out}-${i + 1}.png`)
+      return [name, { files, ...report }]
     }))
     return Object.fromEntries(entries)
   } finally {

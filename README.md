@@ -138,6 +138,8 @@ Company logos such as `icon="slack"` belong to their companies, so they are not 
 | `<tb-lanes>` | who works when, on one time axis |
 | `<tb-lanes arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w)" now="3 today">` | a schedule: chevrons under the months and weeks, a line for today, diamonds for deadlines |
 | `<tb-stairs>` | step by step upwards |
+| `<tb-slide name="A  a scene">` | a 16:9 slide. Give the agent your message, compare the drafts it draws, and take the 1920×1080 PNG of the one you like |
+| `<tb-band><div icon="ear">…</div></tb-band>` | on a slide: a dark band with the two or three things to remember, along the bottom or, with `side`, at the left |
 
 </details>
 
