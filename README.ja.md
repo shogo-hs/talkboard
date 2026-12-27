@@ -105,6 +105,23 @@ sequenceDiagram
 
 </details>
 
+<details>
+<summary>絵: 人・ロボットと約 190 個の物を、言葉を並べて組み合わせる</summary>
+
+`pic="robot worry map"` と書くと、困った顔で地図を持ったロボットが出ます。だれが・どんな顔で・何を持つかを並べるだけで、だれにでも何でも持たせられます。色と状態は言葉のあとに付けます（`server broken`、`database over`、`robot red`）。地図とロボットは、別々に押してコメントできます。
+
+```html
+<div class="cast">
+  <div id="courier" pic="courier worry package"><strong>配達の人</strong>荷物を持ってきた</div>
+  <div id="aya" pic="woman faint"><strong>アヤさん</strong>留守</div>
+  <div id="neighbour" pic="friend happy package"><strong>お隣さん</strong>預かってくれる</div>
+</div>
+```
+
+使える言葉は `talkboard pics` で全部出ます。絵は talkboard のために描いたもので、talkboard と同じ MIT License です。
+
+</details>
+
 同じ図に、Mermaid（`<pre class="mermaid">`）とインラインの SVG も混ぜられます。`.mmd` と `.svg` のファイルもそのまま出せます。書き方の全部は `talkboard guide` にあります。
 
 ### Mermaid や SVG だけではだめなのか

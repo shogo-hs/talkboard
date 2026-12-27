@@ -150,6 +150,24 @@ test('an icon is part of its box: nothing extra to point at, and it leaves the w
   await page.close()
 })
 
+test('a pic stands with its words, and what someone holds can be pointed at by itself', { timeout: 60000 }, async () => {
+  const source = `<h1>Pics</h1><div class="row"><div id="plan" pic="person map"><strong>Plan</strong>where to go</div><div class="box" id="shop" pic="customer" sign="3 left"><strong>Shop</strong></div></div><p pic="key">a key</p><tb-link from="plan" to="shop"></tb-link>`
+  talkboard.store.show('pics', { source, title: 'Pics' })
+  for (const screen of Object.values(SCREENS)) {
+    const page = await browser.newPage({ ...screen })
+    await page.goto(`${base}/pics`)
+    const frame = await (await page.waitForSelector('iframe')).contentFrame()
+    await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+    const seen = await frame.evaluate(() => {
+      const { problems, objects } = globalThis.talkboardCheck()
+      const middle = (el) => (({ x, y, width, height }) => document.elementFromPoint(x + width / 2, y + height / 2)?.closest('[data-tb]').dataset.tb)(el.getBoundingClientRect())
+      return { problems, objects: objects.map((o) => `${o.key} ${o.label}`), map: middle(document.getElementById('plan.map')), words: middle(document.querySelector('#plan > strong')) }
+    })
+    assert.deepEqual(seen, { problems: [], objects: ['~Pics Pics', '#plan Plan', '#plan.map map', '#shop Shop', '#shop.sign 3 left', '~a key a key', '#plan>shop Plan → Shop'], map: '#plan.map', words: '#plan' })
+    await page.close()
+  }
+})
+
 test('what is undecided or unchecked looks it, and the check does not trip over that', { timeout: 60000 }, async () => {
   const boxes = (lang) => `<h1>${lang}</h1><div class="row"><div class="box" id="a">A</div><div class="box" id="b" data-state="undecided">B</div><div class="db" id="c" data-state="unchecked">C</div></div><tb-link from="a" to="b"></tb-link><tb-link from="a" to="c" data-tone="red"></tb-link>`
   for (const [slug, title] of [['state-en', 'Orders'], ['state-ja', 'ちゅうもん']]) {

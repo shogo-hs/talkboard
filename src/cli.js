@@ -6,6 +6,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { frameHtml, readBoard, titleOf } from './frame.js'
+import { picWords, searchPics } from '../board/pics.js'
 import { searchIcons } from './icons.js'
 import { look } from './look.js'
 import { createTalkboard, loadKey } from './server.js'
@@ -22,6 +23,7 @@ const HELP = `talkboard — draw a board, let a person point at it, read what th
   talkboard look <file | board>                                       only check and take screenshots
   talkboard source <board> [version]                                  print the source of a board
   talkboard icons <word…>                                             names to use in icon="…"
+  talkboard pics [word…]                                              words to use in pic="…": people, robots, faces, things
   talkboard list                                                      boards and their addresses
   talkboard delete <board…>                                           take boards off the list; their files are kept in a folder
   talkboard serve [--host 127.0.0.1] [--port ${PORT}] [--public-url https://…] [--no-key]
@@ -250,6 +252,11 @@ const commands = {
       const names = searchIcons(word.toLowerCase()), kinds = Map.groupBy(names, (n) => n.match(/^\w+:/)?.[0] ?? 'line')
       say(`${word}: ${names.length ? [...kinds.values()].map((k) => k.slice(0, 12).join(' ') + (k.length > 12 ? ` (+${k.length - 12})` : '')).join('\n  ') : 'nothing. The names are English; try a simpler word'}`)
     }
+  },
+
+  pics(words) {
+    if (!words.length) return say(...Object.entries(picWords()).map(([kind, names]) => `${kind}: ${names.join(' ')}`))
+    for (const word of words) say(`${word}: ${searchPics(word.toLowerCase()).slice(0, 12).join(' ') || 'nothing. The words are English; try a simpler one, or talkboard pics for all'}`)
   },
 
   guide: (_, o) => {

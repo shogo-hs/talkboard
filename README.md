@@ -105,6 +105,23 @@ Company logos such as `icon="slack"` belong to their companies, so they are not 
 
 </details>
 
+<details>
+<summary>Pictures: people, robots and about 190 things, put together from words</summary>
+
+`pic="robot worry map"` draws a worried robot with a map. Say who, how they feel and what they hold; everyone can hold everything. Colors and states go after a word: `server broken`, `database over`, `robot red`. The person can tap the map and the robot separately.
+
+```html
+<div class="cast">
+  <div id="courier" pic="courier worry package"><strong>The courier</strong>has a parcel</div>
+  <div id="aya" pic="woman faint"><strong>Aya</strong>is out</div>
+  <div id="neighbour" pic="friend happy package"><strong>The neighbor</strong>keeps it for her</div>
+</div>
+```
+
+`talkboard pics` prints all the words. The pictures were drawn for talkboard and are covered by its MIT License.
+
+</details>
+
 Mermaid (`<pre class="mermaid">`) and inline SVG can go on the same board, and `.mmd` and `.svg` files work as they are. `talkboard guide` has the rest.
 
 ### Why not just Mermaid or SVG?

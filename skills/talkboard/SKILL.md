@@ -25,7 +25,7 @@ A row of equal boxes with words in them is a text in disguise: the person still 
 1. **Say what the person should see happen**, in one sentence with a verb: "five people get in and the sixth waits outside", not "connection pool architecture". No verb means you do not know yet what the board is about.
 2. **Pick the shape that behaves like that sentence**, from the table below. The shape carries the idea; the words only name its parts.
 3. **Make that one picture big**, right under the `<h1>`. What it leaves out goes below, smaller, or on another board.
-4. **Put the cast in it.** Draw the people, machines and places that act as things one recognises at a glance: a person, a van, a house. Large, at the spot where they act, the same each time they come back, with the name beside them. Let what happens show on them: the one who is out is faint, the full one is full. The scene should be there before the first word is read.
+4. **Put the cast in it.** Draw the people, machines and places that act as things one recognises at a glance: a person, a van, a house. Large, at the spot where they act, the same each time they come back, with the name beside them. `pic="robot worry map"` draws them, see [Pictures](#pictures). Let what happens show on them: the one who is out is faint, the full one is full. The scene should be there before the first word is read.
 5. **Exaggerate what matters and drop the rest.** A box that would not be missed goes away, even if the system has it.
 6. **Cover the words.** Look at the screenshot and ignore all text. Can you still see what grows, moves, waits, breaks or is left over? If only equal boxes and arrows remain, go back to step 2, unless "who is connected to whom" really is the question.
 
@@ -56,19 +56,13 @@ Expressive pictures mislead in their own ways. Look for these before you show th
 
 Some pictures to start from. They are plain HTML in per cent and grid columns, so they also fit a phone. Change the content, keep the idea.
 
-**A scene.** Weak: `Courier → Delivery failed → Neighbour`. Better: you see who is missing and where the parcel ends up. An `icon` outside a box takes the size of the text around it.
+**A scene.** Weak: `Courier → Delivery failed → Neighbour`. Better: you see who is missing and where the parcel ends up. The words in `pic` put a picture together: who, how they feel, what they hold.
 
 ```html
-<style>
-  .scene { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; align-items: end; margin: 16px 0; }
-  .scene [icon] { font-size: clamp(26px, 5vw, 48px); line-height: 1; }
-  .scene .faint { opacity: .25; }
-  .scene .kept { color: var(--blue); font-weight: 700; }
-</style>
-<div class="scene">
-  <div id="courier"><span icon="truck"></span><br>courier</div>
-  <div id="aya"><span icon="house"></span><br><span icon="user" class="faint"></span><br>Aya is out</div>
-  <div id="neighbour" class="kept"><span icon="house"></span><br><span icon="user"></span><span icon="package"></span><br>the neighbour keeps it</div>
+<div class="cast">
+  <div id="courier" pic="courier worry package"><strong>The courier</strong>has a parcel</div>
+  <div id="aya" pic="woman faint"><strong>Aya</strong>is out</div>
+  <div id="neighbour" pic="friend happy package"><strong>The neighbour</strong>keeps it for her</div>
 </div>
 ```
 
@@ -195,6 +189,7 @@ Write boxes in HTML and say only what connects to what. talkboard draws the arro
 | `data-tone="blue"` | also `green` `amber` `red` `purple` `gray`; on boxes, groups, notes and arrows |
 | `data-state="undecided"` | a sketched outline; `data-state="unchecked"` a grey one with "not checked" written in it. On boxes, stores, people and groups; arrows that touch them follow |
 | `icon="database"` | a small picture: at the left of a box, store or person, before the words of a heading or text. `icon="color:hospital"` is a coloured one, `flag:jp` a flag, `k8s:pod` a part of Kubernetes. Find names with `talkboard icons truck hospital` |
+| `pic="robot worry map"` | a large coloured picture above the words, put together from words. See [Pictures](#pictures) |
 | `<tb-link from="a" to="b">label</tb-link>` | an arrow; the label is optional and should be one to four words. Add `dashed` or `both` |
 
 - Give an `id` to everything a person may want to talk about. Make it a name (`orders`), not a number. Text without an id can be pointed at too, but the comment comes loose when the words change.
@@ -204,6 +199,36 @@ Write boxes in HTML and say only what connects to what. talkboard draws the arro
 - Things joined by an arrow should be neighbours. If the check says an arrow runs across something, move the boxes; do not add bends.
 - Plain HTML works: headings, tables, lists, `<img src="local.png">` (it is embedded). Add your own `<style>` for mock-ups. Use the variables `--paper --ink --soft --edge --blue --blue-bg …`; they follow dark mode.
 - Scripts do not run and nothing is loaded from the network.
+
+## Pictures
+
+`pic` puts a person, a robot or a thing on the board, drawn from plain words. Everyone can hold everything, so there are far more pictures than words.
+
+```html
+<div class="row">
+  <div id="plan" pic="person think map"><strong>Plan</strong>a person says where to go</div>
+  <div id="build" pic="robot focus wrench"><strong>Build</strong>an agent writes the code</div>
+  <div id="check" pic="robot purple magnifier bug"><strong>Check</strong>another agent looks for mistakes</div>
+</div>
+<tb-link from="plan" to="build"></tb-link>
+<tb-link from="build" to="check"></tb-link>
+```
+
+| Words, in this order | For example |
+|---|---|
+| who | `person` `woman` `man` `customer` `support` `worker` `boss` `thief` `robot` `robots` `crowd` |
+| a face or a gesture, for people and robots | `happy` `worry` `focus` `alert` `sleep` `angry` `think`, `cheer` `wave` `point` `ponder` |
+| up to two things in the hands; or one thing alone, and one more on it: `database lock` | `map` `key` `laptop` `package` `server` `fire` `scale` `clock` `rocket` |
+| after the one it belongs to: a colour, a state, how full | `robot red`, `server broken`, `database over`, `battery low`, `doc ok`, `letter many` |
+
+`talkboard pics` prints every word, `talkboard pics money` finds some. `sign="3 left"` puts a few letters on a sign in the hand.
+
+- `pic` goes on a plain `<div>` or a `.box`, with the words under it; on a phone they move beside it. In a heading, a paragraph, a list or a table it is as tall as the line. `style="--pic: 200px"` sets another size. `.cast` lines up many, three to a row on a phone.
+- What someone holds can be pointed at by itself: the map above is `#plan.map`.
+- One role keeps one figure and one colour on the whole board. Only the face, the state and the hands change.
+- Let the picture say what happens, not what the word is: a queue that overflows is `bucket over`, not `queue`. If the picture would be the same after things went wrong, it says nothing yet.
+- Keep the name beside it. Small pictures get misread, and the person needs a word to answer with.
+- For a design among engineers, plain boxes are often enough. Pictures are for who acts, what goes wrong and what gets carried.
 
 ## Other notations
 
@@ -228,6 +253,7 @@ talkboard reply <board>/<thread> "text" [--done]                    answer
 talkboard comments [board…] [--all]                                 open threads again, e.g. in a new session
 talkboard source <board> [version]                                  what is on the board now
 talkboard icons <word…>                                             names for icon="…"
+talkboard pics [word…]                                              words for pic="…"
 talkboard list                                                      all boards
 talkboard delete <board…>                                           take boards off the list
 ```

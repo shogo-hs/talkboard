@@ -1,10 +1,11 @@
 // Runs inside the sandboxed board frame: draws Mermaid and arrows, finds what was pointed at, shows marks, reports problems.
+import { drawPic } from './pics.js'
 import { cutsBox, pathData, placeLabel, route } from './route.js'
 
 const root = document.getElementById('tb-board')
 const data = JSON.parse(document.getElementById('tb-data').textContent)
 const NS = 'http://www.w3.org/2000/svg'
-const SOLID = '.box, .db, .person, .note'
+const SOLID = '.box, .db, .person, .note, [pic]:not(p, h1, h2, h3, li, td, th, span, strong, small, .group)'
 const AUTO = `${SOLID}, .group, h1, h2, h3, p, li, th, td, figure, img, text, .edgeLabel, .messageText, .tb-label`
 const problems = []
 const problem = (kind, message, level = 'warn') => problems.push({ kind, level, message })
@@ -61,6 +62,15 @@ function drawIcons() {
     // In a box the icon stands at the left, whatever the box contains; elsewhere it leads the words.
     if (el.matches('.box, .db, .person')) el.append(icon)
     else el.prepend(icon)
+  }
+}
+
+/** Drawn into the board itself, so that what someone holds can be pointed at: id="plan" holding a map gives #plan.map. */
+function drawPics() {
+  for (const el of root.querySelectorAll('[pic]')) {
+    const { svg, problem: wrong } = drawPic(el.getAttribute('pic'), { sign: el.getAttribute('sign') ?? '', id: el.id })
+    if (wrong) problem('pic', wrong)
+    if (svg) el.insertAdjacentHTML('afterbegin', svg)
   }
 }
 
@@ -306,7 +316,7 @@ export function check() {
   }
   for (const line of root.querySelectorAll('svg path, svg line, svg polyline')) {
     const s = getComputedStyle(line)
-    if (line.closest('defs, marker, #tb-lines') || s.stroke === 'none' || (line.tagName !== 'line' && s.fill !== 'none')) continue
+    if (line.closest('defs, marker, #tb-lines, .tb-pic') || s.stroke === 'none' || (line.tagName !== 'line' && s.fill !== 'none')) continue
     const m = line.getScreenCTM(), len = line.getTotalLength?.() ?? 0
     if (!m || !len) continue
     const hit = new Set()
@@ -408,6 +418,7 @@ function layout(first) {
 }
 
 drawIcons()
+drawPics()
 await drawMermaid()
 keepReadable()
 await document.fonts.ready

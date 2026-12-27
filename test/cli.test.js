@@ -54,6 +54,11 @@ test('a comment answered after `comments` does not come again, but words written
   assert.match((await run('wait', 'twice', '--timeout', '1')).out, /One more thing/, 'an answer does not swallow what the agent has not seen')
 })
 
+test('pics lists the words, and finds some by meaning', async () => {
+  assert.match((await run('pics')).out, /^who: robot .*\n[^]*^tools: .*wrench/m)
+  assert.match((await run('pics', 'mail', 'zzz')).out, /^mail: letter\b.*\nzzz: nothing/)
+})
+
 test('a deleted board leaves the list, ends the wait, and can be brought back', async () => {
   for (const slug of ['old', 'other']) talkboard.store.show(slug, { source: `<p>${slug}</p>`, title: slug })
   talkboard.store.comment('old', [{ text: 'Keep this' }])

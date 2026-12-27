@@ -15,6 +15,7 @@
   --red-bg: light-dark(#fbe6e3, #4a2522);    --red: light-dark(#a3322a, #f2a39b);
   --purple-bg: light-dark(#eee8f8, #342b4a); --purple: light-dark(#644a99, #c3aff0);
   --gray-bg: light-dark(#eceff2, #2c3239);   --gray: light-dark(#56616b, #a9b3bc);
+  --o: light-dark(#22303c, #93a3b1);         /* outlines of a pic */
 }
 * { box-sizing: border-box; }
 html { font-family: sans-serif; -webkit-text-size-adjust: 100%; }
@@ -85,7 +86,15 @@ img, svg { max-width: 100%; }
 .db > .tb-icon { translate: 0 9px; }
 .person > .tb-icon { translate: 6px 0; }
 .person[icon]:has(> .tb-icon) { padding-block: 13px; }
-[data-state=unchecked] .tb-icon:not(.line) { filter: grayscale(1); opacity: .75; }
+/* Pictures: above the words of a box or a plain div, as tall as the line in a text. --pic sets another size. */
+.tb-pic { display: block; width: calc(var(--pic, var(--d, clamp(88px, 11vw, 140px))) * var(--w) / 120); margin: 0 auto 6px; }
+:has(> .tb-pic) { text-align: center; }
+.tb-pic + strong { display: block; }
+:is(p, h1, h2, h3, li, td, th, span, strong, small):has(> .tb-pic) { text-align: inherit; }
+:is(p, h1, h2, h3, li, td, th, span, strong, small) > .tb-pic { --d: 2.2em; display: inline-block; vertical-align: -.7em; margin: 0 .4em 0 0; }
+:is(.row, .col) > [pic] { max-width: 300px; }
+.cast { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 24px 16px; margin: 24px 0; }
+[data-state=unchecked] :is(.tb-icon:not(.line), .tb-pic) { filter: grayscale(1); opacity: .75; }
 table { border-collapse: collapse; }
 th, td { padding: 8px 14px; border-bottom: 1px solid var(--edge); text-align: left; vertical-align: top; }
 
@@ -125,5 +134,8 @@ div.mermaid svg { display: block; }
   .group .row > *, .group .col > * { margin-inline: 12px; }
   .group .row > .col { margin-inline: 0; }
   .group { padding-inline: 16px; }
+  /* Under each other, pictures stand at the left of their words; that halves the height. */
+  :is(.row, .col) > [pic] { display: flow-root; text-align: left; }
+  :is(.row, .col) > [pic] > .tb-pic { --d: 76px; float: left; margin: 0 14px 0 0; }
   h1 { font-size: 22px; }
 }
