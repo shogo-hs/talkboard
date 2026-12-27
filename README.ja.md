@@ -136,6 +136,7 @@ sequenceDiagram
 | `<tb-zoom>` | 全体と、その一部の拡大 |
 | `<tb-brace>` | いくつかをまとめる括弧と名前 |
 | `<tb-lanes>` | だれがいつ働くかの時間の帯 |
+| `<tb-lanes arrows ticks="4月(1w 2w 3w 4w) 5月(1w 2w 3w 4w)" now="3 今日">` | 予定表。月と週の目盛りの下に矢羽を引き、今日の線と、締め切りなどの日の印（◆）を付ける |
 | `<tb-stairs>` | 段を上がる並び |
 
 </details>

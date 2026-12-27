@@ -73,6 +73,99 @@ function many(svg, count) {
   return `<span class="tb-count" role="img" aria-label="${some}/${all}" style="--n:${all <= 5 ? all : all <= 10 ? Math.ceil(all / 2) : 10}">${Array.from({ length: all }, (_, i) => (i < some ? svg : svg.replace('class="tb-pic"', 'class="tb-pic faint"'))).join('')}</span>`
 }
 
+/** A schedule: ticks="Apr(1w 2w) May(1w 2w)" stands over the lanes, now="3 today" is a line down, arrows makes chevrons of the work and a diamond of what has only --at. */
+function drawSchedule() {
+  const add = (parent, name, text, css = {}) => {
+    const el = parent.appendChild(document.createElement('span'))
+    el.className = name
+    el.textContent = text
+    for (const [key, value] of Object.entries(css)) el.style.setProperty(key, value)
+    return el
+  }
+  for (const el of root.querySelectorAll('tb-lanes[ticks]')) {
+    const row = document.createElement('div'), ticks = [...el.getAttribute('ticks').matchAll(/([^\s()]+)(?:\s*\(([^)]*)\))?/g)].map(([, name, fine]) => ({ name, fine: fine?.trim().split(/\s+/) ?? [] }))
+    row.className = 'tb-ticks'
+    add(row, '', '')
+    let col = 2
+    for (const { name, fine } of ticks) {
+      add(row, '', name, { '--col': col, '--wide': fine.length || 1 })
+      fine.forEach((text, i) => add(row, 'tb-fine', text, { '--col': col + i }))
+      col += fine.length || 1
+    }
+    el.style.setProperty('--ticks', col - 2)
+    if (!el.style.getPropertyValue('--span')) el.style.setProperty('--span', col - 2)
+    el.prepend(row)
+  }
+  for (const el of root.querySelectorAll('tb-lanes[now]')) {
+    const [, at, name] = el.getAttribute('now').match(/^\s*([\d.]+)\s*(.*)$/) ?? [], span = Number(getComputedStyle(el).getPropertyValue('--span'))
+    if (!(at <= span)) { problem('schedule', `now="${el.getAttribute('now')}": write a number from 0 to ${span}, and a name if you like, as in now="3 today"`); continue }
+    const line = document.createElement('div')
+    line.className = 'tb-now'
+    line.style.setProperty('--now', at)
+    add(line, '', name || 'today')
+    el.append(line)
+  }
+  for (const el of root.querySelectorAll('tb-lanes[arrows] > :not(.tb-ticks, .tb-now) > :not(:first-child)')) {
+    const words = document.createElement('span'), at = el.style.getPropertyValue('--at')
+    words.className = 'tb-words'
+    words.append(...el.childNodes)
+    el.append(words)
+    if (!at) continue
+    // The middle of the diamond is on the line between two columns.
+    el.classList.add('tb-mark')
+    Object.assign(el.style, at > 0 ? { gridColumn: `${Number(at) + 1}`, justifySelf: 'end', marginRight: '-10px' } : { gridColumn: '2', justifySelf: 'start', marginLeft: '-10px' })
+  }
+}
+
+/** The words of a chevron that is too short for them stand under it, never past the edge; what would touch goes one row down. */
+function fitWords() {
+  const width = (el) => el.getBoundingClientRect().width
+  for (const row of root.querySelectorAll('.tb-ticks')) {
+    // Weeks too narrow for "1w" show "1", or nothing.
+    const fine = [...row.querySelectorAll('.tb-fine')]
+    const fits = () => fine.every((el) => el.scrollWidth <= el.clientWidth + 1)
+    for (const el of fine) { el.dataset.full ??= el.textContent; el.textContent = el.dataset.full }
+    if (!fits()) for (const el of fine) el.textContent = el.dataset.full.match(/\d+/)?.[0] ?? ''
+    if (!fits()) for (const el of fine) el.textContent = ''
+  }
+  for (const name of root.querySelectorAll('.tb-now > span')) {
+    const lane = name.closest('tb-lanes').getBoundingClientRect(), x = name.parentElement.getBoundingClientRect().left, w = width(name)
+    name.style.setProperty('--back', `${Math.min(Math.max(-w / 2, lane.left - x), lane.right - x - w)}px`)
+  }
+  for (const lane of root.querySelectorAll('tb-lanes[arrows] > :has(> * > .tb-words)')) {
+    const edge = lane.getBoundingClientRect().right, rows = []
+    for (const el of lane.querySelectorAll(':scope > :has(> .tb-words)')) {
+      const words = el.firstElementChild, { left, right } = el.getBoundingClientRect()
+      let from = left, to = right
+      if (el.classList.contains('tb-mark')) {
+        const need = words.textContent ? width(words) + 6 : 0, back = right + need > edge
+        el.classList.toggle('tb-left', back)
+        if (back) from -= need; else to += need
+      } else {
+        const css = getComputedStyle(el)
+        el.classList.remove('tb-short')
+        el.style.whiteSpace = 'nowrap'
+        const room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), wide = width(words)
+        el.style.whiteSpace = ''
+        const short = wide > room && !(room >= 48 && wide <= room * 1.8)
+        el.classList.toggle('tb-short', short)
+        // Past the edge, words break into two lines if that is enough, or else move left.
+        Object.assign(words.style, { maxWidth: '', whiteSpace: '' })
+        const past = short && width(words) > edge - left
+        if (past && edge - left >= 56 && width(words) <= (edge - left) * 1.8) Object.assign(words.style, { maxWidth: `${edge - left}px`, whiteSpace: 'normal' })
+        const need = width(words), back = short ? Math.min(0, edge - left - need) : 0
+        words.style.setProperty('--back', `${back}px`)
+        from += back
+        if (short) to = Math.max(right, from + need + 8)
+      }
+      // Never above something earlier that it touches: read downwards, the order stays.
+      const row = rows.findLastIndex((taken) => taken.some(([a, b]) => to > a + 1 && from < b - 1)) + 1
+      ;(rows[row] ??= []).push([from, to])
+      el.style.gridRow = row + 1
+    }
+  }
+}
+
 /** Drawn into the board itself, so that what someone holds can be pointed at: id="plan" holding a map gives #plan.map. */
 function drawPics() {
   for (const el of root.querySelectorAll('[pic]')) {
@@ -450,6 +543,7 @@ function listen() {
 }
 
 function layout(first) {
+  fitWords()
   drawLinks(first)
   for (const [key, el] of objects(root)) {
     el.dataset.tb = key
@@ -460,6 +554,7 @@ function layout(first) {
 
 drawIcons()
 drawPics()
+drawSchedule()
 await drawMermaid()
 keepReadable()
 await document.fonts.ready

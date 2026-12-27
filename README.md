@@ -136,6 +136,7 @@ Company logos such as `icon="slack"` belong to their companies, so they are not 
 | `<tb-zoom>` | a part enlarged beside the whole |
 | `<tb-brace>` | one name for several things |
 | `<tb-lanes>` | who works when, on one time axis |
+| `<tb-lanes arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w)" now="3 today">` | a schedule: chevrons under the months and weeks, a line for today, diamonds for deadlines |
 | `<tb-stairs>` | step by step upwards |
 
 </details>

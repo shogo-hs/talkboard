@@ -193,6 +193,58 @@ test('what happens on the way shows on the arrow, and the arrow can still be poi
   }
 })
 
+// On a phone the words of b reach into c, so c goes on below it and not back up.
+test('a schedule: no two chevrons or their words touch, and each stands under its months', { timeout: 60000 }, async () => {
+  const source = `<h1>Plan</h1><tb-lanes arrows ticks="Apr May Jun Jul" style="--span: 16"><div><b>Test</b><span id="a" style="--from: 0; --to: 5">try it in the office</span><span id="b" style="--from: 4; --to: 8">customers try it</span><span id="c" style="--from: 8; --to: 16">c</span></div><div><b>Open</b><span id="d" style="--from: 15; --to: 16">open to everyone</span></div></tb-lanes>`
+  talkboard.store.show('schedule', { source, title: 'Plan' })
+  for (const [name, screen] of Object.entries(SCREENS)) {
+    const page = await browser.newPage({ ...screen })
+    await page.goto(`${base}/schedule`)
+    const frame = await (await page.waitForSelector('iframe')).contentFrame()
+    await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+    const seen = await frame.evaluate(() => {
+      const { problems, objects } = globalThis.talkboardCheck(), rect = (q) => document.querySelector(q).getBoundingClientRect()
+      const ticks = [...document.querySelectorAll('.tb-ticks > :not(:first-child)')].map((el) => el.getBoundingClientRect().left)
+      return {
+        problems, keys: objects.map((o) => o.key), under: rect('#b').top >= rect('#a').bottom, c: Math.abs(rect('#c').top - rect('#a').top) < 1 ? 'first row' : rect('#c').top >= rect('#b').bottom ? 'below b' : 'above b',
+        june: Math.abs(rect('#c').left - ticks[2]) < 2, inside: rect('#d > .tb-words').right <= rect('tb-lanes').right + 1, short: document.getElementById('d').classList.contains('tb-short'),
+      }
+    })
+    assert.deepEqual(seen, { problems: [], keys: ['~Plan', '#a', '#b', '#c', '#d'], under: true, c: name === 'phone' ? 'below b' : 'first row', june: true, inside: true, short: true })
+    await page.close()
+  }
+})
+
+test('a schedule: weeks under the months, a line for today, a diamond on its day', { timeout: 60000 }, async () => {
+  const source = `<h1>Plan</h1><tb-lanes arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w 5w) Jun(1w 2w 3w 4w)" now="5.5 today"><div><b>Plan</b><span id="spec" style="--from: 2; --to: 4">decide</span><span id="ok" style="--at: 4">agreed</span></div><div><b>Open</b><span id="end" data-tone="red" style="--at: 13">deadline</span></div></tb-lanes>`
+  talkboard.store.show('weeks', { source, title: 'Plan' })
+  talkboard.store.show('weeks-wrong', { source: source.replace('5.5 today', '14'), title: 'Plan' })
+  for (const screen of Object.values(SCREENS)) {
+    const page = await browser.newPage({ ...screen }), open = async (slug) => {
+      await page.goto(`${base}/${slug}`)
+      const frame = await (await page.waitForSelector('iframe')).contentFrame()
+      await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+      return frame
+    }
+    const seen = await (await open('weeks')).evaluate(() => {
+      const rect = (q) => document.querySelector(q).getBoundingClientRect(), weeks = [...document.querySelectorAll('.tb-fine')].map((el) => el.getBoundingClientRect())
+      const near = (a, b) => Math.abs(a - b) < 2, middle = (r) => (r.left + r.right) / 2
+      return {
+        problems: globalThis.talkboardCheck().problems, weeks: document.querySelectorAll('.tb-fine').length, text: document.querySelector('.tb-fine').textContent,
+        may: near(rect('.tb-ticks > :not(.tb-fine):nth-child(7)').left, weeks[4].left), today: near(rect('.tb-now').left, (weeks[5].left + weeks[5].right) / 2),
+        work: near(rect('#spec').left, weeks[2].left), day: near(middle(rect('#ok')), weeks[4].left), end: near(middle(rect('#end')), weeks[12].right),
+        left: rect('#end > .tb-words').right <= rect('#end').left, below: rect('.tb-now').top >= weeks[0].bottom,
+        under: rect('#ok').top >= rect('#spec').bottom, name: rect('.tb-now > span').bottom <= rect('tb-lanes').bottom + 1,
+      }
+    })
+    assert.deepEqual(seen, { problems: [], weeks: 13, text: '1w', may: true, today: true, work: true, day: true, end: true, left: true, below: true, under: true, name: true })
+    const wrong = await (await open('weeks-wrong')).evaluate(() => globalThis.talkboardCheck().problems)
+    assert.equal(wrong.length, 1)
+    assert.match(JSON.stringify(wrong), /from 0 to 13/)
+    await page.close()
+  }
+})
+
 test('what is undecided or unchecked looks it, and the check does not trip over that', { timeout: 60000 }, async () => {
   const boxes = (lang) => `<h1>${lang}</h1><div class="row"><div class="box" id="a">A</div><div class="box" id="b" data-state="undecided">B</div><div class="db" id="c" data-state="unchecked">C</div></div><tb-link from="a" to="b"></tb-link><tb-link from="a" to="c" data-tone="red"></tb-link>`
   for (const [slug, title] of [['state-en', 'Orders'], ['state-ja', 'ちゅうもん']]) {

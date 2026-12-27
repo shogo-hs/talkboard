@@ -221,6 +221,7 @@ A plain arrow only says "goes to". When something happens on the way, say it on 
 | `<tb-zoom>` with two children | the whole in a circle, and a part of it enlarged beside it. Let the part stand out in the whole too: `count="4/5"` for the fifth |
 | `<tb-brace>`, the last child is the name | one brace under several things, with the name of the set |
 | `<tb-lanes style="--span: 12">` | a shared time axis. One `<div>` for each who works: the name first, then `<span style="--from: 0; --to: 3">` for each piece of work, counted in the units of `--span` |
+| `<tb-lanes arrows ticks="Apr May Jun">` | a schedule: chevrons instead of bars, the months above, and if you like the weeks, a line for today and diamonds for the days that matter. See below |
 | `<tb-stairs>` with up to six children | each one stands a step higher than the one before |
 
 ```html
@@ -230,6 +231,21 @@ A plain arrow only says "goes to". When something happens on the way, say it on 
 </div>
 <tb-link from="stranger" to="office" does="stopped"></tb-link>
 ```
+
+A schedule:
+
+```html
+<tb-lanes arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w 5w) Jun(1w 2w 3w 4w)" now="5.5 today">
+  <div><b>Plan</b><span id="ask" style="--from: 0; --to: 2">interviews</span><span id="spec" style="--from: 2; --to: 4">decide what to build</span></div>
+  <div><b>Build</b><span id="build" data-tone="green" style="--from: 3; --to: 9">screens and server</span></div>
+  <div><b>Open</b><span id="open" data-tone="purple" style="--at: 11">open to all</span><span id="watch" data-tone="purple" style="--from: 11; --to: 13">watch</span></div>
+</tb-lanes>
+```
+
+- `ticks` names the months, and in brackets the weeks of each, as many as that month has. `--from`, `--to`, `--at` and `now` count those weeks from the left edge, from 0: the first week of May here is `--from: 4; --to: 5`. With months only, one month is one unit; for a finer count add `style="--span: 12"`, which the months then share evenly.
+- `--at` instead of `--from` and `--to` makes a diamond on one day: a deadline, a decision, a release. Its name stands beside it.
+- `now="5.5 today"` draws the line for today, with the name you give it. Write the name in the language of the board. The line is red, so give the work other colours.
+- What overlaps in one lane moves to a row below by itself, and a chevron too short for its words carries them underneath, so it also fits a phone. Up to three months with weeks read well there; for half a year the weeks shrink to bare numbers, so leave them out unless they matter. Keep the words short, and give one colour to one kind of work.
 
 ## Pictures
 
