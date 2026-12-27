@@ -122,6 +122,24 @@ Company logos such as `icon="slack"` belong to their companies, so they are not 
 
 </details>
 
+<details>
+<summary>Arrows that show what happens on the way, and shapes for time, limits and amounts</summary>
+
+`<tb-link from="shop" to="aya" does="lost" carry="letter">` draws a letter that never arrives. `does` can be `lost` `stopped` `reply` `retry` `slow` `becomes`; `flow="1"` to `flow="5"` makes the line as thick as the amount.
+
+| Write | Get |
+|---|---|
+| `<tb-say>` | a speech bubble beside a picture |
+| `pic="person" count="3/10"` | ten people, seven of them faint |
+| `<tb-ring>` | a hand-drawn circle around words |
+| `class="group wall"` | an area shut off from the outside |
+| `<tb-zoom>` | a part enlarged beside the whole |
+| `<tb-brace>` | one name for several things |
+| `<tb-lanes>` | who works when, on one time axis |
+| `<tb-stairs>` | step by step upwards |
+
+</details>
+
 Mermaid (`<pre class="mermaid">`) and inline SVG can go on the same board, and `.mmd` and `.svg` files work as they are. `talkboard guide` has the rest.
 
 ### Why not just Mermaid or SVG?

@@ -122,6 +122,24 @@ sequenceDiagram
 
 </details>
 
+<details>
+<summary>途中で起きることが見える矢印と、時間・壁・数の形</summary>
+
+`<tb-link from="shop" to="aya" does="lost" carry="letter">` と書くと、手紙が届かずに途中で切れる矢印になります。`does` に書けるのは `lost`（途中で切れる）・`stopped`（壁で止まる）・`reply`（答えが返る）・`retry`（やり直す）・`slow`（あとで届く）・`becomes`（次の姿に変わる）です。`flow="1"` から `flow="5"` で、線が量に合わせて太くなります。
+
+| 書き方 | 出るもの |
+|---|---|
+| `<tb-say>` | 絵の横の吹き出し |
+| `pic="person" count="3/10"` | 10 人が並び、7 人は薄い |
+| `<tb-ring>` | 言葉を囲む手描き風の丸 |
+| `class="group wall"` | 外と仕切られた場所 |
+| `<tb-zoom>` | 全体と、その一部の拡大 |
+| `<tb-brace>` | いくつかをまとめる括弧と名前 |
+| `<tb-lanes>` | だれがいつ働くかの時間の帯 |
+| `<tb-stairs>` | 段を上がる並び |
+
+</details>
+
 同じ図に、Mermaid（`<pre class="mermaid">`）とインラインの SVG も混ぜられます。`.mmd` と `.svg` のファイルもそのまま出せます。書き方の全部は `talkboard guide` にあります。
 
 ### Mermaid や SVG だけではだめなのか

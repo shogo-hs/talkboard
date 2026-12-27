@@ -1,11 +1,12 @@
 // Runs inside the sandboxed board frame: draws Mermaid and arrows, finds what was pointed at, shows marks, reports problems.
+import { arrow, DOES, FLOW, reachOf } from './arrows.js'
 import { drawPic } from './pics.js'
 import { cutsBox, pathData, placeLabel, route } from './route.js'
 
 const root = document.getElementById('tb-board')
 const data = JSON.parse(document.getElementById('tb-data').textContent)
 const NS = 'http://www.w3.org/2000/svg'
-const SOLID = '.box, .db, .person, .note, [pic]:not(p, h1, h2, h3, li, td, th, span, strong, small, .group)'
+const SOLID = '.box, .db, .person, .note, tb-say, [pic]:not(p, h1, h2, h3, li, td, th, span, strong, small, .group)'
 const AUTO = `${SOLID}, .group, h1, h2, h3, p, li, th, td, figure, img, text, .edgeLabel, .messageText, .tb-label`
 const problems = []
 const problem = (kind, message, level = 'warn') => problems.push({ kind, level, message })
@@ -65,12 +66,22 @@ function drawIcons() {
   }
 }
 
+/** count="3/10": ten of them, seven faint. */
+function many(svg, count) {
+  const [, some, all = some] = count.match(/^\s*(\d+)\s*(?:\/\s*(\d+)\s*)?$/) ?? []
+  if (!(all >= 1 && all <= 100 && Number(some) <= all)) return problem('pic', `count="${count}": write how many, "7" or "3/10", up to 100`), svg
+  return `<span class="tb-count" role="img" aria-label="${some}/${all}" style="--n:${all <= 5 ? all : all <= 10 ? Math.ceil(all / 2) : 10}">${Array.from({ length: all }, (_, i) => (i < some ? svg : svg.replace('class="tb-pic"', 'class="tb-pic faint"'))).join('')}</span>`
+}
+
 /** Drawn into the board itself, so that what someone holds can be pointed at: id="plan" holding a map gives #plan.map. */
 function drawPics() {
   for (const el of root.querySelectorAll('[pic]')) {
-    const { svg, problem: wrong } = drawPic(el.getAttribute('pic'), { sign: el.getAttribute('sign') ?? '', id: el.id })
+    const count = el.getAttribute('count')
+    el.querySelector(':scope > tb-say')?.after(document.createElement('br')) // the words of the picture go below, not on
+    const { svg, problem: wrong } = drawPic(el.getAttribute('pic'), { sign: el.getAttribute('sign') ?? '', id: count == null ? el.id : '' })
     if (wrong) problem('pic', wrong)
-    if (svg) el.insertAdjacentHTML('afterbegin', svg)
+    const drawn = svg && (count == null ? svg : many(svg, count))
+    if (drawn) el.insertAdjacentHTML('afterbegin', el.parentElement.matches('tb-stairs') ? `<span class="tb-step">${drawn}</span>` : drawn)
   }
 }
 
@@ -142,16 +153,40 @@ const wordsBox = (el) => {
 }
 const find = (id) => document.getElementById(id) ?? [...root.querySelectorAll('.mermaid g.node')].find((n) => mermaidName(n) === id)
 
-/** Widens the gaps of a row until the labels of its arrows fit between the boxes. */
+/** Arrows go to the picture itself and keep off the words under it or beside it. */
+function ends(el) {
+  const all = box(el), pic = el.matches('div:not(.box, .db, .person, .note, .group)') && el.querySelector(':scope > .tb-pic, :scope > .tb-count')
+  if (!pic) return { at: all, words: [] }
+  // A picture may be drawn in only a part of its square.
+  const drawn = box(pic, (pic.querySelector(':scope > g') ?? pic).getBoundingClientRect()), whole = box(pic)
+  const top = Math.max(whole.y, drawn.y - 3), at = { ...whole, y: top, h: Math.min(whole.y + whole.h, drawn.y + drawn.h + 3) - top }, right = at.x + at.w + 8, under = whole.y + whole.h + 2
+  return { at, words: [{ ...all, x: right, w: getComputedStyle(pic).display === 'block' && getComputedStyle(pic).float === 'none' ? 0 : all.x + all.w - right }, { ...all, y: under, h: all.y + all.h - under }].filter((r) => r.w > 4 && r.h > 4) }
+}
+
+/** What stands at an arrow: the thing it carries, and its words. */
+const labelHtml = (link) => (link.hasAttribute('carry') ? drawPic(link.getAttribute('carry')).svg ?? '' : '') + (clean(link.innerHTML) && link.innerHTML)
+
+/** Widens the gaps of a row until the labels of its arrows fit between the boxes, and what happens on the way can be seen. */
 function makeRoom() {
+  for (const link of root.querySelectorAll('tb-link:is([does], [flow], [carry])')) {
+    const [a, b] = [find(link.getAttribute('from')), find(link.getAttribute('to'))]
+    let around = a?.closest('.row, .col')
+    while (around && !around.contains(b)) around = around.parentElement.closest('.row, .col')
+    if (!around || [...around.children].some((c) => c.contains(a) && c.contains(b))) continue
+    const css = getComputedStyle(around)
+    const [wide, high] = link.hasAttribute('does') ? [120, 88] : [88, 84]
+    // A gap in CSS may be "normal".
+    if (!(parseFloat(css.columnGap) >= wide)) around.style.columnGap = `${wide}px`
+    if (!(parseFloat(css.rowGap) >= high)) around.style.rowGap = `${high}px`
+  }
   for (const link of root.querySelectorAll('tb-link')) {
     const [a, b] = [find(link.getAttribute('from')), find(link.getAttribute('to'))]
     let row = a?.closest('.row')
     while (row && !row.contains(b)) row = row.parentElement.closest('.row')
-    if (!row || !clean(link.innerHTML) || [...row.children].some((c) => c.contains(a) && c.contains(b))) continue
+    if (!row || !labelHtml(link) || [...row.children].some((c) => c.contains(a) && c.contains(b))) continue
     const label = root.appendChild(document.createElement('div'))
     label.className = 'tb-label'
-    label.innerHTML = link.innerHTML
+    label.innerHTML = labelHtml(link)
     const need = label.offsetWidth + 44
     label.remove()
     if (need > parseFloat(getComputedStyle(row).columnGap)) row.style.columnGap = `${need}px`
@@ -178,52 +213,58 @@ function drawLinks(first) {
       if (first) problem('link', `Arrow ${from} → ${to}: there is no object with id "${a ? to : from}"`, 'error')
       continue
     }
-    const [A, B] = [box(a), box(b)]
-    todo.push({ link, a, b, A, B, far: Math.hypot(A.x + A.w / 2 - B.x - B.w / 2, A.y + A.h / 2 - B.y - B.h / 2) })
+    const [{ at: A, words }, { at: B, words: more }] = [ends(a), ends(b)]
+    todo.push({ link, a, b, A, B, words: [...words, ...more], far: Math.hypot(A.x + A.w / 2 - B.x - B.w / 2, A.y + A.h / 2 - B.y - B.h / 2) })
   }
-  for (const { link, a, b, A, B } of todo.sort((p, q) => p.far - q.far)) {
+  for (const { link, a, b, A, B, words } of todo.sort((p, q) => p.far - q.far)) {
     const [from, to] = [link.getAttribute('from'), link.getAttribute('to')]
     const walls = solids.filter(({ el }) => !el.contains(a) && !el.contains(b) && !a.contains(el) && !b.contains(el))
-    const pts = route(A, B, walls, wires, root.clientWidth)
+    const name = link.id || `${from}>${to}`
+    const does = link.getAttribute('does') ?? undefined, flow = link.hasAttribute('flow') ? Number(link.getAttribute('flow')) : 1
+    if (first && does !== undefined && !Object.hasOwn(DOES, does)) problem('link', `Arrow ${name}: does="${does}" is not known. Use ${Object.keys(DOES).join(' ')}`)
+    if (first && !FLOW[flow - 1]) problem('link', `Arrow ${name}: flow goes from 1 to ${FLOW.length}`)
+    if (first && link.hasAttribute('carry')) (({ problem: wrong }) => wrong && problem('pic', wrong))(drawPic(link.getAttribute('carry')))
+    const how = { does: Object.hasOwn(DOES, does ?? '') ? does : undefined, flow: FLOW[flow - 1] ? flow : 1, both: link.hasAttribute('both') }
+    const runsAcross = (pts, walls) => walls.filter((w) => pts.slice(1).some((p, i) => cutsBox([pts[i], p], w, -2)))
+    let pts = route(A, B, [...words, ...walls], wires, root.clientWidth, reachOf(how))
+    // Straight to the words, as between pictures under each other, is better than around them.
+    const across = pts && runsAcross(pts, [...words, ...walls]).length
+    if (words.length && (across || pts?.length > 2)) {
+      const plain = route(box(a), box(b), walls, wires, root.clientWidth, reachOf(how))
+      if (plain && (across || (plain.length === 2 && !runsAcross(plain, walls).length))) pts = plain
+    }
     if (!pts) continue
     wires.push(pts)
-    const name = link.id || `${from}>${to}`
-    const wire = layer.appendChild(document.createElementNS(NS, 'path'))
-    wire.setAttribute('d', pathData(pts))
-    wire.setAttribute('class', `wire${link.hasAttribute('dashed') ? ' dashed' : ''}`)
-    wire.dataset.wire = name
     // An arrow takes its own tone, or else looks as unsettled as what it touches.
     const state = a.dataset.state ?? b.dataset.state
     const looks = link.dataset.tone ? { tone: link.dataset.tone } : state ? { state } : {}
-    const heads = [[pts.at(-2), pts.at(-1)], ...(link.hasAttribute('both') ? [[pts[1], pts[0]]] : [])]
-    for (const [p, q] of heads) {
-      const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = [(q[0] - p[0]) / len, (q[1] - p[1]) / len]
-      const head = layer.appendChild(document.createElementNS(NS, 'path'))
-      head.setAttribute('class', 'head')
-      head.setAttribute('d', `M${q}L${[q[0] - u[0] * 11 - u[1] * 6, q[1] - u[1] * 11 + u[0] * 6]}L${[q[0] - u[0] * 11 + u[1] * 6, q[1] - u[1] * 11 - u[0] * 6]}Z`)
-      Object.assign(head.dataset, looks)
+    const { parts, half } = arrow(pts, how)
+    for (const { as, d, width } of parts) {
+      const path = layer.appendChild(document.createElementNS(NS, 'path'))
+      path.setAttribute('d', d)
+      path.setAttribute('class', `${as}${as === 'wire' && link.hasAttribute('dashed') ? ' dashed' : ''}`)
+      if (width) path.style.strokeWidth = width
+      Object.assign(path.dataset, looks, as === 'wire' && { wire: name })
     }
-    Object.assign(wire.dataset, looks)
-    if (first) for (const w of walls) {
-      if (pts.slice(1).some((p, i) => cutsBox([pts[i], p], w, -2))) problem('crossing', `Arrow ${name} runs across "${labelOf(w.el)}". Move the objects or leave a gap`)
-    }
-    if (!clean(link.innerHTML)) {
+    if (first) for (const w of runsAcross(pts, walls)) problem('crossing', `Arrow ${name} runs across "${labelOf(w.el)}". Move the objects or leave a gap`)
+    if (!labelHtml(link)) {
       const hit = layer.appendChild(document.createElementNS(NS, 'path'))
       hit.setAttribute('d', pathData(pts))
       hit.setAttribute('class', 'hit')
       hit.setAttribute('aria-label', `${labelOf(a)} → ${labelOf(b)}`)
       hit.dataset.link = name
-    } else named.push({ link, name, pts })
+    } else named.push({ link, name, pts, half })
   }
   wired = wires
   const lines = wires.flatMap((pts) => pts.slice(1).map((p, i) => ({ x: Math.min(p[0], pts[i][0]) - 3, y: Math.min(p[1], pts[i][1]) - 3, w: Math.abs(p[0] - pts[i][0]) + 6, h: Math.abs(p[1] - pts[i][1]) + 6, pts })))
-  for (const { link, name, pts } of named) {
+  for (const { link, name, pts, half } of named) {
     const label = root.appendChild(document.createElement('div'))
     label.className = 'tb-label'
-    label.innerHTML = link.innerHTML
+    label.innerHTML = labelHtml(link)
     label.dataset.link = name
+    if (!clean(link.textContent)) label.setAttribute('aria-label', link.getAttribute('carry'))
     const w = label.offsetWidth, h = label.offsetHeight
-    const at = placeLabel(pts, w, h, solids, [...labels, ...lines.filter((l) => l.pts !== pts)], root.clientWidth)
+    const at = placeLabel(pts, w, h, solids, [...labels, ...lines.filter((l) => l.pts !== pts)], root.clientWidth, half)
     if (at.beside) label.classList.add('beside')
     label.style.left = `${at.x - w / 2}px`
     label.style.top = `${at.y - h / 2}px`

@@ -1,6 +1,6 @@
 // Orthogonal arrow routing between measured rectangles. Pure functions, no DOM.
 // ponytail: tries a fixed set of elbow shapes and keeps the cheapest; swap in a grid search if dense boards need detours.
-const STUB = 14
+const STUB = 14 // how far an arrow runs straight before it bends
 const LANES = [0, 12, 24] // parallel detours sit side by side instead of on top of each other
 const NORMAL = { l: [-1, 0], r: [1, 0], t: [0, -1], b: [0, 1] }
 
@@ -10,9 +10,9 @@ const port = (r, side, f) =>
   : side === 't' ? [r.x + r.w * f, r.y]
   : [r.x + r.w * f, r.y + r.h]
 
-function shapes(a, sa, b, sb) {
+function shapes(a, sa, b, sb, stub) {
   const [nax, nay] = NORMAL[sa], [nbx, nby] = NORMAL[sb]
-  const p = [a[0] + nax * STUB, a[1] + nay * STUB], q = [b[0] + nbx * STUB, b[1] + nby * STUB]
+  const p = [a[0] + nax * stub, a[1] + nay * stub], q = [b[0] + nbx * stub, b[1] + nby * stub]
   const out = []
   if (nax && nbx) {
     const xs = nax === nbx ? LANES.map((d) => (nax > 0 ? Math.max(p[0], q[0]) + d : Math.min(p[0], q[0]) - d)) : [(a[0] + b[0]) / 2, p[0], q[0]]
@@ -57,8 +57,9 @@ function badDirection(pts, sa, sb) {
  * @param {(typeof A)[]} walls rectangles to stay clear of
  * @param {number[][][]} drawn wires already placed
  * @param {number} width of the board; wires stay inside it
+ * @param {number} half how far the arrow reaches to each side of its line
  */
-export function route(A, B, walls, drawn, width = Infinity) {
+export function route(A, B, walls, drawn, width = Infinity, half = 0) {
   let best = null, cost = Infinity
   const taken = drawn.flatMap(segments)
   const ports = (o, vertical) => {
@@ -73,7 +74,7 @@ export function route(A, B, walls, drawn, width = Infinity) {
   for (const sa of 'rlbt') for (const sb of 'lrtb') {
     for (const fa of ports([A, B], 'tb'.includes(sa))) for (const fb of ports([B, A], 'tb'.includes(sb))) {
       const a = port(A, sa, fa), b = port(B, sb, fb)
-      for (const raw of shapes(a, sa, b, sb)) {
+      for (const raw of shapes(a, sa, b, sb, STUB + half)) {
         const pts = tidy(raw)
         if (pts.length < 2 || badDirection(pts, sa, sb)) continue
         const segs = segments(pts)
@@ -81,13 +82,13 @@ export function route(A, B, walls, drawn, width = Infinity) {
         for (const s of segs) {
           c += Math.abs(s[0][0] - s[1][0]) + Math.abs(s[0][1] - s[1][1])
           if (c >= cost) break
-          if (Math.min(s[0][0], s[1][0]) < 3 || Math.max(s[0][0], s[1][0]) > width - 3) c += 2500
-          for (const w of walls) if (cutsBox(s, w, 5)) c += 900
+          if (Math.min(s[0][0], s[1][0]) < 3 + half || Math.max(s[0][0], s[1][0]) > width - 3 - half) c += 2500
+          for (const w of walls) if (cutsBox(s, w, 5 + half)) c += 900
           if (cutsBox(s, A, -2) || cutsBox(s, B, -2)) c += 900
           const m = span(s), flat = m.Y - m.y < 1
           for (const t of taken) {
             const n = span(t), tflat = n.Y - n.y < 1
-            const pad = flat === tflat ? 9 : 0
+            const pad = flat === tflat ? 9 + half : 0
             if (m.X >= n.x - pad && m.x <= n.X + pad && m.Y >= n.y - pad && m.y <= n.Y + pad) c += flat === tflat ? 260 : 70
           }
         }
@@ -95,7 +96,8 @@ export function route(A, B, walls, drawn, width = Infinity) {
       }
     }
   }
-  return best
+  // No room for a wide arrow: it goes where a thin one would.
+  return half && cost >= 900 ? route(A, B, walls, drawn, width) : best
 }
 
 /** SVG path data with rounded corners. */
@@ -112,23 +114,23 @@ export function pathData(pts, radius = 8) {
   return d + `L${pts.at(-1)}`
 }
 
-/** Best centre for a label of size w×h: on a long stretch of the wire, else just beside it; off boxes, labels, and the arrowhead. */
-export function placeLabel(pts, w, h, boxes, labels, width = Infinity) {
+/** Best centre for a label of size w×h: on a long stretch of the wire, else just beside it; off boxes, labels, and the arrowhead. A line that reaches `half` to each side is never written over. */
+export function placeLabel(pts, w, h, boxes, labels, width = Infinity, half = 0) {
   let best = null, cost = Infinity
   const tip = pts.at(-1), head = { x: tip[0] - 14, y: tip[1] - 14, w: 28, h: 28 }
   for (const [a, b] of segments(pts)) {
     const flat = Math.abs(a[1] - b[1]) < 1, len = Math.hypot(b[0] - a[0], b[1] - a[1])
     const room = len > (flat ? w : h) + 36
-    const beside = flat ? [[0, -h / 2 - 4], [0, h / 2 + 4]] : [[w / 2 + 6, 0], [-w / 2 - 6, 0]]
+    const beside = flat ? [[0, -h / 2 - 4 - half], [0, h / 2 + 4 + half]] : [[w / 2 + 6 + half, 0], [-w / 2 - 6 - half, 0]]
     for (const t of [0.5, 0.35, 0.65, 0.2, 0.8]) for (const [i, [dx, dy]] of [[0, 0], ...beside].entries()) {
       const cx = a[0] + (b[0] - a[0]) * t + dx, cy = a[1] + (b[1] - a[1]) * t + dy
       const r = { x: cx - w / 2, y: cy - h / 2 }
       const lap = (o) => Math.max(0, Math.min(r.x + w, o.x + o.w) - Math.max(r.x, o.x)) * Math.max(0, Math.min(r.y + h, o.y + o.h) - Math.max(r.y, o.y))
       let c = [...boxes, ...labels, head].reduce((n, o) => n + lap(o), 0) * 10 + Math.abs(t - 0.5) * 40 - Math.min(len, 200) / 10
-      if (i ? room : !room) c += 60
+      if (half ? !i : i ? room : !room) c += half ? 1500 : 60
       if (i === 2) c += 5
       // A label beside the wire has no background, so no other part of its own wire may run through it.
-      if (i && segments(pts).some((s) => cutsBox(s, { ...r, w, h }, 1))) c += 1500
+      if (i && segments(pts).some((s) => cutsBox(s, { ...r, w, h }, 1 + half))) c += 1500
       if (r.x < 2 || r.x + w > width - 2) c += 1e5
       if (c < cost) { cost = c; best = { x: cx, y: cy, beside: i > 0 } }
     }

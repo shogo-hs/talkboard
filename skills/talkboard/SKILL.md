@@ -69,13 +69,10 @@ Some pictures to start from. They are plain HTML in per cent and grid columns, s
 **Same time.** Weak: `Order → Kitchen → Bar → Table`. Better: you see that the bar starts late on purpose.
 
 ```html
-<style>
-  .lane { display: grid; grid-template-columns: 5em 1fr; align-items: center; margin: 6px 0; }
-  .time { display: grid; grid-template-columns: repeat(12, 1fr); background: var(--ground); border-radius: 6px; }
-  .time > * { background: var(--blue-bg); border: 1.5px solid var(--blue); border-radius: 6px; padding: 8px; }
-</style>
-<div class="lane"><b>Kitchen</b><div class="time"><span id="pasta" style="grid-column: 1 / 13">pasta, 12 min</span></div></div>
-<div class="lane"><b>Bar</b><div class="time"><span id="drinks" style="grid-column: 10 / 13">drinks, 3</span></div></div>
+<tb-lanes style="--span: 12">
+  <div><b>Kitchen</b><span id="pasta" style="--from: 0; --to: 12">pasta, 12 min</span></div>
+  <div><b>Bar</b><span id="drinks" data-tone="amber" style="--from: 9; --to: 12">drinks, 3</span></div>
+</tb-lanes>
 ```
 
 **A limit.** Weak: a box "Connection pool (max 5)". Better: the sixth stands outside.
@@ -128,18 +125,14 @@ Some pictures to start from. They are plain HTML in per cent and grid columns, s
 </div>
 ```
 
-**Where it breaks.** Weak: an arrow labelled "error". Better: the road ends, and you see who is left standing there.
+**Where it breaks.** Weak: an arrow labelled "error". Better: the mail never arrives, and you see who is left standing there.
 
 ```html
-<style>
-  .road { display: grid; grid-template-columns: 3fr 1fr 3fr; align-items: center; }
-  .road i { height: 14px; background: var(--line); border-radius: 7px; }
-  .road i.gone { background: none; border: 2px dashed var(--edge); }
-  .road b { color: var(--red); text-align: center; font-size: 28px; line-height: 1; }
-  .road div { padding-top: 8px; }
-</style>
-<div class="road" id="ticket"><i></i><b>✕</b><i class="gone"></i><div>Paid ¥8,000</div><div></div><div>Ticket by mail</div></div>
-<p>The mail server is down for a minute. The buyer has paid, <b>and sees “You have no tickets”</b>.</p>
+<div class="row">
+  <div id="shop" pic="server"><strong>The shop</strong>has the ¥8,000</div>
+  <div id="buyer" pic="customer worry"><tb-say>You have no tickets?</tb-say><strong>The buyer</strong>has paid</div>
+</div>
+<tb-link from="shop" to="buyer" does="lost" carry="letter">mail server down</tb-link>
 ```
 
 ## What to draw
@@ -190,7 +183,7 @@ Write boxes in HTML and say only what connects to what. talkboard draws the arro
 | `data-state="undecided"` | a sketched outline; `data-state="unchecked"` a grey one with "not checked" written in it. On boxes, stores, people and groups; arrows that touch them follow |
 | `icon="database"` | a small picture: at the left of a box, store or person, before the words of a heading or text. `icon="color:hospital"` is a coloured one, `flag:jp` a flag, `k8s:pod` a part of Kubernetes. Find names with `talkboard icons truck hospital` |
 | `pic="robot worry map"` | a large coloured picture above the words, put together from words. See [Pictures](#pictures) |
-| `<tb-link from="a" to="b">label</tb-link>` | an arrow; the label is optional and should be one to four words. Add `dashed` or `both` |
+| `<tb-link from="a" to="b">label</tb-link>` | an arrow; the label is optional and should be one to four words. Add `dashed` or `both`, or say [what happens on the way](#what-an-arrow-says) |
 
 - Give an `id` to everything a person may want to talk about. Make it a name (`orders`), not a number. Text without an id can be pointed at too, but the comment comes loose when the words change.
 - Give an `icon` to things of different kinds, so they can be told apart before reading. Keep the words, the name of the product included: a picture alone gets misread. Leave it out where every box would get the same one.
@@ -199,6 +192,44 @@ Write boxes in HTML and say only what connects to what. talkboard draws the arro
 - Things joined by an arrow should be neighbours. If the check says an arrow runs across something, move the boxes; do not add bends.
 - Plain HTML works: headings, tables, lists, `<img src="local.png">` (it is embedded). Add your own `<style>` for mock-ups. Use the variables `--paper --ink --soft --edge --blue --blue-bg …`; they follow dark mode.
 - Scripts do not run and nothing is loaded from the network.
+
+## What an arrow says
+
+A plain arrow only says "goes to". When something happens on the way, say it on the `<tb-link>`, and it shows without a word:
+
+| Write | The person sees | For example |
+|---|---|---|
+| `carry="letter"` | the thing itself on the line; any word of `pic` | what is handed over: an order, a key, money |
+| `flow="5"` | a line as thick as the amount, from `1` to `5` | where most of them go, next to a thin one |
+| `does="lost"` | a cross, and dots where it should have gone on | mail that never arrives |
+| `does="stopped"` | a wall before the target | no permission, a firewall, a rule |
+| `does="reply"` | one line there, a blue one back | a question and its answer; no second `<tb-link>` |
+| `does="retry"` | an arrow going round on the line | trying again and again |
+| `does="slow"` | a wavy line with a clock on it | arrives, but later: a queue, a night job |
+| `does="becomes"` | a broad block arrow | the same thing, before and after |
+
+`carry`, `flow`, `does`, a label, `dashed` and `data-tone` go together: `<tb-link from="shop" to="aya" does="slow" carry="package">tomorrow</tb-link>`. Compare two or more `flow`s on one board; a single thick arrow has no meaning. If every arrow does something special, none stands out: leave the ordinary ones plain.
+
+## More shapes
+
+| Write | Get |
+|---|---|
+| `<tb-say>Where is it?</tb-say>` inside a `pic` | a speech bubble beside the picture |
+| `<div pic="person" count="3/10">` | ten of them, seven faint. `count="7"` draws seven; up to 100 |
+| `<tb-ring>¥30,000</tb-ring>` | a hand-drawn circle around the words that matter; one on a board |
+| `<div class="group wall">` | an area shut off by a double wall; what may not come in stands outside |
+| `<tb-zoom>` with two children | the whole in a circle, and a part of it enlarged beside it. Let the part stand out in the whole too: `count="4/5"` for the fifth |
+| `<tb-brace>`, the last child is the name | one brace under several things, with the name of the set |
+| `<tb-lanes style="--span: 12">` | a shared time axis. One `<div>` for each who works: the name first, then `<span style="--from: 0; --to: 3">` for each piece of work, counted in the units of `--span` |
+| `<tb-stairs>` with up to six children | each one stands a step higher than the one before |
+
+```html
+<div class="row">
+  <div class="group wall" id="office"><h3>Office network</h3><div pic="database" id="orders">orders</div></div>
+  <div pic="thief" id="stranger">a stranger</div>
+</div>
+<tb-link from="stranger" to="office" does="stopped"></tb-link>
+```
 
 ## Pictures
 

@@ -168,6 +168,31 @@ test('a pic stands with its words, and what someone holds can be pointed at by i
   }
 })
 
+test('what happens on the way shows on the arrow, and the arrow can still be pointed at', { timeout: 60000 }, async () => {
+  const pair = (n, link) => `<div class="row"><div pic="server" id="a${n}">A${n}</div><div pic="robot" id="b${n}">B${n}</div></div><tb-link from="a${n}" to="b${n}" ${link}></tb-link>`
+  const source = `<h1>Shapes</h1>${pair(1, 'does="lost" carry="letter"')}${pair(2, 'does="reply"')}${pair(3, 'does="oops" flow="9"')}<div pic="customer" id="c"><tb-say>Where is it?</tb-say><strong>Aya</strong></div><div pic="person" id="n" count="3/10">3 of 10</div><div pic="person" id="m" count="many">many</div>`
+  talkboard.store.show('shapes', { source, title: 'Shapes' })
+  for (const screen of Object.values(SCREENS)) {
+    const page = await browser.newPage({ ...screen })
+    await page.goto(`${base}/shapes`)
+    const frame = await (await page.waitForSelector('iframe')).contentFrame()
+    await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+    const seen = await frame.evaluate(() => {
+      const { problems, objects } = globalThis.talkboardCheck()
+      const rect = (q) => document.querySelector(q).getBoundingClientRect()
+      return {
+        problems: problems.map((p) => p.message.slice(0, 40)), keys: objects.map((o) => o.key).filter((k) => k.includes('>')).sort(),
+        marks: document.querySelectorAll('#tb-lines .mark').length, back: document.querySelectorAll('#tb-lines .back').length, carried: document.querySelectorAll('.tb-label > .tb-pic').length,
+        people: document.querySelectorAll('#n .tb-pic').length, faint: document.querySelectorAll('#n .faint').length,
+        beside: rect('#c > tb-say').left > rect('#c > .tb-pic').right, under: rect('#c > strong').top >= rect('#c > tb-say').bottom,
+      }
+    })
+    assert.deepEqual(seen.problems.sort(), ['Arrow a3>b3: does="oops" is not known. U', 'Arrow a3>b3: flow goes from 1 to 5', 'count="many": write how many, "7" or "3/'])
+    assert.deepEqual({ ...seen, problems: 0 }, { problems: 0, keys: ['a1>b1', 'a2>b2', 'a3>b3'].map((k) => `#${k}`), marks: 1, back: 2, carried: 1, people: 10, faint: 7, beside: true, under: true })
+    await page.close()
+  }
+})
+
 test('what is undecided or unchecked looks it, and the check does not trip over that', { timeout: 60000 }, async () => {
   const boxes = (lang) => `<h1>${lang}</h1><div class="row"><div class="box" id="a">A</div><div class="box" id="b" data-state="undecided">B</div><div class="db" id="c" data-state="unchecked">C</div></div><tb-link from="a" to="b"></tb-link><tb-link from="a" to="c" data-tone="red"></tb-link>`
   for (const [slug, title] of [['state-en', 'Orders'], ['state-ja', 'ちゅうもん']]) {

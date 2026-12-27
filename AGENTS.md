@@ -7,6 +7,7 @@
 - When a command, a flag or a board class changes, change `skills/talkboard/SKILL.md`, both READMEs and `--help` with it.
 - `dist/icons/` is made by `scripts/copy-assets.js`. A new set needs a license that allows handing it out, and its text in `scripts/icons.LICENSE`. Do not add company logos to the package: Slack, for one, forbids handing out its logo.
 - `board/pics.js` holds the pictures of `pic="…"`, all drawn for this project. After adding one, look at it at 88px, in the light and in the dark, without its name.
+- `board/arrows.js` draws what `<tb-link does flow carry>` says, on the points `board/route.js` gives. After changing it, look at straight, bent and short arrows at both widths.
 - README screenshots come from `node scripts/screenshots.js`.
 - To release: raise `version`, `npm pack`, rename the file to `talkboard.tgz`, attach it to a GitHub release `v<version>`. The install command in the READMEs points at the latest one. It is not on npm.
 - Do not add MCP. The CLI and HTTP are the interface.
