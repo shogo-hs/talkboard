@@ -3,34 +3,69 @@ import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useEffect, useState } from 'react'
-import { deleteBoard, Failed, follow, listBoards, renameBoard, type Listed } from './api.ts'
+import { deleteBoard, Failed, follow, listBoards, listTrash, renameBoard, restoreBoard, type Listed, type Trashed } from './api.ts'
 import { t } from './words.ts'
 
-export function Home() {
-  const [boards, setBoards] = useState<Listed[]>()
+/** A list that follows the server. */
+function useList<T>(get: () => Promise<T[]>) {
+  const [items, setItems] = useState<T[]>()
   const [problem, setProblem] = useState('')
-  const [leaving, setLeaving] = useState<Listed>() // the board the person is asked about
-  const [naming, setNaming] = useState<Listed>() // the board the person gives another name
   useEffect(() => follow(
-    () => listBoards().then((b) => (setBoards(b), setProblem(''))).catch((e) => setProblem(e instanceof Failed && e.status === 401 ? t.key : t.lost)),
+    () => get().then((all) => (setItems(all), setProblem(''))).catch((e) => setProblem(e instanceof Failed && e.status === 401 ? t.key : t.lost)),
     (up) => !up && setProblem(t.lost),
-  ), [])
+  ), [get])
+  return { items, setItems, problem, setProblem }
+}
+
+const when = (at: string) => new Date(at).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const Thumb = ({ src }: { src: string }) => <span className="thumb"><iframe src={src} sandbox="allow-scripts" loading="lazy" tabIndex={-1} aria-hidden title="" /></span>
+const Name = ({ children }: { children: string }) => <strong lang={/[\u3040-\u30ff]/.test(children) ? 'ja' : undefined}>{children}</strong> // Japanese line breaking needs it
+
+export function Trash() {
+  const { items: boards, setItems, problem, setProblem } = useList(listTrash)
+  const restore = (b: Trashed) => restoreBoard(b.id).then(() => setItems((all) => all?.filter((x) => x.id !== b.id)), () => setProblem(t.restoreFailed))
   return (
     <main className="home">
-      <h1>{t.boards}</h1>
+      <a className="back" href="/">‹ {t.boards}</a>
+      <h1>{t.trash}</h1>
+      {problem && <p className="problem" role="status">{problem}</p>}
+      {boards && <p className="soft">{boards.length ? t.trashNote : t.trashNone}</p>}
+      <ul>
+        {boards?.map((b) => (
+          <li key={b.id}>
+            <Thumb src={`/frame/trash/${encodeURIComponent(b.id)}`} />
+            <Name>{b.title}</Name>
+            <div className="about">
+              <span className="soft">{t.until(when(b.until))}</span>
+              <Button variant="secondary" size="lg" label={t.restore} aria-label={`${t.restore}: ${b.title}`} clickAction={() => restore(b)} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </main>
+  )
+}
+
+export function Home() {
+  const { items: boards, setItems: setBoards, problem, setProblem } = useList(listBoards)
+  const [leaving, setLeaving] = useState<Listed>() // the board the person is asked about
+  const [naming, setNaming] = useState<Listed>() // the board the person gives another name
+  return (
+    <main className="home">
+      <div className="top"><h1>{t.boards}</h1><Button variant="secondary" size="lg" label={t.trash} href="/?trash" /></div>
       {problem && <p className="problem" role="status">{problem}</p>}
       {boards?.length === 0 && <><p><strong>{t.none}</strong></p><p className="soft">{t.noneHow}</p></>}
       <ul>
         {boards?.map((b) => (
           <li key={b.slug}>
             <a href={`/${encodeURIComponent(b.slug)}`}>
-              <span className="thumb"><iframe src={`/frame/${encodeURIComponent(b.slug)}/${b.versions.at(-1)!.n}?small`} sandbox="allow-scripts" loading="lazy" tabIndex={-1} aria-hidden title="" /></span>
-              <strong lang={/[\u3040-\u30ff]/.test(b.title) ? 'ja' : undefined}>{b.title}</strong> {/* Japanese line breaking needs it */}
+              <Thumb src={`/frame/${encodeURIComponent(b.slug)}/${b.versions.at(-1)!.n}?small`} />
+              <Name>{b.title}</Name>
             </a>
             <div className="about">
               <span className="soft">
                 <span>{t.version(b.versions.length)}</span>
-                <span>{new Date(b.updated).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                <span>{when(b.updated)}</span>
                 {b.answered > 0 ? <b className="ai">{t.answered(b.answered)}</b> : b.open > 0 && <b className="shu">{t.open(b.open)}</b>}
               </span>
               <Button variant="secondary" size="lg" label={t.rename} aria-label={`${t.rename}: ${b.title}`} onClick={() => setNaming(b)} />
@@ -42,7 +77,7 @@ export function Home() {
       <Dialog isOpen={!!naming} onOpenChange={() => setNaming(undefined)} purpose="form" position={{ top: '10dvh', start: 'max(16px, calc(50vw - 200px))' }}>
         {naming && <Rename board={naming} close={() => setNaming(undefined)} renamed={(title) => setBoards((all) => all?.map((b) => (b.slug === naming.slug ? { ...b, title } : b)))} />}
       </Dialog>
-      <AlertDialog isOpen={!!leaving} onOpenChange={() => setLeaving(undefined)} title={t.removeAsk(leaving?.title ?? '')} description={t.removeNote} cancelLabel={t.cancel} actionLabel={t.remove}
+      <AlertDialog isOpen={!!leaving} onOpenChange={() => setLeaving(undefined)} title={t.removeAsk(leaving?.title ?? '')} description={t.removeNote} cancelLabel={t.cancel} actionLabel={t.removeYes}
         onAction={() => deleteBoard(leaving!.slug).then(() => setBoards((all) => all?.filter((b) => b.slug !== leaving!.slug)), () => setProblem(t.removeFailed)).finally(() => setLeaving(undefined))} />
     </main>
   )

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -122,4 +122,32 @@ test('the same source is not a new version', async (t) => {
   const { call } = await start(t)
   const put = async (source) => (await call(`/api/boards/${encodeURIComponent('図')}`, { method: 'PUT', body: { source } })).json().versions.length
   assert.deepEqual([await put('<p>1</p>'), await put('<p>1</p>'), await put('<p>2</p>')], [1, 1, 2])
+})
+
+test('the trash deletes a board for good after three days, and nothing else', async (t) => {
+  const { store, call } = await start(t)
+  const age = (id, change) => {
+    const file = join(store.bin, id, 'board.json')
+    writeFileSync(file, JSON.stringify(change(JSON.parse(readFileSync(file, 'utf8')))))
+  }
+  const ago = (hours) => new Date(Date.now() - hours * 3600_000).toISOString()
+  const [young, old, legacy] = ['young', 'old', 'legacy'].map((slug) => (store.show(slug, { source: `<p>${slug}</p>` }), store.remove(slug).id))
+  store.show('live', { source: '<p>live</p>' })
+  mkdirSync(join(store.bin, 'my-notes'))
+  writeFileSync(join(store.bin, 'my-notes', 'board.json'), '{"deleted":"2000-01-01T00:00:00.000Z"}')
+  age(young, (b) => ({ ...b, deleted: ago(71) }))
+  age(old, (b) => ({ ...b, deleted: ago(73) }))
+  age(legacy, ({ deleted, ...b }) => b) // from a version that kept them without a limit
+
+  const left = (await call('/api/trash')).json()
+  assert.deepEqual(left.map((b) => b.slug), ['legacy', 'young'])
+  assert.ok(Date.parse(left[0].until) - Date.now() > 71.9 * 3600_000, 'its three days start now')
+  assert.deepEqual([young, old, legacy, 'my-notes'].map((id) => existsSync(join(store.bin, id))), [true, false, true, true])
+  assert.ok(store.has('live'))
+
+  assert.match((await call(`/frame/trash/${young}`)).headers['content-security-policy'], /sandbox allow-scripts/)
+  for (const id of ['old', '..%2fboards%2flive', 'my-notes']) assert.equal((await call(`/api/trash/${id}/restore`, { method: 'POST' })).status, 404)
+  assert.equal((await call('/api/trash/young/restore', { method: 'POST', headers: { origin: 'https://evil.example' } })).status, 403)
+  assert.equal((await call('/api/trash/young/restore', { method: 'POST' })).status, 200)
+  assert.ok(store.has('young'))
 })

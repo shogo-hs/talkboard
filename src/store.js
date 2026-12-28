@@ -1,5 +1,5 @@
 // Boards on disk: <home>/boards/<slug>/{board.json,v1.html,v2.html,…}. One server process owns the folder.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { isSlides } from './frame.js'
@@ -13,6 +13,7 @@ export class Refused extends Error {
   }
 }
 
+const KEPT = 3 * 24 * 3600 * 1000 // how long a deleted board can be restored
 const SLUG = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,79}$/u
 export const toSlug = (name) => name.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-').replace(/^[-_]+|-+$/g, '').slice(0, 80)
 const text = (value, name, max) => {
@@ -86,14 +87,57 @@ export class Store {
     return this.#save(board)
   }
 
-  /** Out of sight, but kept: the comments in it cannot be drawn again. Returns the folder; moving it back restores the board. */
+  /** Into the trash, where it can be restored until it is three days old. */
   remove(slug) {
-    this.get(slug)
+    this.#save({ ...this.get(slug), deleted: new Date().toISOString() })
     mkdirSync(this.bin, { recursive: true, mode: 0o700 })
-    // ponytail: nothing empties this folder; delete old ones by age if boards ever get big.
-    const kept = join(this.bin, `${slug}-${new Date().toISOString().replace(/\D/g, '')}`)
-    renameSync(this.#path(slug), kept)
-    return { from: this.#path(slug), kept }
+    const id = `${slug}-${new Date().toISOString().replace(/\D/g, '')}`
+    renameSync(this.#path(slug), join(this.bin, id))
+    return this.trashed(id)
+  }
+
+  /** What can still be restored, the last deleted first. What is too old is deleted for good on the way. */
+  trash() {
+    return (existsSync(this.bin) ? readdirSync(this.bin) : []).flatMap((id) => {
+      const file = join(this.bin, id, 'board.json')
+      let board
+      try {
+        board = JSON.parse(readFileSync(file, 'utf8'))
+      } catch {}
+      if (!SLUG.test(board?.slug ?? '') || !board.versions?.length) return [] // not a board, so not ours to delete
+      if (!Date.parse(board.deleted)) {
+        // Deleted by a version that promised to keep it: its three days start now.
+        board.deleted = new Date().toISOString()
+        this.#write(file, JSON.stringify(board, null, 1))
+      }
+      const until = Date.parse(board.deleted) + KEPT
+      if (until <= Date.now()) {
+        rmSync(join(this.bin, id), { recursive: true, force: true })
+        return []
+      }
+      return { id, until: new Date(until).toISOString(), ...board }
+    }).sort((a, b) => b.id.slice(-17).localeCompare(a.id.slice(-17)))
+  }
+
+  /** By its id in the trash, or by board name: then the last one deleted. */
+  trashed(name) {
+    const all = this.trash(), found = all.find((b) => b.id === name) ?? all.find((b) => b.slug === name)
+    if (!found) throw new Refused(404, `There is no "${name}" in the trash`)
+    return found
+  }
+
+  trashedSource(name) {
+    const { id, versions } = this.trashed(name)
+    return readFileSync(join(this.bin, id, `v${versions.at(-1).n}.html`), 'utf8')
+  }
+
+  /** Back with its comments. When a new board took its name, it comes back as <name>-2, so that neither is lost. */
+  restore(name) {
+    const { id, until, deleted, ...board } = this.trashed(name), was = board.slug
+    for (let n = 2; this.has(board.slug); n++) board.slug = `${was.slice(0, 76)}-${n}`
+    this.#write(join(this.bin, id, 'board.json'), JSON.stringify(board, null, 1))
+    renameSync(join(this.bin, id), this.#path(board.slug))
+    return board
   }
 
   #thread(board, id) {

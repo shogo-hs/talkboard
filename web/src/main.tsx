@@ -7,11 +7,11 @@ import './themes/talkboard/talkboard.css'
 import { talkboardTheme } from './themes/talkboard/talkboard.js'
 import './app.css'
 import { BoardPage } from './BoardPage.tsx'
-import { Home } from './Home.tsx'
+import { Home, Trash } from './Home.tsx'
 
 const slug = decodeURIComponent(location.pathname.slice(1))
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Theme theme={talkboardTheme}>{slug ? <BoardPage slug={slug} /> : <Home />}</Theme>
+    <Theme theme={talkboardTheme}>{slug ? <BoardPage slug={slug} /> : new URLSearchParams(location.search).has('trash') ? <Trash /> : <Home />}</Theme>
   </StrictMode>,
 )

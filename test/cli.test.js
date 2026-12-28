@@ -1,7 +1,7 @@
 // The agent's side, as the agent runs it.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -72,9 +72,13 @@ test('a deleted board leaves the list, ends the wait, and can be brought back', 
   await fetch(`${env.TALKBOARD_URL}/api/boards/other/comments`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comments: [{ text: 'Still here' }] }) })
   assert.match((await elsewhere).out, /Still here/, 'an agent waiting on another board notices nothing')
 
-  const [, kept, from] = out.match(/move (.+) to (.+)\n/)
-  renameSync(kept, from)
-  assert.equal(talkboard.store.get('old').threads[0].messages[0].text, 'Keep this')
+  assert.match(out, /old is in the trash until .+talkboard restore old\n/)
+  assert.match((await run('trash')).out, /^old {2}until .+ old\n {2}old-\d{17}$/m)
+  talkboard.store.show('old', { source: '<p>new</p>', title: 'New' })
+  assert.match((await run('restore', 'old')).out, /restored as old-2: http/)
+  assert.equal(talkboard.store.get('old').title, 'New')
+  assert.equal(talkboard.store.get('old-2').deleted, undefined)
+  assert.equal(talkboard.store.get('old-2').threads[0].messages[0].text, 'Keep this')
 })
 
 test('a name somebody chose stays when the board is drawn again', async () => {
@@ -100,7 +104,7 @@ test('a board with a broken arrow is not published', { timeout: 60000 }, async (
 })
 
 test('mistakes are explained in one line', async () => {
-  for (const args of [['fly'], ['show'], ['show', 'none.html'], ['reply', 'shop'], ['wait', 'nothing'], ['rename', 'shop'], ['rename', 'nothing', 'x'], ['show', '--bogus']]) {
+  for (const args of [['fly'], ['show'], ['show', 'none.html'], ['reply', 'shop'], ['wait', 'nothing'], ['rename', 'shop'], ['rename', 'nothing', 'x'], ['restore'], ['restore', 'nothing'], ['show', '--bogus']]) {
     const { code, err } = await run(...args)
     assert.equal(code, 1, args.join(' '))
     assert.match(err, /^talkboard: .+\n$/, args.join(' '))

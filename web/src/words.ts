@@ -2,8 +2,9 @@
 export const t = {
   boards: 'Boards', none: 'No boards yet', noneHow: 'Ask your agent to “draw it with talkboard” and the board shows up here.',
   open: (n: number) => `Comments ${n}`, answered: (n: number) => `Replies ${n}`,
-  remove: 'Delete', removeAsk: (title: string) => `Delete “${title}”?`, removeNote: 'It leaves this list. If you need it again, your agent can bring back the board and its comments.', cancel: 'Cancel', removeFailed: 'Not deleted',
+  remove: 'Delete', removeAsk: (title: string) => `Move “${title}” to the trash?`, removeNote: 'You can restore it, with its comments, for 3 days. After that it is deleted for good.', removeYes: 'Move to trash', cancel: 'Cancel', removeFailed: 'Not deleted',
   rename: 'Rename', renameLabel: 'Name', renameNote: 'Your agent will not overwrite this name. The link stays the same.', save: 'Save', renameFailed: 'Not saved. Try again',
+  trash: 'Trash', trashNone: 'The trash is empty', trashNote: 'Boards stay here for 3 days, then they are deleted for good.', until: (at: string) => `Deletes ${at}`, restore: 'Restore', restoreFailed: 'Not restored. Try again',
   latest: ' (latest)', version: (n: number) => `Version ${n}`, changed: (n: number, at: number) => `See changes ${at ? `${at}/` : ''}${n}`,
   watching: 'Your agent is waiting', noticed: 'Your agent has read your comments', away: 'Your agent is away and will read this when it is back',
   talk: (n: number) => `Comments ${n}`, hint: 'Tap anything in the picture to comment on it.', whole: 'Whole board', wholeAsk: 'Comment on the whole board',

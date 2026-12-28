@@ -26,7 +26,9 @@ const HELP = `talkboard — draw a board, let a person point at it, read what th
   talkboard pics [word…]                                              words to use in pic="…": people, robots, faces, things
   talkboard list                                                      boards and their addresses
   talkboard rename <board> <name>                                     what the list calls it; it stays when you draw again
-  talkboard delete <board…>                                           take boards off the list; their files are kept in a folder
+  talkboard delete <board…>                                           put boards in the trash; after 3 days there they are deleted for good
+  talkboard trash                                                     what is in the trash, and until when
+  talkboard restore <board>                                           take a board out of the trash, with its comments
   talkboard serve [--host 127.0.0.1] [--port ${PORT}] [--public-url https://…] [--no-key]
   talkboard url                                                       addresses to open, with the key
   talkboard guide [--skill]                                           how to draw a good board (read this first); --skill prints it as a SKILL.md
@@ -148,6 +150,7 @@ const threadText = (t) => {
   const old = t.version < t.latest ? ` (they were looking at v${t.version}; v${t.latest} is the latest)` : ''
   return [`${t.board}/${t.id} on ${at}${old}${t.done ? ' — done' : ''}`, ...t.messages.map((m) => `  ${m.by}: ${m.text.replace(/\n/g, '\n    ')}`)].join('\n')
 }
+const when = (at) => new Date(at).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const NEXT = 'Next: redraw with `talkboard show` if the board should change, answer each thread with `talkboard reply <board>/<thread> "…"` (add --done when it is settled), then run `talkboard wait` again.'
 
 // ---------------------------------------------------------------- commands
@@ -230,9 +233,22 @@ const commands = {
     if (!boards.length) throw new Stop('Which board? talkboard delete <board>')
     await ready()
     for (const slug of boards) {
-      const { from, kept } = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'DELETE' })
-      say(`deleted ${slug}. To bring it back, move ${kept} to ${from}`)
+      const { until } = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'DELETE' })
+      say(`${slug} is in the trash until ${when(until)}, then it is deleted for good. To bring it back: talkboard restore ${slug}`)
     }
+  },
+
+  async trash() {
+    await ready()
+    const boards = await call('/api/trash')
+    say(boards.length ? boards.map((b) => `${b.slug}  until ${when(b.until)}  ${b.title}\n  ${b.id}`).join('\n') : 'The trash is empty.')
+  },
+
+  async restore([name]) {
+    if (!name) throw new Stop('Which board? talkboard restore <board>, with a name from talkboard trash')
+    await ready()
+    const board = await call(`/api/trash/${encodeURIComponent(name)}/restore`, { method: 'POST' })
+    say(`restored as ${board.slug}: ${addressOf(board)}`)
   },
 
   async serve(_, o) {

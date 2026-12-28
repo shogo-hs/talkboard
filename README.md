@@ -185,7 +185,7 @@ An agent on another machine can use the same server with `TALKBOARD_URL='https:/
 - Requests from anywhere but this machine need the key. Writes from other sites are refused.
 - Boards and comments are plain files in `~/.local/share/talkboard` (change it with `TALKBOARD_HOME`). Nothing is sent anywhere.
 - To give a board another name, press "Rename" in the list or run `talkboard rename <board> "new name"`. The name stays when the agent draws the board again, and the address does not change.
-- When you are done with a board, press "Delete" in the list or run `talkboard delete <board>`. Its files stay in the `deleted` folder next to the others, so a mistake can be undone. To remove them for good, empty that folder.
+- When you are done with a board, press "Delete" in the list or run `talkboard delete <board>`. It goes to the trash with its comments. "Trash" at the top of the list, or `talkboard restore <board>`, brings it back. After 3 days in the trash its files are deleted for good.
 
 ## What it cannot do yet
 

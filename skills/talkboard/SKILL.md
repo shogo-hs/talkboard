@@ -377,12 +377,14 @@ talkboard icons <word…>                                             names for 
 talkboard pics [word…]                                              words for pic="…"
 talkboard list                                                      all boards
 talkboard rename <board> "name"                                     what the list calls it
-talkboard delete <board…>                                           take boards off the list
+talkboard delete <board…>                                           put boards in the trash, for 3 days
+talkboard trash                                                     what is in the trash, and until when
+talkboard restore <board>                                           take a board out of the trash
 ```
 
 The list calls a board by its `--title`, or else its `<title>` or first `<h1>`. The person can rename it there, and you can with `talkboard rename` when they ask. A name given that way stays when you draw again, even with `--title`. Commands and the address keep the old board name, so when the person says a name you do not know, look it up in `talkboard list`.
 
-A whiteboard is wiped when it is done with. Once the design is settled, ask whether the board can go, and delete it when the person agrees. Delete only the boards they agreed to: others in the list may belong to another agent's work. The files are kept in the `deleted` folder next to `boards` in the data folder (`~/.local/share/talkboard` unless `TALKBOARD_HOME` is set). To bring a board back, move its folder to `boards/<name>`, without the digits at the end.
+A whiteboard is wiped when it is done with. Once the design is settled, ask whether the board can go, and delete it when the person agrees. Delete only the boards they agreed to: others in the list may belong to another agent's work. A deleted board stays in the trash for 3 days, with its comments, and is then deleted for good. Until then `talkboard restore <board>` brings it back; if a new board has taken its name, it comes back as `<board>-2`.
 
 Start a new session on an old board with `talkboard source` and `talkboard comments`, so you redraw what is there instead of starting over.
 
@@ -400,7 +402,9 @@ GET  /api/comments?board=checkout    open threads again, without waiting
 GET  /api/boards/checkout            versions and threads
 GET  /api/boards/checkout/source     the board as text
 PUT  /api/boards/checkout/title      {"title": "…"}, what the list calls it
-DELETE /api/boards/checkout          takes it off the list
+DELETE /api/boards/checkout          puts it in the trash
+GET  /api/trash                      what is there, and until when
+POST /api/trash/checkout/restore     takes it out again
 ```
 
 Send bodies as `application/json`. This way skips the check, so keep the board simple.

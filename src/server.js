@@ -56,6 +56,17 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     for (const w of [...watchers]) w.check()
   }
 
+  // Deleted boards leave the trash for good after three days, also when nobody looks at it.
+  const sweep = () => {
+    try {
+      store.trash()
+    } catch (e) {
+      console.error(e)
+    }
+  }
+  sweep()
+  setInterval(sweep, 3600_000).unref()
+
   const allowed = (req, url) => {
     const host = req.headers.host ?? '', name = host.replace(/:\d+$/, '')
     // Behind a proxy every request comes from this machine, and the caller can write any Host.
@@ -138,14 +149,19 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       if (origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.host)) throw new Refused(403, 'Requests from other sites are refused')
     }
 
+    const picture = (html) => {
+      res.writeHead(200, { 'content-type': TYPES['.html'], 'content-security-policy': `${policy(`${req.headers.host}/assets/`)}; sandbox allow-scripts allow-popups`, 'referrer-policy': 'no-referrer', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+      res.end(html)
+    }
     const frame = path.match(/^\/frame\/([^/]+)\/(\d+)$/)
     if (frame && method === 'GET') {
-      const n = Number(frame[2]), assets = `${req.headers.host}/assets/`
+      const n = Number(frame[2])
       const since = Number(url.searchParams.get('since')) || n - 1
       const prev = since > 0 && since < n ? store.source(frame[1], since) : null
-      res.writeHead(200, { 'content-type': TYPES['.html'], 'content-security-policy': `${policy(assets)}; sandbox allow-scripts allow-popups`, 'referrer-policy': 'no-referrer', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
-      return res.end(frameHtml(store.source(frame[1], n), prev, undefined, url.searchParams.has('small')))
+      return picture(frameHtml(store.source(frame[1], n), prev, undefined, url.searchParams.has('small')))
     }
+    const old = path.match(/^\/frame\/trash\/([^/]+)$/)?.[1]
+    if (old && method === 'GET') return picture(frameHtml(store.trashedSource(old), null, undefined, true))
 
     if (path === '/api/health' && method === 'GET') return json(res, { talkboard: 1, publicUrl: publicUrl ?? null })
     if (path === '/api/wait' && method === 'GET') return wait(req, res, url)
@@ -159,6 +175,14 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       return
     }
     if (path === '/api/boards' && method === 'GET') return json(res, store.list().map((b) => ({ ...view(b), threads: undefined, open: b.threads.filter((t) => !t.done).length, answered: b.threads.filter((t) => !t.done && t.messages.at(-1).by === 'agent').length })))
+
+    if (path === '/api/trash' && method === 'GET') return json(res, store.trash().map(({ threads, ...b }) => b))
+    const back = path.match(/^\/api\/trash\/([^/]+)\/restore$/)?.[1]
+    if (back && method === 'POST') {
+      const board = store.restore(back)
+      json(res, view(board))
+      return emit(board.slug)
+    }
 
     const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done|title)(?:\/(\d+))?)?$/) ?? []
     if (slug) {
