@@ -1,6 +1,6 @@
 export type Message = { by: 'person' | 'agent'; text: string; at: string }
 export type Thread = { id: number; key: string | null; label: string; version: number; read: boolean; done: boolean; messages: Message[] }
-export type Board = { slug: string; title: string; updated: string; watched: boolean; versions: { n: number; at: string; note: string; slides?: true }[]; threads: Thread[] }
+export type Board = { slug: string; title: string; favorite?: boolean; updated: string; watched: boolean; versions: { n: number; at: string; note: string; slides?: true }[]; threads: Thread[] }
 export type Listed = Omit<Board, 'threads'> & { open: number; answered: number }
 export type Trashed = Omit<Board, 'threads' | 'watched'> & { id: string; until: string }
 export type Draft = { key: string | null; label: string; text: string; version: number; thread?: number }
@@ -27,6 +27,7 @@ export const getBoard = (slug: string) => call<Board>(at(slug))
 export const sendComments = (slug: string, comments: Draft[]) => call<Board>(`${at(slug)}/comments`, { comments })
 export const settle = (slug: string, id: number, done: boolean) => call<Board>(`${at(slug)}/done/${id}`, { done })
 export const renameBoard = (slug: string, title: string) => call<Board>(`${at(slug)}/title`, { title }, 'PUT')
+export const setFavorite = (slug: string, favorite: boolean) => call<Board>(`${at(slug)}/favorite`, { favorite }, 'PUT')
 /** Also forgets what this browser kept for the board, so that a new one with the same name starts clean. */
 export const deleteBoard = (slug: string) => call(at(slug), undefined, 'DELETE').then(() => ['seen', 'kept'].forEach((k) => localStorage.removeItem(`talkboard-${k}-${slug}`)))
 

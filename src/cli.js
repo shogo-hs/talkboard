@@ -219,7 +219,7 @@ const commands = {
   async list() {
     await ready()
     const boards = await call('/api/boards')
-    say(boards.length ? boards.map((b) => `${b.slug}  v${b.versions.length}  ${b.open} open  ${b.title}\n  ${addressOf(b)}`).join('\n') : 'No boards yet.')
+    say(boards.length ? boards.map((b) => `${b.slug}  v${b.versions.length}  ${b.open} open  ${b.favorite ? '★ ' : ''}${b.title}\n  ${addressOf(b)}`).join('\n') : 'No boards yet.')
   },
 
   async rename([slug, ...words]) {

@@ -4,6 +4,7 @@ export const t = {
   open: (n: number) => `Comments ${n}`, answered: (n: number) => `Replies ${n}`,
   remove: 'Delete', removeAsk: (title: string) => `Move “${title}” to the trash?`, removeNote: 'You can restore it, with its comments, for 3 days. After that it is deleted for good.', removeYes: 'Move to trash', cancel: 'Cancel', removeFailed: 'Not deleted',
   rename: 'Rename', renameLabel: 'Name', renameNote: 'Your agent will not overwrite this name. The link stays the same.', save: 'Save', renameFailed: 'Not saved. Try again',
+  favorite: 'Favorite', locked: 'Unstar to delete', favoriteFailed: 'Not changed. Try again',
   trash: 'Trash', trashNone: 'The trash is empty', trashNote: 'Boards stay here for 3 days, then they are deleted for good.', until: (at: string) => `Deletes ${at}`, restore: 'Restore', restoreFailed: 'Not restored. Try again',
   latest: ' (latest)', version: (n: number) => `Version ${n}`, changed: (n: number, at: number) => `See changes ${at ? `${at}/` : ''}${n}`,
   watching: 'Your agent is waiting', noticed: 'Your agent has read your comments', away: 'Your agent is away and will read this when it is back',

@@ -94,6 +94,21 @@ test('a name somebody chose stays when the board is drawn again', async () => {
   assert.equal(talkboard.store.get('plan').title, 'Autumn menu')
 })
 
+test('a favorite cannot be deleted until the star is off', async () => {
+  talkboard.store.show('loved', { source: '<p>1</p>', title: 'Loved' })
+  const star = (favorite) => fetch(`${env.TALKBOARD_URL}/api/boards/loved/favorite`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ favorite }) })
+  assert.equal((await star('no')).status, 400)
+  assert.equal((await star(true)).status, 200)
+  talkboard.store.show('loved', { source: '<p>2</p>' }), talkboard.store.rename('loved', 'Still loved')
+  assert.match((await run('list')).out, /^loved .* ★ Still loved$/m)
+  const { code, err } = await run('delete', 'loved')
+  assert.equal(code, 1)
+  assert.match(err, /"loved" is a favorite/)
+  assert.ok(talkboard.store.has('loved'))
+  await star(false)
+  assert.equal((await run('delete', 'loved')).code, 0)
+})
+
 test('a board with a broken arrow is not published', { timeout: 60000 }, async () => {
   writeFileSync(join(dir, 'broken.html'), '<h1>x</h1><div class="box" id="a">A</div><tb-link from="a" to="nowhere"></tb-link>')
   const { code, out, err } = await run('show', 'broken.html')

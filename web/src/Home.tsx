@@ -3,7 +3,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useEffect, useState } from 'react'
-import { deleteBoard, Failed, follow, listBoards, listTrash, renameBoard, restoreBoard, type Listed, type Trashed } from './api.ts'
+import { deleteBoard, Failed, follow, listBoards, listTrash, renameBoard, restoreBoard, setFavorite, type Listed, type Trashed } from './api.ts'
 import { t } from './words.ts'
 
 /** A list that follows the server. */
@@ -20,6 +20,8 @@ function useList<T>(get: () => Promise<T[]>) {
 const when = (at: string) => new Date(at).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const Thumb = ({ src }: { src: string }) => <span className="thumb"><iframe src={src} sandbox="allow-scripts" loading="lazy" tabIndex={-1} aria-hidden title="" /></span>
 const Name = ({ children }: { children: string }) => <strong lang={/[\u3040-\u30ff]/.test(children) ? 'ja' : undefined}>{children}</strong> // Japanese line breaking needs it
+
+const Star = () => <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
 
 export function Trash() {
   const { items: boards, setItems, problem, setProblem } = useList(listTrash)
@@ -49,6 +51,7 @@ export function Trash() {
 export function Home() {
   const { items: boards, setItems: setBoards, problem, setProblem } = useList(listBoards)
   const [leaving, setLeaving] = useState<Listed>() // the board the person is asked about
+  const star = (b: Listed) => setFavorite(b.slug, !b.favorite).then(({ favorite }) => setBoards((all) => all?.map((x) => (x.slug === b.slug ? { ...x, favorite } : x))), () => setProblem(t.favoriteFailed))
   const [naming, setNaming] = useState<Listed>() // the board the person gives another name
   return (
     <main className="home">
@@ -57,11 +60,12 @@ export function Home() {
       {boards?.length === 0 && <><p><strong>{t.none}</strong></p><p className="soft">{t.noneHow}</p></>}
       <ul>
         {boards?.map((b) => (
-          <li key={b.slug}>
+          <li key={b.slug} className="starry">
             <a href={`/${encodeURIComponent(b.slug)}`}>
               <Thumb src={`/frame/${encodeURIComponent(b.slug)}/${b.versions.at(-1)!.n}?small`} />
               <Name>{b.title}</Name>
             </a>
+            <Button className="star" variant="ghost" size="lg" isIconOnly icon={<Star />} label={`${t.favorite}: ${b.title}`} aria-pressed={!!b.favorite} clickAction={() => star(b)} />
             <div className="about">
               <span className="soft">
                 <span>{t.version(b.versions.length)}</span>
@@ -69,7 +73,7 @@ export function Home() {
                 {b.answered > 0 ? <b className="ai">{t.answered(b.answered)}</b> : b.open > 0 && <b className="shu">{t.open(b.open)}</b>}
               </span>
               <Button variant="secondary" size="lg" label={t.rename} aria-label={`${t.rename}: ${b.title}`} onClick={() => setNaming(b)} />
-              <Button variant="secondary" size="lg" label={t.remove} aria-label={`${t.remove}: ${b.title}`} onClick={() => setLeaving(b)} />
+              {b.favorite ? <span className="locked">{t.locked}</span> : <Button variant="secondary" size="lg" label={t.remove} aria-label={`${t.remove}: ${b.title}`} onClick={() => setLeaving(b)} />}
             </div>
           </li>
         ))}

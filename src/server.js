@@ -184,7 +184,7 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       return emit(board.slug)
     }
 
-    const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done|title)(?:\/(\d+))?)?$/) ?? []
+    const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done|title|favorite)(?:\/(\d+))?)?$/) ?? []
     if (slug) {
       if (method === 'GET' && !rest) return json(res, view(store.get(slug)))
       if (method === 'DELETE' && !rest) {
@@ -198,6 +198,7 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       const act = {
         'PUT ': (b) => store.show(slug, b),
         'PUT title': (b) => store.rename(slug, b.title),
+        'PUT favorite': (b) => store.favorite(slug, b.favorite),
         'POST comments': (b) => store.comment(slug, b.comments),
         'POST replies': (b) => store.reply(slug, id, b),
         'POST done': (b) => store.settle(slug, id, b.done ?? true),

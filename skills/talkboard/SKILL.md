@@ -384,7 +384,7 @@ talkboard restore <board>                                           take a board
 
 The list calls a board by its `--title`, or else its `<title>` or first `<h1>`. The person can rename it there, and you can with `talkboard rename` when they ask. A name given that way stays when you draw again, even with `--title`. Commands and the address keep the old board name, so when the person says a name you do not know, look it up in `talkboard list`.
 
-A whiteboard is wiped when it is done with. Once the design is settled, ask whether the board can go, and delete it when the person agrees. Delete only the boards they agreed to: others in the list may belong to another agent's work. A deleted board stays in the trash for 3 days, with its comments, and is then deleted for good. Until then `talkboard restore <board>` brings it back; if a new board has taken its name, it comes back as `<board>-2`.
+A whiteboard is wiped when it is done with. Once the design is settled, ask whether the board can go, and delete it when the person agrees. Delete only the boards they agreed to: others in the list may belong to another agent's work. The person can mark a board as a favorite with the star in the list; `talkboard list` shows it as ★. A favorite cannot be deleted: leave it, and never take the star off yourself. A deleted board stays in the trash for 3 days, with its comments, and is then deleted for good. Until then `talkboard restore <board>` brings it back; if a new board has taken its name, it comes back as `<board>-2`.
 
 Start a new session on an old board with `talkboard source` and `talkboard comments`, so you redraw what is there instead of starting over.
 

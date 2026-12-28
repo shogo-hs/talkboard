@@ -87,9 +87,17 @@ export class Store {
     return this.#save(board)
   }
 
+  /** A favorite cannot be deleted. */
+  favorite(slug, on) {
+    if (typeof on !== 'boolean') throw new Refused(400, 'favorite is true or false')
+    return this.#save({ ...this.get(slug), favorite: on })
+  }
+
   /** Into the trash, where it can be restored until it is three days old. */
   remove(slug) {
-    this.#save({ ...this.get(slug), deleted: new Date().toISOString() })
+    const board = this.get(slug)
+    if (board.favorite) throw new Refused(409, `"${slug}" is a favorite, so it cannot be deleted. Only the person takes it off the favorites, with the star in the list`)
+    this.#save({ ...board, deleted: new Date().toISOString() })
     mkdirSync(this.bin, { recursive: true, mode: 0o700 })
     const id = `${slug}-${new Date().toISOString().replace(/\D/g, '')}`
     renameSync(this.#path(slug), join(this.bin, id))

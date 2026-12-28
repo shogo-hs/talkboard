@@ -107,7 +107,7 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await page.close()
 })
 
-test('a person renames a board from the list', { timeout: 60000 }, async () => {
+test('a person renames a board from the list, and locks it with a star', { timeout: 60000 }, async () => {
   talkboard.store.show('named', { source: '<h1>Old name</h1>', title: 'Old name' })
   talkboard.store.comment('named', [{ text: 'Hm' }])
   const context = await browser.newContext({ ...SCREENS.phone, locale: 'ja-JP' }), page = await context.newPage()
@@ -127,6 +127,19 @@ test('a person renames a board from the list', { timeout: 60000 }, async () => {
   await dialog.waitFor({ state: 'hidden' })
   await page.getByRole('link', { name: '秋のメニュー' }).waitFor()
   assert.equal(talkboard.store.get('named').title, '秋のメニュー')
+
+  const star = page.getByRole('button', { name: 'Favorite: 秋のメニュー' }), remove = page.getByRole('button', { name: 'Delete: 秋のメニュー' })
+  const pressed = (on) => page.getByRole('button', { name: 'Favorite: 秋のメニュー', pressed: on }).waitFor()
+  await star.click()
+  await pressed(true)
+  assert.equal(talkboard.store.get('named').favorite, true)
+  await page.getByText('Unstar to delete').waitFor()
+  if (shots) await page.screenshot({ path: join(shots, 'favorite.png') })
+  assert.equal(await remove.count(), 0, 'a favorite is locked')
+  await star.click()
+  await pressed(false)
+  await remove.click()
+  await page.getByRole('alertdialog').waitFor()
   await context.close()
 })
 
