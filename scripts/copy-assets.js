@@ -4,6 +4,8 @@ mkdirSync('dist/board', { recursive: true })
 mkdirSync('dist/icons', { recursive: true })
 copyFileSync('node_modules/mermaid/dist/mermaid.min.js', 'dist/board/mermaid.js')
 copyFileSync('node_modules/mermaid/LICENSE', 'dist/board/mermaid.LICENSE')
+// One file: the second adds its layout to the d3 of the first.
+for (const [to, from] of [['d3.js', 'dist/$.min.js'], ['d3.LICENSE', 'LICENSE']]) writeFileSync(`dist/board/${to}`, ['d3', 'd3-sankey'].map((name) => readFileSync(`node_modules/${name}/${from.replace('$', name)}`, 'utf8')).join('\n'))
 copyFileSync('scripts/icons.LICENSE', 'dist/icons/LICENSE')
 
 /** One set of icons as name → [width, height, drawing]. What a set has dropped (`hidden`) stays out, company logos among it: those are not ours to hand out. */

@@ -138,6 +138,7 @@ Company logos such as `icon="slack"` belong to their companies, so they are not 
 | `<tb-lanes>` | who works when, on one time axis |
 | `<tb-lanes arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w)" now="3 today">` | a schedule: chevrons under the months and weeks, a line for today, diamonds for deadlines |
 | `<tb-stairs>` | step by step upwards |
+| `<tb-chart type="line" title="…" focus="Tokyo">` with CSV inside | one of 25 kinds of charts, from bars to flows, ridges and calendars. Every bar and dot can be pointed at. `look="night"` and `look="paper"` give it a stage of its own |
 | `<tb-slide name="A  a scene">` | a 16:9 slide. Give the agent your message, compare the drafts it draws, and take the 1920×1080 PNG of the one you like |
 | `<tb-band><div icon="ear">…</div></tb-band>` | on a slide: a dark band with the two or three things to remember, along the bottom or, with `side`, at the left |
 
@@ -201,4 +202,4 @@ npm run build   # builds the page into dist/
 npm test        # includes a run in a real browser; needs Chrome or Chromium
 ```
 
-[MIT License](LICENSE). The icons keep the licenses of their projects (ISC, MIT, Apache-2.0), listed in [icons.LICENSE](scripts/icons.LICENSE). Kubernetes is a trademark of The Linux Foundation.
+[MIT License](LICENSE). The icons keep the licenses of their projects (ISC, MIT, Apache-2.0), listed in [icons.LICENSE](scripts/icons.LICENSE). Charts are laid out with [D3](https://d3js.org) (ISC) and d3-sankey (BSD-3-Clause). Kubernetes is a trademark of The Linux Foundation.

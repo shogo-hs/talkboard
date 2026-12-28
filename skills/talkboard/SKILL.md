@@ -1,6 +1,6 @@
 ---
 name: talkboard
-description: Draw a design, a plan or an explanation as a picture the person can open on a phone or a PC, point at and comment on, then read the comments and redraw. Use it when a design is being discussed, when an explanation has parts that relate to each other, when options need comparing, when the person wants a slide or ideas for one, or when they ask for a diagram, a picture, a whiteboard, a slide, 図, 図解, 可視化, 板, スライド, パワポ or talkboard.
+description: Draw a design, a plan or an explanation as a picture the person can open on a phone or a PC, point at and comment on, then read the comments and redraw. Use it when a design is being discussed, when an explanation has parts that relate to each other, when options need comparing, when the person wants a slide or ideas for one, when there are numbers to show, or when they ask for a diagram, a picture, a whiteboard, a slide, a chart, a graph, 図, 図解, 可視化, 板, スライド, パワポ, グラフ, チャート or talkboard.
 ---
 
 # talkboard: talk about a design over a picture
@@ -277,6 +277,46 @@ A schedule:
 - Keep the name beside it. Small pictures get misread, and the person needs a word to answer with.
 - For a design among engineers, plain boxes are often enough. Pictures are for who acts, what goes wrong and what gets carried.
 
+## Charts
+
+When there are numbers, write them as CSV in a `<tb-chart>`, the first line naming the columns. talkboard draws, at the width it gets, so words keep their size on a phone and in a slide. Every bar, dot, line and flow can be pointed at by its name.
+
+```html
+<tb-chart id="drinks" type="line" title="Matcha latte passed caffè latte in autumn" sub="cups a month" focus="Matcha latte" unit=" cups" look="night" source="Shop register, 2026">
+month,Caffè latte,Matcha latte,Tea
+2026-07,760,560,360
+2026-08,770,640,350
+2026-09,800,760,390
+2026-10,790,880,410
+<tb-note at="2026-09, Matcha latte">new tea from Uji</tb-note>
+</tb-chart>
+```
+
+Start from what the person should see, then take the type:
+
+| They should see | `type` | Columns |
+|---|---|---|
+| who is ahead, by how much | `bars` (lying, for names), `columns` (standing, for times) | name, number; more number columns make groups |
+| from before to after | `slope` (who rose, who fell), `dumbbell` (how far each one moved) | name, before, after |
+| how it went | `line`, `area` (from zero, filled), `number` (one figure, large, with its curve) | time, one column for each line |
+| how it went, for many | `multiples` (a small chart for each), `stream` (what came and went), `bump` (places in a ranking) | time, one column for each |
+| what it is made of | `stack` (with `share`: each row is 100%), `donut` and `waffle` (up to five parts), `treemap` (many parts) | name, one column for each part; donut and waffle: name, number; treemap: group, name, number |
+| what added and what took away | `waterfall` | name, change; `=` is a total |
+| where they go, where they are lost | `sankey`, `funnel` | from, to, number; funnel: step, number |
+| how spread out it is | `swarm` (a dot for each, at the median a line), `histogram`, `ridge` (many groups over each other) | name, number, group; histogram: number; ridge: group, number, one line for each measurement |
+| what goes with what | `scatter` | name, x, y, and if you like size and group |
+| when, in a pattern | `heat` (two directions), `calendar` (a square for each day), `radial` (months or hours in a circle) | row name, one column for each; calendar: 2026-04-01, number; radial: name, number |
+| strong here, weak there | `radar`, up to three | what is judged, one column for each |
+
+- **The `title` is what the chart proves**, as a sentence: "The station shop sold twice as much as the next", not "Sales by shop". Check it against the numbers. What is measured, and of whom, goes in `sub`, where they come from in `source`.
+- **`focus="Station"` is what makes a chart strong.** The named ones keep their colour, everything else turns grey, and the name takes that colour in the title too. One, at most three. Without it all are the same colour, or one colour each.
+- `look="night"` glows on dark blue, `look="paper"` is red and ochre on cream. Both work in the light and in the dark. Use them for the one chart that should stay in mind, on a slide or at the top; leave them out where charts stand among boxes and text. One look on a board. Alone on a slide, a chart with a look fills all of it.
+- `<tb-note at="name">` writes a few words at one mark and draws a line to it. In charts with several columns the name is `row, column`. One or two; say why it bends, not that it does.
+- `line="300 goal"` draws a limit across `bars`, `columns`, `line`, `area` and `scatter`. `unit="%"` or `unit="$"` goes with every number. `smooth` rounds a line; `max="10"` sets the edge of a `radar`; `bins="20"` the bars of a `histogram`; `height="400"` any height.
+- Sort `bars` yourself, largest first, unless the names have an order of their own.
+- Two scales on one chart is not possible, on purpose. Make two charts side by side: `<div class="row">` holds them, on a slide as well.
+- Numbers you made up are marked as such on the board. Never fill a gap with a guess: an empty cell leaves a gap in a line.
+
 ## Slides
 
 When the person wants a slide, or does not know yet what picture their slide needs, take that work off them: they give the message, you think of the pictures.
@@ -296,7 +336,7 @@ When the person wants a slide, or does not know yet what picture their slide nee
 <tb-slide id="b" name="B  how long it takes">…</tb-slide>
 ```
 
-- A `<tb-slide>` is 960 × 540, and one px in it is one pt on a PowerPoint slide of 13.33 × 7.5 inches. Text is 16px there, nothing may be under 12. Pictures, arrows, schedules and boxes all work inside.
+- A `<tb-slide>` is 960 × 540, and one px in it is one pt on a PowerPoint slide of 13.33 × 7.5 inches. Text is 16px there, nothing may be under 12. Pictures, arrows, schedules, charts and boxes all work inside; a chart takes the height that is left.
 - **The words carry the slide, the pictures help to find them.** A picture is 64px there, about an eighth of the height; 34 to 46 in a table or a box. Three to six of one size, each with its name. Larger only when the picture itself is the message, and then one.
 - **The parts of a slide that explains**, from the top: a `<small>` as the first thing says what the deck or chapter is about, the `<h2>` is the message in one line, an `<h3>` names the figure, then the figure, a `<tb-band>` with two or three things to remember, and a `<small>` as the last thing for notes and the source, at the bottom left.
 - `<tb-band>` is a dark band along the bottom: `<tb-band><div icon="ear"><strong>Listens while it talks</strong>one or two lines</div>…</tb-band>`. `<tb-band side>` stands at the left instead and holds the `<h2>` too. One band on a slide.
@@ -315,7 +355,8 @@ Pick by what the picture is about, and mix them on one board:
 |---|---|
 | parts and how they connect, flows, comparisons | boxes and arrows as above |
 | who says what to whom in what order, states, tables and their relations, schedules | `<pre class="mermaid">` with a `sequenceDiagram`, `stateDiagram-v2`, `erDiagram` or `gantt` |
-| a shape, a curve, a map, a chart, anything where position itself is the content | inline `<svg viewBox>`; put `<g id="…">` around each thing a person may point at |
+| numbers | `<tb-chart>`, see [Charts](#charts) |
+| a shape, a map, anything where position itself is the content | inline `<svg viewBox>`; put `<g id="…">` around each thing a person may point at |
 | a screen | HTML, at the size it will really have |
 
 Mermaid and SVG do not rearrange themselves on a phone, they scroll sideways. Keep them narrow (`flowchart TD` rather than `LR`, about 360 units wide for SVG) or accept that the person has to scroll. `talkboard show diagram.mmd` and `talkboard show drawing.svg` also work.

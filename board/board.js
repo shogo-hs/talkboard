@@ -1,5 +1,6 @@
 // Runs inside the sandboxed board frame: draws Mermaid and arrows, finds what was pointed at, shows marks, reports problems.
 import { arrow, DOES, FLOW, reachOf } from './arrows.js'
+import { drawChart } from './charts.js'
 import { drawPic } from './pics.js'
 import { cutsBox, pathData, placeLabel, route } from './route.js'
 
@@ -30,6 +31,13 @@ function* objects(scope) {
   }
   for (const el of scope.querySelectorAll('*')) {
     if (el.matches(internals) || el.closest('#tb-marks')) continue
+    const chart = el.closest('tb-chart')
+    if (chart) { // the chart, and every bar, dot or line in it by its name
+      const own = chart.id ? `#${chart.id}` : `~${short(chart.getAttribute('title') || chart.getAttribute('type') || 'chart', 60)}`
+      if (el === chart) yield [unique(own), el]
+      else if (el.dataset.mark) yield [unique(`${own}/${el.dataset.mark}`), el]
+      continue
+    }
     const drawn = el.closest('.mermaid svg')
     if (drawn) {
       if (el.matches(DRAWN) && mermaidName(el)) yield [unique('#' + mermaidName(el)), el]
@@ -46,7 +54,7 @@ function* objects(scope) {
 }
 
 const labelOf = (el) => {
-  const head = el.getAttribute('aria-label') ?? (el.matches('tb-slide') ? el.getAttribute('name') : null) ?? el.getAttribute('alt') ?? el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > strong, :scope > title')?.textContent
+  const head = el.getAttribute('aria-label') ?? (el.matches('tb-slide') ? el.getAttribute('name') : null) ?? el.getAttribute('alt') ?? (el.matches('tb-chart') ? el.getAttribute('title') || el.getAttribute('type') : null) ?? el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > strong, :scope > title')?.textContent
   return short(clean(head || el.textContent) || el.id)
 }
 
@@ -215,6 +223,31 @@ async function drawMermaid() {
   }
 }
 
+// ---------------------------------------------------------------- charts
+
+function drawCharts(scope, first) {
+  for (const el of scope.querySelectorAll('tb-chart')) {
+    try {
+      for (const message of drawChart(el) ?? []) if (first) problem('chart', `Chart "${labelOf(el)}": ${message}`)
+    } catch (e) {
+      el.querySelector(':scope > .tb-plot').textContent = `Chart: ${e.message}`
+      el.querySelector(':scope > .tb-plot').classList.add('tb-error')
+      if (first) problem('chart', `Chart "${labelOf(el)}": ${e.message}`, 'error')
+    }
+  }
+}
+
+/** What each mark of the charts said before: the old charts are drawn once more, out of sight. */
+function marksBefore() {
+  const old = root.appendChild(document.createElement('div'))
+  old.style.cssText = 'position: absolute; visibility: hidden; width: 600px'
+  old.append(...new DOMParser().parseFromString(data.prev, 'text/html').querySelectorAll('tb-chart'))
+  drawCharts(old, false)
+  const map = new Map([...objects(old)].map(([key, el]) => [key, el.getAttribute('aria-label')]))
+  old.remove()
+  return map
+}
+
 /** Drawings shrink to fit, but not below 75% of their size: past that they scroll sideways. */
 function keepReadable() {
   for (const svg of root.querySelectorAll('svg')) {
@@ -374,6 +407,7 @@ function signatures(html) {
   const own = new Set(list.map(([, el]) => el))
   for (const [key, el] of list) {
     const copy = el.cloneNode(true)
+    if (el.matches('tb-chart')) copy.textContent = '' // its numbers are compared mark by mark
     const inner = [...el.querySelectorAll('*')], innerCopy = [...copy.querySelectorAll('*')]
     inner.forEach((child, i) => own.has(child) && innerCopy[i].remove())
     map.set(key, clean(copy.outerHTML))
@@ -386,6 +420,7 @@ function signatures(html) {
 function changedKeys() {
   if (data.prev == null) return []
   const [now, was] = [signatures(data.source), signatures(data.prev)]
+  const marks = root.querySelector('tb-chart') && marksBefore()
   return [...objects(root)].filter(([key, el]) => {
     if (el.closest('.mermaid')) {
       // ponytail: a Mermaid node counts as changed when the pieces of text naming it differ (split at lines and arrows); parse both diagrams if this marks too much.
@@ -393,6 +428,7 @@ function changedKeys() {
       const lines = (m) => m.filter((l) => l.split(/[^\p{L}\p{N}_]+/u).includes(word) || l.includes(word) && key[0] === '~').sort().join('\n')
       return lines(now.mermaid) !== lines(was.mermaid)
     }
+    if (el.dataset.mark) return el.getAttribute('aria-label') !== marks.get(key)
     return now.map.get(key) !== was.map.get(key)
   }).map(([key]) => key)
 }
@@ -460,7 +496,7 @@ export function check() {
   }
   for (const line of root.querySelectorAll('svg path, svg line, svg polyline')) {
     const s = getComputedStyle(line)
-    if (line.closest('defs, marker, #tb-lines, .tb-pic') || s.stroke === 'none' || (line.tagName !== 'line' && s.fill !== 'none')) continue
+    if (line.closest('defs, marker, #tb-lines, .tb-pic, tb-chart') || s.stroke === 'none' || (line.tagName !== 'line' && s.fill !== 'none')) continue
     const m = line.getScreenCTM(), len = line.getTotalLength?.() ?? 0
     if (!m || !len) continue
     const hit = new Set()
@@ -554,6 +590,7 @@ function listen() {
 }
 
 function layout(first) {
+  drawCharts(root, first)
   fitWords()
   drawLinks(first)
   for (const [key, el] of objects(root)) {

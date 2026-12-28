@@ -1,6 +1,6 @@
 {
   "name": "talkboard",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A whiteboard for talking about designs with a coding agent: it draws, you tap the picture and comment, it answers and redraws. CLI and HTTP, no MCP.",
   "keywords": [
     "diagram",
@@ -54,6 +54,8 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "d3": "^7.9.2",
+    "d3-sankey": "^0.12.3",
     "mermaid": "^13.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

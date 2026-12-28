@@ -190,6 +190,78 @@ tb-link { display: none; }
 
 .tb-label.beside { background: none; }
 
+/* Charts: colours that hold in both schemes, checked for colour blindness in this order. The words are drawn in ink, never in the colour of a line. */
+tb-chart {
+  --c1: light-dark(#257de0, #338ced); --c2: light-dark(#f47230, #e76624); --c3: light-dark(#00b894, #00a888); --c4: light-dark(#f2a600, #d28e05);
+  --c5: light-dark(#ee7fac, #e24d8b); --c6: light-dark(#008a17, #0aac23); --c7: light-dark(#6a4ce2, #9887ef); --c8: light-dark(#ec4647, #eb6263);
+  --on-c1: #fff; --on-c2: #1d2329; --on-c3: #1d2329; --on-c4: #1d2329; --on-c5: #1d2329; --on-c6: #fff; --on-c7: light-dark(#fff, #1d2329); --on-c8: light-dark(#fff, #1d2329);
+  --rest: light-dark(#cdd5dc, #4a545e); --rest-deep: light-dark(#93a0ab, #7f8b96);
+  --s0: light-dark(#e3eefb, #1f3347); --s1: light-dark(#519ced, #2370cd); --s2: light-dark(#0b3a78, #b6d5f8); /* amounts, from little to much */
+  --on-s0: var(--ink); --on-s1: light-dark(#1d2329, #fff); --on-s2: light-dark(#fff, #10151a);
+  --up: var(--c1); --down: var(--c2); --total: light-dark(#33475b, #b4c0cb);
+  display: block; min-width: 0; margin: 24px 0; color: var(--ink); font-size: 0; /* the numbers themselves are not shown */
+}
+tb-chart > tb-note { display: none; }
+tb-chart > .tb-head { margin-bottom: 14px; word-break: auto-phrase; }
+tb-chart > .tb-head:empty { display: none; }
+tb-chart > .tb-head > strong { display: block; font-size: 22px; font-weight: 800; line-height: 1.35; text-wrap: balance; }
+tb-chart > .tb-head > span { display: block; margin-top: 4px; color: var(--soft); font-size: 14px; line-height: 1.5; }
+tb-chart > .tb-head b { color: color-mix(in oklab, var(--k) 78%, var(--ink)); }
+tb-chart > small { display: block; margin-top: 8px; font-size: 12px; }
+.tb-plot { font-size: 14px; }
+.tb-plot > svg { display: block; overflow: visible; font-variant-numeric: tabular-nums; }
+.tb-plot :is(.line, .lead, .pointer, .open, .flow, .limit, .median) { fill: none; }
+.tb-plot .grid { stroke: color-mix(in srgb, var(--edge) 45%, transparent); }
+.tb-plot .base { stroke: var(--line); }
+.tb-plot .line { stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.tb-plot .thin { stroke-width: 1.25; }
+.tb-plot .thick { stroke-width: 4; }
+.tb-plot .fat { stroke-width: 7; }
+.tb-plot .ghost { stroke: var(--rest); stroke-width: 1; opacity: .7; }
+.tb-plot .lead { stroke-width: 1; opacity: .7; }
+.tb-plot .dot { stroke: var(--paper); stroke-width: 2; }
+.tb-plot .bubble { fill-opacity: .72; stroke-width: 1.5; }
+.tb-plot .hit { fill: transparent; }
+.tb-plot .limit { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.tb-plot .median { stroke: var(--ink); stroke-width: 2; }
+.tb-plot .joint { stroke: var(--line); stroke-dasharray: 2 3; }
+.tb-plot .halo { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.tb-plot .ridge { opacity: .9; }
+.tb-plot .layer { stroke: var(--paper); stroke-width: 1.5; }
+.tb-plot .flow { stroke-opacity: .45; }
+.tb-plot .pale { stroke-opacity: .3; }
+.tb-plot .web { fill-opacity: .18; stroke-width: 2.5; stroke-linejoin: round; }
+.tb-plot .pointer { stroke: var(--ink); stroke-width: 1.25; }
+.tb-plot .ring { fill: var(--paper); stroke: var(--ink); stroke-width: 1.75; }
+.row > tb-chart { flex: 1 1 0; min-width: min(100%, 280px); margin: 0; }
+.grid > tb-chart { margin: 0; }
+/* A look of its own, whatever the page around it is: night glows, paper is warm and deep. */
+tb-chart[look] { padding: 28px; border-radius: 14px; background: var(--paper); }
+tb-chart[look] > .tb-head > strong { font-size: 26px; }
+tb-chart[look=night] {
+  color-scheme: dark; --paper: #0c1222; --ink: #eef2fb; --soft: #9fabc6; --edge: #3b4768; --line: #6b789b;
+  --c1: #1fa9e0; --c2: #ef6c3a; --c3: #1aa88a; --c4: #c757d6; --c5: #5aa02c; --c6: #8f7cf5; --c7: #d68f00; --c8: #e0609f;
+  --on-c1: #0c1222; --on-c2: #0c1222; --on-c3: #0c1222; --on-c4: #0c1222; --on-c5: #0c1222; --on-c6: #0c1222; --on-c7: #0c1222; --on-c8: #0c1222;
+  --rest: #46547a; --rest-deep: #7583a6; --total: #c3cde3;
+  --s0: #1c2745; --s1: #b8367d; --s2: #ffd166; --on-s1: #fff; --on-s2: #1b1230;
+  background: radial-gradient(120% 90% at 78% 0, #1a2547, transparent 70%) var(--paper);
+}
+tb-chart[look=night] .m > [style^="color"]:not(.flow) { filter: drop-shadow(0 0 7px color-mix(in srgb, currentColor 60%, transparent)); }
+tb-chart[look=paper] {
+  color-scheme: light; --paper: #fbf6ec; --ink: #2a2320; --soft: #6f6258; --edge: #d3c6b1; --line: #8f8171;
+  --c1: #c8402f; --c2: #4b8fce; --c3: #d99a2b; --c4: #2b5c94; --c5: #7d8f1f; --c6: #8a4fa3; --c7: #0f9184; --c8: #e07b39;
+  --on-c2: #2a2320; --on-c3: #2a2320; --on-c4: #fff; --on-c5: #2a2320; --on-c6: #fff; --on-c7: #fff; --on-c8: #2a2320;
+  --rest: #dccfba; --rest-deep: #a99a86; --total: #4a3f39; --up: var(--c4); --down: var(--c1);
+  --s0: #f3e2c4; --s1: #e0813c; --s2: #7a1420; --on-s1: #2a2320; --on-s2: #fff;
+}
+tb-slide > tb-chart, tb-slide > .row:has(> tb-chart) { flex: 1; min-height: 0; margin-block: 8px 0 !important; }
+tb-slide > .row:has(> tb-chart) { align-items: stretch; }
+tb-slide tb-chart { display: flex; flex-direction: column; }
+/* Alone on its slide, a chart with a look fills all of it. */
+tb-slide:has(> tb-chart[look]:only-child) { padding: 0; }
+tb-slide > tb-chart[look]:only-child { margin: 0 !important; padding: 36px 48px 28px; border-radius: 0; }
+tb-slide .tb-plot { flex: 1; min-height: 0; }
+
 /* Drawings keep a readable size and scroll sideways instead of shrinking to nothing. */
 .tb-scroll { overflow-x: auto; margin: 24px 0; }
 div.mermaid { margin: 24px 0; overflow-x: auto; }
@@ -243,6 +315,9 @@ tb-slide.cover small { color: inherit; }
 .tb-pin.answered { background: var(--ai); }
 @media (max-width: 640px) {
   #tb-board { padding: 16px 16px 120px; }
+  .row > tb-chart { flex: none; margin-inline: 0; }
+  tb-chart[look] { padding: 20px 16px; margin-inline: -8px; }
+  tb-chart[look] > .tb-head > strong { font-size: 22px; }
   .row { flex-flow: column nowrap; align-items: stretch; gap: 56px; }
   .row.tight { gap: 12px; }
   .row > .box, .row > .db, .row > .person, .col > * { max-width: none; margin-inline: 24px; }

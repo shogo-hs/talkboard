@@ -33,10 +33,11 @@ export const isSlides = (source) => /<tb-slide\b/i.test(source)
 export function frameHtml(source, prev = null, assets = '/assets') {
   const json = JSON.stringify({ source, prev, icons: iconsIn(source) }).replace(/</g, '\\u003c')
   const mermaid = /class\s*=\s*["']?[^"'>]*\bmermaid\b/.test(source) ? `<script src="${assets}/mermaid.js"></script>` : ''
+  const d3 = /<tb-chart\b/i.test(source) || /<tb-chart\b/i.test(prev ?? '') ? `<script src="${assets}/d3.js"></script>` : ''
   const lang = /[\p{sc=Hiragana}\p{sc=Katakana}]/u.test(source) ? ' lang="ja"' : '' // Japanese line breaking needs it
   return `<!doctype html>
 <html${lang}${isSlides(source) ? ' data-slides' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base target="_blank">
 <script type="application/json" id="tb-data">${json}</script>
-<link rel="stylesheet" href="${assets}/board.css">${mermaid}<script type="module" src="${assets}/board.js"></script>
+<link rel="stylesheet" href="${assets}/board.css">${mermaid}${d3}<script type="module" src="${assets}/board.js"></script>
 </head><body><div id="tb-board">${source}</div></body></html>`
 }

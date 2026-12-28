@@ -295,3 +295,44 @@ test('what is undecided or unchecked looks it, and the check does not trip over 
     await page.close()
   }
 })
+
+test('every chart draws from its CSV, each bar and dot can be pointed at, and a new number shows as changed', { timeout: 60000 }, async () => {
+  const months = ['2026-01', '2026-02', '2026-03', '2026-04'], wide = 'month,Tea,Milk,Juice\n' + months.map((m, i) => `${m},${3 + i},${8 - i},${5 + (i % 2)}`).join('\n')
+  const csv = {
+    calendar: 'day,km\n2026-04-01,3\n2026-04-02,0\n2026-05-09,7', sankey: 'from,to,people\nSearch,Shop,30\nAds,Shop,20\nShop,Order,12\nShop,Gone,38', treemap: 'group,item,cost\nHome,Rent,90\nHome,Power,20\nFood,Rice,30',
+    scatter: 'who,x,y,size\nA,1,2,3\nB,3,5,9\nC,8,4,1', swarm: 'who,min,where\nA,10,in\nB,11,in\nC,10,out\nD,30,out', histogram: 'min\n1\n2\n2\n3\n9', ridge: 'month,t\nJan,1\nJan,2\nJan,3\nJul,20\nJul,22\nJul,25', waterfall: 'what,sum\nStart,100\nSales,40\nRent,-60\nEnd,=',
+  }
+  const { names } = await browser.newPage().then(async (p) => { await p.goto(`${base}/assets/board.css`); const names = await p.evaluate(() => import('/assets/charts.js').then((m) => m.names)); await p.close(); return { names } })
+  const charts = names.map((type) => `<tb-chart type="${type}" title="A ${type}">\n${csv[type] ?? wide}\n</tb-chart>`).join('')
+  const source = (tokyo) => `<tb-chart id="shops" type="bars" title="Tokyo sells most" focus="Tokyo" unit="%" line="20 goal">\nshop,share\nTokyo,${tokyo}\nOsaka,31\nKobe,-4\n<tb-note at="Osaka">new &amp; <b>big</b></tb-note></tb-chart>${charts}`
+  talkboard.store.show('charts', { source: source(42), title: 'Charts' })
+  for (const screen of Object.values(SCREENS)) {
+    const page = await browser.newPage({ ...screen })
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await page.goto(`${base}/charts`)
+    const frame = await (await page.waitForSelector('iframe')).contentFrame()
+    await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+    const { problems, drawn } = await frame.evaluate(() => ({ problems: globalThis.talkboardCheck().problems.map((p) => p.message), drawn: [...document.querySelectorAll('tb-chart')].map((c) => [c.getAttribute('type'), c.querySelectorAll('[data-mark]').length, c.querySelectorAll('svg').length, /NaN|undefined|Infinity/.test(c.innerHTML), c.querySelector('svg').getBoundingClientRect().right <= innerWidth]) }))
+    assert.deepEqual(problems, [])
+    for (const [type, marks, svgs, broken, inside] of drawn) assert.ok(marks && svgs === 1 && !broken && inside, `${type}: ${marks} marks, ${svgs} svg, broken: ${broken}, inside: ${inside}`)
+    await frame.locator('[data-tb="#shops/Tokyo"] path').click()
+    await page.waitForSelector('aside h2:text("Tokyo: 42%")')
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+
+  const page = await browser.newPage(SCREENS.pc)
+  talkboard.store.show('charts', { source: source(43) })
+  await page.goto(`${base}/charts`)
+  const frame = await (await page.waitForSelector('iframe')).contentFrame()
+  await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+  await page.getByRole('button', { name: /See changes/ }).click()
+  await frame.waitForSelector('.tb-changed')
+  assert.deepEqual(await frame.evaluate(() => [...document.querySelectorAll('.tb-changed')].map((el) => el.dataset.tb)), ['#shops/Tokyo'])
+  // Drawn again for the new width, not shrunk.
+  await page.setViewportSize({ width: 700, height: 800 })
+  await frame.waitForFunction(() => document.querySelector('#shops svg').clientWidth < 700)
+  assert.equal(await frame.evaluate(() => document.querySelectorAll('#shops svg').length), 1)
+  await page.close()
+})

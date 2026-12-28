@@ -138,6 +138,7 @@ sequenceDiagram
 | `<tb-lanes>` | だれがいつ働くかの時間の帯 |
 | `<tb-lanes arrows ticks="4月(1w 2w 3w 4w) 5月(1w 2w 3w 4w)" now="3 今日">` | 予定表。月と週の目盛りの下に矢羽を引き、今日の線と、締め切りなどの日の印（◆）を付ける |
 | `<tb-stairs>` | 段を上がる並び |
+| `<tb-chart type="line" title="…" focus="東京">` の中に CSV | 25 種類のグラフ。棒や線から、流れ・山の重なり・カレンダーまで。棒 1 本、点 1 つを押してコメントできる。`look="night"`（暗い背景で光る）と `look="paper"`（紙の色）も選べる |
 | `<tb-slide name="A 場面で見せる">` | 16:9 のスライド。伝えたいことを渡すと、エージェントが絵の案を並べる。選んだ案は 1920×1080 の PNG で受け取れる |
 | `<tb-band><div icon="ear">…</div></tb-band>` | スライドの中の濃い色の帯。覚えてほしいことを 2〜3 個並べる。ふだんは下、`side` を付けると左に置く |
 
@@ -201,4 +202,4 @@ npm run build   # 画面を dist/ に作る
 npm test        # ブラウザーでの通しも流れる。Chrome か Chromium が要る
 ```
 
-[MIT License](LICENSE)。アイコンには元のプロジェクトのライセンス（ISC、MIT、Apache-2.0）が付きます。一覧は [icons.LICENSE](scripts/icons.LICENSE) にあります。Kubernetes は The Linux Foundation の商標です。
+[MIT License](LICENSE)。アイコンには元のプロジェクトのライセンス（ISC、MIT、Apache-2.0）が付きます。一覧は [icons.LICENSE](scripts/icons.LICENSE) にあります。グラフの計算には [D3](https://d3js.org)（ISC）と d3-sankey（BSD-3-Clause）を使っています。Kubernetes は The Linux Foundation の商標です。
