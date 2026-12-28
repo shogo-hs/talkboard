@@ -18,7 +18,8 @@
   --o: light-dark(#22303c, #93a3b1);         /* outlines of a pic */
 }
 * { box-sizing: border-box; }
-html { font-family: sans-serif; -webkit-text-size-adjust: 100%; }
+html { font-family: 'talkboard letters', 'talkboard marks', 'talkboard', sans-serif; -webkit-text-size-adjust: 100%; }
+html[lang=ja] { font-family: 'talkboard letters', 'talkboard', sans-serif; }
 body { margin: 0; background: var(--paper); color: var(--ink); font-size: 16px; line-height: 1.5; line-break: strict; }
 #tb-board { position: relative; padding: 24px 24px 96px; min-width: 0; }
 h1 { font-size: 26px; line-height: 1.35; margin: 0 0 8px; text-wrap: balance; }
@@ -313,7 +314,7 @@ tb-slide.cover > * { margin-block: 0; }
 tb-slide.cover > h1 { margin-bottom: 20px; font-size: 44px; }
 tb-slide.cover small { color: inherit; }
 #tb-marks { position: absolute; left: 0; top: 0; }
-.tb-pin { scale: var(--pin, 1); position: absolute; min-width: 28px; height: 28px; margin: -14px 0 0 -14px; padding: 0 8px; border: 2px solid var(--paper); border-radius: 14px 14px 14px 3px; background: var(--shu); color: var(--paper); font: 700 14px/1 sans-serif; cursor: pointer; white-space: nowrap; }
+.tb-pin { scale: var(--pin, 1); position: absolute; min-width: 28px; height: 28px; margin: -14px 0 0 -14px; padding: 0 8px; border: 2px solid var(--paper); border-radius: 14px 14px 14px 3px; background: var(--shu); color: var(--paper); font: inherit; font-weight: 700; font-size: 14px; line-height: 1; cursor: pointer; white-space: nowrap; }
 .tb-pin::after { content: ""; position: absolute; inset: -9px; }
 .tb-pin.answered { background: var(--ai); }
 @media (max-width: 640px) {

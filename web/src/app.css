@@ -1,5 +1,5 @@
 :root { --shu: light-dark(#c23520, #ff7a63); --ai: light-dark(#24527a, #8cbbe6); color-scheme: light dark; }
-body { margin: 0; font-family: sans-serif; font-size: 16px; line-height: 1.6; color: var(--color-text-primary); background: var(--color-background-body); }
+body { margin: 0; font-family: var(--font-family-body); font-size: 16px; line-height: 1.6; color: var(--color-text-primary); background: var(--color-background-body); }
 .soft { color: var(--color-text-secondary); }
 .shu { color: var(--shu); }
 .ai { color: var(--ai); }

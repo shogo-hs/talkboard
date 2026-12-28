@@ -130,6 +130,8 @@ class Sheet {
 
   /** Words under the columns: first and last always, the others as far as they fit. */
   under(names, x, y, align = 'edge') {
+    // Days are marked where a month begins, when the rows have three such days or more.
+    const months = names.flatMap((n, i) => (/^\d{4}-\d{1,2}-0?1$/.test(n) ? [i] : [])), marks = months.length > 2 ? [...new Set([0, ...months])] : names.map((_, i) => i)
     names = this.dates(names)
     const all = names.map((n, i) => {
       const words = n, w = this.width(words, 12), last = i === names.length - 1
@@ -138,12 +140,12 @@ class Sheet {
     })
     // Every second, third … one, the first and the last always, and never two that touch.
     const free = (step) => {
-      const kept = all.filter((t) => t.i % step === 0 && t !== all.at(-1))
+      const kept = marks.filter((_, k) => k % step === 0).map((i) => all[i]).filter((t) => t !== all.at(-1))
       while (kept.length > 1 && kept.at(-1).right + 10 > all.at(-1).left) kept.pop()
       return [...kept, all.at(-1)]
     }
     let step = 1
-    while (step < names.length && free(step).some((t, k, a) => k && t.left < a[k - 1].right + 10)) step++
+    while (step < marks.length && free(step).some((t, k, a) => k && t.left < a[k - 1].right + 10)) step++
     for (const { words, anchor, i } of free(step)) this.add(this.text(x(i), y, words, { size: 12, anchor, color: 'var(--soft)' }))
   }
 

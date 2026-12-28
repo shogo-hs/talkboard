@@ -202,4 +202,4 @@ npm run build   # 画面を dist/ に作る
 npm test        # ブラウザーでの通しも流れる。Chrome か Chromium が要る
 ```
 
-[MIT License](LICENSE)。アイコンには元のプロジェクトのライセンス（ISC、MIT、Apache-2.0）が付きます。一覧は [icons.LICENSE](scripts/icons.LICENSE) にあります。グラフの計算には [D3](https://d3js.org)（ISC）と d3-sankey（BSD-3-Clause）を使っています。Kubernetes は The Linux Foundation の商標です。
+[MIT License](LICENSE)。アイコンには元のプロジェクトのライセンス（ISC、MIT、Apache-2.0）が付きます。一覧は [icons.LICENSE](scripts/icons.LICENSE) にあります。グラフの計算には [D3](https://d3js.org)（ISC）と d3-sankey（BSD-3-Clause）を使っています。文字のフォントは BIZ UDPGothic・BIZ UDGothic（SIL Open Font License 1.1）と DejaVu Sans（Bitstream Vera のライセンス）で、ライセンスの全文は配布ファイルの `dist/board/fonts.LICENSE` に入っています。Kubernetes は The Linux Foundation の商標です。

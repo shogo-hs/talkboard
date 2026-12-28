@@ -202,4 +202,4 @@ npm run build   # builds the page into dist/
 npm test        # includes a run in a real browser; needs Chrome or Chromium
 ```
 
-[MIT License](LICENSE). The icons keep the licenses of their projects (ISC, MIT, Apache-2.0), listed in [icons.LICENSE](scripts/icons.LICENSE). Charts are laid out with [D3](https://d3js.org) (ISC) and d3-sankey (BSD-3-Clause). Kubernetes is a trademark of The Linux Foundation.
+[MIT License](LICENSE). The icons keep the licenses of their projects (ISC, MIT, Apache-2.0), listed in [icons.LICENSE](scripts/icons.LICENSE). Charts are laid out with [D3](https://d3js.org) (ISC) and d3-sankey (BSD-3-Clause). The typefaces are BIZ UDPGothic and BIZ UDGothic (SIL Open Font License 1.1) and DejaVu Sans (Bitstream Vera license); the package carries their licenses in `dist/board/fonts.LICENSE`. Kubernetes is a trademark of The Linux Foundation.

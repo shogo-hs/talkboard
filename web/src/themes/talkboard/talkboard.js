@@ -92,8 +92,8 @@ export const talkboardTheme = {
     "--_astryx-pre-tempo-duration-slow": "700ms",
     "--_astryx-pre-tempo-duration-slow-max": "935ms",
     "--_astryx-motion-tempo": "1",
-    "--font-family-body": "sans-serif",
-    "--font-family-heading": "sans-serif",
+    "--font-family-body": "\"talkboard letters\", 'talkboard marks', 'talkboard', sans-serif",
+    "--font-family-heading": "\"talkboard letters\", 'talkboard marks', 'talkboard', sans-serif",
     "--font-family-code": "ui-monospace, \"SF Mono\", Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace",
     "--color-syntax-keyword": "light-dark(#6b187c, #efa8ff)",
     "--color-syntax-string": "light-dark(#0b5615, #a4d6a3)",
@@ -636,12 +636,12 @@ export const talkboardTheme = {
         "ratio": 1.15
       },
       "body": {
-        "family": "sans-serif",
-        "fallbacks": ""
+        "family": "talkboard letters",
+        "fallbacks": "'talkboard marks', 'talkboard', sans-serif"
       },
       "heading": {
-        "family": "sans-serif",
-        "fallbacks": ""
+        "family": "talkboard letters",
+        "fallbacks": "'talkboard marks', 'talkboard', sans-serif"
       },
       "code": {
         "family": "ui-monospace",

@@ -188,6 +188,13 @@ function drawPics() {
 
 // ---------------------------------------------------------------- mermaid
 
+/** Mermaid and the charts measure words before these are on the page, so their fonts must be there first. */
+async function fontsFor(blocks) {
+  const words = blocks.map((b) => b.textContent + [...b.attributes].map((a) => a.value).join('')).join('')
+  const { fontFamily } = getComputedStyle(document.documentElement)
+  if (words) await Promise.allSettled([400, 700].map((weight) => document.fonts.load(`${weight} 16px ${fontFamily}`, words)))
+}
+
 async function drawMermaid() {
   const blocks = [...root.querySelectorAll('pre.mermaid, div.mermaid')]
   if (!blocks.length) return
@@ -207,6 +214,7 @@ async function drawMermaid() {
     },
   })
   probe.remove()
+  await fontsFor(blocks) // not before `initialize`: until then Mermaid would start by itself when the page has loaded
   for (const [i, block] of blocks.entries()) {
     const text = block.textContent
     const holder = document.createElement('div')
@@ -606,10 +614,16 @@ drawIcons()
 drawPics()
 drawSchedule()
 await drawMermaid()
+await fontsFor([...root.querySelectorAll('tb-chart')])
 keepReadable()
+void root.offsetWidth // words ask for their fonts when they are laid out
 await document.fonts.ready
 makeRoom()
 layout(true)
+if (document.fonts.status === 'loading') { // charts add words of their own
+  await document.fonts.ready
+  layout(false)
+}
 state.changed = changedKeys()
 globalThis.talkboardCheck = check
 if (parent !== window) {

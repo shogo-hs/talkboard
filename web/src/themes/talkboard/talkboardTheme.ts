@@ -11,8 +11,8 @@ export const talkboardTheme = defineTheme({
   extends: neutralTheme,
   typography: {
     scale: {base: 16, ratio: 1.15},
-    body: {family: 'sans-serif', fallbacks: ''},
-    heading: {family: 'sans-serif', fallbacks: ''},
+    body: {family: 'talkboard letters', fallbacks: "'talkboard marks', 'talkboard', sans-serif"},
+    heading: {family: 'talkboard letters', fallbacks: "'talkboard marks', 'talkboard', sans-serif"},
   },
   tokens: {
     '--color-text-primary': ['#1D2329', '#E8EBEE'],

@@ -22,15 +22,16 @@ export const titleOf = (source) => {
   return m ? m[1].replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, (e) => ENTITIES[e]).replace(/\s+/g, ' ').trim() : ''
 }
 
-/** Boards are pictures, not programs: only the scripts under `assets` may run, and nothing can be fetched. */
+/** Boards are pictures, not programs: only the scripts under `assets` may run, and nothing but its fonts can be fetched. */
 export const policy = (assets) =>
-  `default-src 'none'; script-src ${assets}; style-src 'unsafe-inline' ${assets}; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`
+  `default-src 'none'; script-src ${assets}; style-src 'unsafe-inline' ${assets}; img-src data:; font-src data: ${assets}; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`
 
 /** Slides look the same on every screen: they are laid out at this width, and the page around them shrinks or enlarges the whole. */
 export const SLIDE_WIDTH = 1000
 export const isSlides = (source) => /<tb-slide\b/i.test(source)
 
-export function frameHtml(source, prev = null, assets = '/assets') {
+/** `small` is for the list of boards: a megabyte of fonts for each would not be seen there. */
+export function frameHtml(source, prev = null, assets = '/assets', small = false) {
   const json = JSON.stringify({ source, prev, icons: iconsIn(source) }).replace(/</g, '\\u003c')
   const mermaid = /class\s*=\s*["']?[^"'>]*\bmermaid\b/.test(source) ? `<script src="${assets}/mermaid.js"></script>` : ''
   const d3 = /<tb-chart\b/i.test(source) || /<tb-chart\b/i.test(prev ?? '') ? `<script src="${assets}/d3.js"></script>` : ''
@@ -38,6 +39,6 @@ export function frameHtml(source, prev = null, assets = '/assets') {
   return `<!doctype html>
 <html${lang}${isSlides(source) ? ' data-slides' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base target="_blank">
 <script type="application/json" id="tb-data">${json}</script>
-<link rel="stylesheet" href="${assets}/board.css">${mermaid}${d3}<script type="module" src="${assets}/board.js"></script>
+${small ? '' : `<link rel="stylesheet" href="${assets}/fonts.css">`}<link rel="stylesheet" href="${assets}/board.css">${mermaid}${d3}<script type="module" src="${assets}/board.js"></script>
 </head><body><div id="tb-board">${source}</div></body></html>`
 }

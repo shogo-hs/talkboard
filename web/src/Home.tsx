@@ -21,7 +21,7 @@ export function Home() {
         {boards?.map((b) => (
           <li key={b.slug}>
             <a href={`/${encodeURIComponent(b.slug)}`}>
-              <span className="thumb"><iframe src={`/frame/${encodeURIComponent(b.slug)}/${b.versions.at(-1)!.n}`} sandbox="allow-scripts" loading="lazy" tabIndex={-1} aria-hidden title="" /></span>
+              <span className="thumb"><iframe src={`/frame/${encodeURIComponent(b.slug)}/${b.versions.at(-1)!.n}?small`} sandbox="allow-scripts" loading="lazy" tabIndex={-1} aria-hidden title="" /></span>
               <strong lang={/[\u3040-\u30ff]/.test(b.title) ? 'ja' : undefined}>{b.title}</strong> {/* Japanese line breaking needs it */}
             </a>
             <div className="about">

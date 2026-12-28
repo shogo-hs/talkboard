@@ -76,6 +76,7 @@ test('a board cannot run its own scripts or reach the network', async (t) => {
   assert.doesNotMatch(csp, /allow-same-origin/)
   assert.match(csp, /default-src 'none'/)
   assert.match(csp, /script-src 127\.0\.0\.1:\d+\/assets\/;|script-src localhost:\d+\/assets\/;/)
+  assert.match(csp, /font-src data: 127\.0\.0\.1:\d+\/assets\/;|font-src data: localhost:\d+\/assets\/;/)
   assert.equal(text.match(/<script type="application\/json"[^>]*>(.*?)<\/script>/)[1].includes('</'), false)
 })
 

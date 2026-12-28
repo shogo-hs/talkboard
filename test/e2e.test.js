@@ -278,6 +278,20 @@ test('slides keep their layout on every screen, and can be pointed at', { timeou
   assert.match(seen[0].problems.join(), /slide "Less is built twice" goes \d+px past its edge.*too wide for its margins|too wide for its margins.*goes \d+px past/)
 })
 
+test('every device shows the same typeface, in bold as well, and the list of boards does without it', { timeout: 60000 }, async () => {
+  talkboard.store.show('type', { source: '<h1>図 Order</h1><p id="p">図 Order…</p><pre class="mermaid">flowchart LR\n a[注文を受ける] --> b[Ship]</pre>', title: 'Type' })
+  const page = await browser.newPage(SCREENS.phone)
+  const loaded = async (path) => {
+    await page.goto(base + path)
+    await page.waitForSelector('html[data-ready]', { state: 'attached' })
+    return page.evaluate(() => [...new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => `${f.family.replace(/"/g, '')} ${f.weight}`))].sort())
+  }
+  assert.deepEqual(await loaded('/frame/type/1'), ['talkboard 400', 'talkboard 700', 'talkboard letters 400', 'talkboard letters 700'])
+  assert.equal(await page.locator('.mermaid svg').count(), 1)
+  assert.deepEqual(await loaded('/frame/type/1?small'), [])
+  await page.close()
+})
+
 test('what is undecided or unchecked looks it, and the check does not trip over that', { timeout: 60000 }, async () => {
   const boxes = (lang) => `<h1>${lang}</h1><div class="row"><div class="box" id="a">A</div><div class="box" id="b" data-state="undecided">B</div><div class="db" id="c" data-state="unchecked">C</div></div><tb-link from="a" to="b"></tb-link><tb-link from="a" to="c" data-tone="red"></tb-link>`
   for (const [slug, title] of [['state-en', 'Orders'], ['state-ja', 'ちゅうもん']]) {
@@ -294,6 +308,19 @@ test('what is undecided or unchecked looks it, and the check does not trip over 
     assert.deepEqual(seen, { word: '"not checked"', wires: { 'a>b': 'undecided', 'a>c': 'red' }, problems: [] })
     await page.close()
   }
+})
+
+test('a chart of days marks the first of the month, whatever width the words have', { timeout: 60000 }, async () => {
+  const days = Array.from({ length: 60 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i * 3)).toISOString().slice(0, 10)).concat(['2026-02-01', '2026-03-01', '2026-05-01', '2026-06-01']).sort()
+  talkboard.store.show('days', { source: `<html lang="en"><tb-chart id="d" type="line" title="Days">\nday,visits\n${[...new Set(days)].map((d, i) => `${d},${i + 10}`).join('\n')}\n</tb-chart>`, title: 'Days' })
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+  await page.goto(`${base}/days`)
+  const frame = await (await page.waitForSelector('iframe')).contentFrame()
+  await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+  const words = await frame.evaluate(() => [...document.querySelectorAll('#d svg text')].map((t) => t.textContent).filter((t) => /^[A-Z][a-z]{2} \d+$/.test(t)))
+  assert.ok(words.length > 3, words.join())
+  assert.deepEqual(words.slice(0, -1).filter((w) => !w.endsWith(' 1')), [], words.join())
+  await page.close()
 })
 
 test('every chart draws from its CSV, each bar and dot can be pointed at, and a new number shows as changed', { timeout: 60000 }, async () => {

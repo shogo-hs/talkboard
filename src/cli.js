@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
@@ -94,11 +94,12 @@ const addressOf = (board) => (board.url.startsWith('/') ? target().base + board.
 
 /** Serves one draft on a private port, just for the browser that checks it. */
 async function inspect(source, name, dark) {
-  const types = { '.js': 'text/javascript', '.css': 'text/css' }
+  const types = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' }
   const server = createServer((req, res) => {
     const asset = req.url.match(/^\/assets\/([\w.-]+)$/)?.[1]
     if (!asset) return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(frameHtml(source))
-    res.writeHead(200, { 'content-type': types[extname(asset)] }).end(readFileSync(join(ROOT, /^(mermaid|d3)\.js$/.test(asset) ? 'dist/board' : 'board', asset)))
+    const path = ['dist/board', 'board'].map((d) => join(ROOT, d, asset)).find((p) => existsSync(p))
+    res.writeHead(path ? 200 : 404, { 'content-type': types[extname(asset)] ?? 'text/plain' }).end(path && readFileSync(path))
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   try {

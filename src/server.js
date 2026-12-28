@@ -121,7 +121,7 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     if (asset && method === 'GET') {
       // The kit is public code. The frame has an opaque origin, so module scripts need CORS.
       const built = join(ROOT, 'dist', 'board', asset)
-      return file(res, existsSync(built) ? built : join(ROOT, 'board', asset), { 'access-control-allow-origin': '*', 'cache-control': 'no-cache' })
+      return file(res, existsSync(built) ? built : join(ROOT, 'board', asset), { 'access-control-allow-origin': '*', 'cache-control': /^fonts\.css$|\.woff2$/.test(asset) ? 'max-age=86400' : 'no-cache' })
     }
     if (!allowed(req, url)) {
       res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' })
@@ -144,7 +144,7 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       const since = Number(url.searchParams.get('since')) || n - 1
       const prev = since > 0 && since < n ? store.source(frame[1], since) : null
       res.writeHead(200, { 'content-type': TYPES['.html'], 'content-security-policy': `${policy(assets)}; sandbox allow-scripts allow-popups`, 'referrer-policy': 'no-referrer', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
-      return res.end(frameHtml(store.source(frame[1], n), prev))
+      return res.end(frameHtml(store.source(frame[1], n), prev, undefined, url.searchParams.has('small')))
     }
 
     if (path === '/api/health' && method === 'GET') return json(res, { talkboard: 1, publicUrl: publicUrl ?? null })
