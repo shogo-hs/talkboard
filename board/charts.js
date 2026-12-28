@@ -32,6 +32,7 @@ class Sheet {
     this.out = []
     this.top = [] // words that lie over a limit line
     this.words = []
+    this.told = [] // what the agent should know, though it was drawn
     this.busy = [] // where words and dots are, so notes keep off them
     this.at = new Map() // name → the point a note leads to
     this.focus = list(el.getAttribute('focus'))
@@ -227,6 +228,12 @@ const percents = (V) => {
 }
 /** Parts of one whole, from deep to pale. */
 const part = (s, k) => (s.focus.length ? s.color(s.names[k]) : shade(1 - (k * 0.78) / Math.max(1, s.names.length - 1)))
+
+/** How dense the numbers lie at each place of `at`; `range` is that of all groups together. */
+const density = (v, at, range) => {
+  const w = Math.max(1e-9, 1.17 * Math.min(d3().deviation(v) || range / 10, range / 5) * v.length ** -0.2)
+  return at.map((t) => d3().mean(v, (u) => Math.exp(-0.5 * ((t - u) / w) ** 2)) / w)
+}
 
 const extent = (values, zero = true) => {
   const v = values.filter((x) => x != null)
@@ -474,7 +481,7 @@ const TYPES = {
     const V = s.col(1), groups = [...new Set(s.names)], left = Math.min(s.w * 0.3, Math.max(...groups.map((n) => s.width(n, 14, 600))) + 14), [a, b] = d3().extent(V), pad = (b - a) * 0.12
     const step = s.asked ? (s.asked - 80) / groups.length : groups.length > 8 ? 36 : 46, lift = step * 2.1, h = lift + step * (groups.length - 1) + 30
     const x = d3().scaleLinear([a - pad, b + pad], [left, s.w]), at = d3().range(0, 121).map((i) => a - pad + ((b - a + 2 * pad) * i) / 120)
-    const curves = groups.map((n) => { const v = V.filter((_, k) => s.names[k] === n), w = Math.max(1e-9, 0.9 * Math.min(d3().deviation(v) || (b - a) / 10, (b - a) / 5) * v.length ** -0.2 * 1.3); return { n, v, d: at.map((t) => d3().mean(v, (u) => Math.exp(-0.5 * ((t - u) / w) ** 2)) / w), m: d3().median(v) } })
+    const curves = groups.map((n) => { const v = V.filter((_, k) => s.names[k] === n); return { n, v, d: density(v, at, b - a), m: d3().median(v) } })
     const top = d3().max(curves, (c) => d3().max(c.d)), [lo, hi] = d3().extent(curves, (c) => c.m)
     for (const t of x.ticks(s.wide ? 6 : 4)) if (x(t) > left + 10 && x(t) < s.w - 10) s.add(`<line x1="${r1(x(t))}" x2="${r1(x(t))}" y1="${r1(lift * 0.5)}" y2="${h - 26}" class="grid"/>`, s.text(x(t), h - 6, s.num(t, true), { size: 12, anchor: 'middle', color: 'var(--soft)' }))
     curves.forEach((c, i) => {
@@ -483,6 +490,110 @@ const TYPES = {
       s.add(s.text(left - 14, y0 - 2, s.cut(c.n, left - 14), { anchor: 'end', weight: s.dim(c.n) ? 400 : 600, color: s.dim(c.n) ? 'var(--soft)' : 'var(--ink)' }))
     })
     return h
+  },
+
+  /** A box for the middle half, whiskers, dots far out; as a violin, the whole shape around a thin box. Standing where the names fit under it, else lying. */
+  box(s, violin = false) {
+    s.need(2, 'Tokyo,14')
+    const V = s.col(1), names = [...new Set(s.names)], [a, b] = d3().extent(V), pad = (b - a || 1) * 0.06, ja = s.lang === 'ja'
+    const groups = names.map((n) => {
+      const v = V.filter((_, k) => s.names[k] === n).sort((p, q) => p - q), [q1, m, q3] = [0.25, 0.5, 0.75].map((p) => d3().quantileSorted(v, p)), far = 1.5 * (q3 - q1), inside = v.filter((x) => x >= q1 - far && x <= q3 + far)
+      return { n, v, q1, m, q3, lo: inside[0], hi: inside.at(-1), out: v.filter((x) => x < q1 - far || x > q3 + far) }
+    })
+    const few = groups.filter((g) => g.v.length < 5)
+    if (few.length) s.told.push(`${few.map((g) => `"${g.n}"`).join(', ')} has fewer than 5 numbers, too few for this shape, so they are drawn as dots. type="swarm" does that for all`)
+    const wide = Math.max(...names.map((n) => s.width(n, 14, 600))), h = s.asked || 0, scale = d3().scaleLinear([a >= 0 ? Math.max(0, a - pad) : a - pad, b + pad], [0, 1]), size = (step) => Math.min(violin ? 62 : 34, step * (violin ? 0.46 : 0.3))
+    // The median is written at the right of its shape: standing, it must end before the next one and before the edge.
+    const reach = (step) => (violin ? 9 : size(step) + 6) + Math.max(...groups.map((g) => s.width(s.num(g.m), 14, 700))), tight = (s.w - 50) / names.length, stands = tight > Math.max(wide + 12, 56) && reach(tight) + size(tight) + 2 < tight
+    let P, step, first, end
+    if (stands) {
+      end = h || (s.wide ? 380 : 340)
+      const y = scale.copy().range([end - 56, 10]), left = s.grid(y, s.w)
+      step = Math.min(170, (s.w - left) / names.length)
+      step = Math.min(step, (s.w - left - Math.max(0, reach(step) - step / 2)) / names.length)
+      first = left + Math.max(0, Math.min((s.w - left - step * names.length) / 2, s.w - left - step * (names.length - 0.5) - reach(step))) + step / 2
+      P = (v, c) => [c, y(v)]
+      s.line = { y, x0: left, x1: s.w }
+    } else {
+      const left = Math.min(s.w * 0.34, wide + 16), x = scale.copy().range([left, s.w - 6])
+      step = h ? (h - 52) / names.length : violin ? 74 : 60
+      end = step * names.length + 50
+      first = step / 2
+      for (const t of x.ticks(s.wide ? 6 : 4)) s.add(`<line x1="${r1(x(t))}" x2="${r1(x(t))}" y1="0" y2="${r1(end - 46)}" class="grid"/>`, s.text(x(t), end - 30, s.num(t, true), { size: 12, anchor: x(t) > s.w - 16 ? 'end' : 'middle', color: 'var(--soft)' }))
+      P = (v, c) => [x(v), c]
+      s.line = { x, y0: 0, y1: end - 46 }
+    }
+    const [lo, hi] = d3().extent(groups, (g) => g.m), half = size(step), at = d3().range(0, 81), shape = violin && groups.map((g) => { const t = at.map((i) => g.v[0] + ((g.v.at(-1) - g.v[0]) * i) / 80); return { t, d: density(g.v, t, b - a) } })
+    const top = violin && d3().max(shape, (g) => d3().max(g.d)), line = (p, q, style, cls = '') => path(`M${p.map(r1).join(' ')}L${q.map(r1).join(' ')}`, style, cls), rect = (p, q, w, c, style, r) => { const [x0, y0] = P(p, c - w), [x1, y1] = P(q, c + w); return `<rect x="${r1(Math.min(x0, x1))}" y="${r1(Math.min(y0, y1))}" width="${r1(Math.max(1, Math.abs(x1 - x0)))}" height="${r1(Math.max(1, Math.abs(y1 - y0)))}" rx="${r}" style="${style}"/>` }
+    groups.forEach((g, i) => {
+      const c = first + step * i, dim = s.dim(g.n), color = s.focus.length ? s.color(g.n) : shade(0.4 + (hi > lo ? (0.45 * (g.m - lo)) / (hi - lo) : 0.2)), near = P(g.m, c)
+      let inner
+      if (g.v.length < 5) inner = g.v.map((v) => { const [x, y] = P(v, c); return `<circle cx="${r1(x)}" cy="${r1(y)}" r="4" style="fill:${color}"/>` }).join('') + line(P(g.m, c - half * 0.5), P(g.m, c + half * 0.5), `stroke:${color}`, 'line thinner')
+      else if (violin) {
+        const side = (e) => shape[i].t.map((t, k) => P(t, c + (e * shape[i].d[k] * half) / top)), pts = [...side(-1), ...side(1).reverse()]
+        inner = path(`M${pts.map((p) => p.map(r1).join(' ')).join('L')}Z`, `fill:${color}`) + rect(g.q1, g.q3, 4, c, 'fill:var(--ink)', 3) + `<circle cx="${r1(near[0])}" cy="${r1(near[1])}" r="4.5" style="fill:var(--paper)"/>`
+      } else {
+        inner = line(P(g.lo, c), P(g.q1, c), `stroke:${color}`, 'line thinner') + line(P(g.q3, c), P(g.hi, c), `stroke:${color}`, 'line thinner') + [g.lo, g.hi].map((v) => line(P(v, c - half * 0.4), P(v, c + half * 0.4), `stroke:${color}`, 'line thinner')).join('') + rect(g.q1, g.q3, half, c, `fill:${color}`, 5) + line(P(g.m, c - half), P(g.m, c + half), 'stroke:var(--paper)', 'line')
+      }
+      s.mark(g.n, `${g.n}: ${s.num(g.m)} (${s.num(g.q1)}–${s.num(g.q3)})`, inner, P(g.q3, c))
+      for (const v of g.out) {
+        const [x, y] = P(v, c), k = s.rows.findIndex((r, j) => s.names[j] === g.n && V[j] === v)
+        if (!violin) s.mark(`${g.n}, ${s.rows[k][2] ?? s.num(v)}`, `${g.n}: ${s.rows[k][2] ? `${s.rows[k][2]} ` : ''}${s.num(v)}`, `<circle cx="${r1(x)}" cy="${r1(y)}" r="4" class="far" style="stroke:${color}"/>${hit(x, y, 9)}`, [x, y])
+      }
+      s.top.push(stands ? s.text(c + (violin ? 9 : half + 6), near[1] + 5, s.num(g.m), { size: 14, weight: 700, halo: true, color: dim ? 'var(--soft)' : 'var(--ink)' }) : s.text(near[0], c - (violin ? 10 : half + 6), s.num(g.m), { size: 14, weight: 700, anchor: 'middle', halo: true, color: dim ? 'var(--soft)' : 'var(--ink)' }),
+        stands ? s.text(c, end - 32, g.n, { weight: dim ? 400 : 600, anchor: 'middle', color: dim ? 'var(--soft)' : 'var(--ink)' }) : s.text(0, c + 5, s.cut(g.n, Math.min(s.w * 0.34, wide + 16) - 12), { weight: dim ? 400 : 600, color: dim ? 'var(--soft)' : 'var(--ink)' }))
+    })
+    s.add(s.text(0, end - 4, violin ? (ja ? '太い所ほど多い。中の棒は真ん中の半分、丸は中央値' : 'wider: more of them; bar inside: middle half; dot: median') : ja ? '箱は真ん中の半分、線は中央値、丸は外れ値' : 'box: middle half; line: median; circles: far out', { size: 12, color: 'var(--soft)' }))
+    return end + 2
+  },
+  violin: (s) => TYPES.box(s, true),
+
+  error(s) {
+    s.need(3, 'Tokyo,14,2')
+    const M = s.col(1), pair = s.head.length > 3, A = s.col(2), lo = pair ? A : M.map((m, k) => m - Math.abs(A[k])), hi = pair ? s.col(3) : M.map((m, k) => m + Math.abs(A[k]))
+    M.forEach((m, k) => { if (!(lo[k] <= m && m <= hi[k])) s.fail(`in the row "${s.names[k]}", ${m} is not between ${lo[k]} and ${hi[k]}. Write name,mean,low,high or name,mean,plus-minus`) })
+    if (!s.el.getAttribute('sub')) s.told.push('say in sub="…" what the range is (95% interval, standard deviation, standard error), and of how many')
+    const left = Math.min(s.w * 0.36, Math.max(...s.names.map((n) => s.width(n, 14, 600))) + 16), row = s.asked ? (s.asked - 26) / s.rows.length : 52, foot = row * s.rows.length, limit = number(s.el.getAttribute('line')?.trim().split(/\s/)[0]), [a, b] = d3().extent([...lo, ...hi, ...(Number.isFinite(limit) ? [limit] : [])]), pad = (b - a || 1) * 0.07
+    const x = d3().scaleLinear([a - pad, b + pad], [left, s.w])
+    for (const t of x.ticks(s.wide ? 6 : 4)) if (x(t) < s.w - 8) s.add(`<line x1="${r1(x(t))}" x2="${r1(x(t))}" y1="0" y2="${r1(foot)}" class="grid"/>`, s.text(x(t), foot + 18, s.num(t, true), { size: 12, anchor: 'middle', color: 'var(--soft)' }))
+    s.rows.forEach((r, k) => {
+      const y = row * (k + 0.5) + 5, dim = s.dim(r[0]), c = s.focus.length ? (dim ? 'var(--rest-deep)' : s.color(r[0])) : 'var(--c1)', [p, q] = [x(lo[k]), x(hi[k])]
+      s.mark(r[0], `${r[0]}: ${s.num(M[k])} (${s.num(lo[k])} – ${s.num(hi[k])})`, `<rect x="${r1(p)}" y="${r1(y - 7)}" width="${r1(Math.max(1, q - p))}" height="14" rx="7" class="band" style="fill:${c}"/>` + path(`M${r1(p)} ${r1(y - 7)}v14M${r1(q)} ${r1(y - 7)}v14M${r1(p)} ${r1(y)}H${r1(q)}`, `stroke:${c}`, 'line thinner') + dot(x(M[k]), y, 7.5, c), [x(M[k]), y - 9])
+      s.top.push(s.text(left - 16, y + 5, s.cut(r[0], left - 16), { anchor: 'end', weight: dim ? 400 : 600, color: dim ? 'var(--soft)' : 'var(--ink)' }), s.text(x(M[k]), y - 13, s.num(M[k]), { size: 14, weight: 700, anchor: 'middle', halo: true, color: dim ? 'var(--soft)' : 'var(--ink)' }))
+    })
+    s.line = { x, y0: 0, y1: foot }
+    return foot + 24
+  },
+
+  /** Against at the left, in favour at the right, what is neither across the middle. */
+  diverge(s) {
+    s.need(3, 'Tokyo,14,8,3')
+    const many = s.series(), n = many.length, side = Math.floor(n / 2), odd = n % 2, share = s.el.hasAttribute('share')
+    const tone = (j) => { const d = j < side ? side - j : j - side - odd + 1, c = j < side ? 'var(--down)' : 'var(--up)'; return odd && j === side ? 'var(--rest)' : d === side ? c : `color-mix(in oklab, ${c} ${r1(40 + (60 * d) / side)}%, var(--paper))` }
+    const ink = (j) => (j === 0 ? 'var(--on-down)' : j === n - 1 ? 'var(--on-up)' : 'var(--ink)')
+    const parts = s.rows.map((_, k) => many.map((m) => m.values[k] ?? 0)), pct = parts.map((v) => (share ? percents(v) : v)), say = (v) => (share ? `${v}%` : s.num(v))
+    if (parts.flat().some((v) => v < 0)) s.fail('all numbers must be positive; the first columns go to the left by themselves')
+    const west = pct.map((v) => d3().sum(v.slice(0, side))), east = pct.map((v) => d3().sum(v.slice(side + odd))), mid = pct.map((v) => (odd ? v[side] / 2 : 0))
+    const above = !s.wide, head = above ? 20 : 0 // on a phone the names stand over the bars, which need the width
+    const left = above ? 0 : Math.min(s.w * 0.32, Math.max(...s.names.map((m) => s.width(m, 14, 600))) + 12), room = Math.max(...[...west, ...east].map((v) => s.width(say(v), 14, 700))) + 9
+    let y = s.legend(many.map((m, j) => ({ name: m.name, color: tone(j) }))) + 6
+    const x = d3().scaleLinear([-Math.max(...west.map((v, k) => v + mid[k])), Math.max(...east.map((v, k) => v + mid[k]))], [left + room, s.w - room]), row = s.asked ? (s.asked - y) / s.rows.length : 46 + head, thick = Math.min(32, (row - head) * 0.7), from = y
+    s.add(`<line x1="${r1(x(0))}" x2="${r1(x(0))}" y1="${from}" y2="${r1(y + row * s.rows.length)}" class="base"/>`)
+    s.rows.forEach((r, k) => {
+      let at = -west[k] - mid[k]
+      const mid0 = y + head + (row - head) / 2, base = mid0 + 5
+      s.add(s.text(0, above ? y + 16 : base, s.cut(r[0], above ? s.w / 2 : left - 12), { weight: 600, halo: true }))
+      s.add(s.text(x(at) - 7, base, say(west[k]), { weight: 700, anchor: 'end' }), s.text(x(east[k] + mid[k]) + 7, base, say(east[k]), { weight: 700 }))
+      many.forEach((m, j) => {
+        const v = pct[k][j], w = x(at + v) - x(at)
+        if (v) s.mark(`${r[0]}, ${m.name}`, `${r[0]}, ${m.name}: ${s.num(parts[k][j])}${share ? ` (${v}%)` : ''}`, `<rect x="${r1(x(at) + 1)}" y="${r1(mid0 - thick / 2)}" width="${r1(Math.max(1, w - 2))}" height="${r1(thick)}" rx="3" style="fill:${tone(j)}"/>` + (side > 1 && w > s.width(say(v), 12) + 6 ? s.text(x(at) + w / 2, base - 1, say(v), { size: 12, anchor: 'middle', color: ink(j) }) : ''), [x(at) + w / 2, mid0 - thick / 2])
+        at += v
+      })
+      y += row
+    })
+    if (side < 2) return y + 2
+    s.add(s.text(0, y + 18, s.lang === 'ja' ? `両端の数字は、左 ${side} つの合計と右 ${side} つの合計` : `at the ends: the ${side} on the left together, the ${side} on the right together`, { size: 12, color: 'var(--soft)' }))
+    return y + 24
   },
 
   heat(s) {
@@ -757,7 +868,7 @@ export function drawChart(el) {
   el.room = plot.clientHeight
   const s = new Sheet(el, w, table(el))
   let h = TYPES[type](s)
-  const told = [], lost = s.focus.filter((n) => !s.used.has(n)), look = el.getAttribute('look')
+  const told = s.told, lost = s.focus.filter((n) => !s.used.has(n)), look = el.getAttribute('look')
   if (lost.length) told.push(`focus="${lost.join()}" names nothing on it, or this type shows no focus`)
   if (look && !['night', 'paper'].includes(look)) told.push(`look="${look}" is not known. Use night or paper`)
   if (!s.focus.length && s.used.size > 8) told.push(`${s.used.size} colours are too many to tell apart. Name what matters in focus="…"`)

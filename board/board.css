@@ -198,7 +198,7 @@ tb-chart {
   --rest: light-dark(#cdd5dc, #4a545e); --rest-deep: light-dark(#93a0ab, #7f8b96);
   --s0: light-dark(#e3eefb, #1f3347); --s1: light-dark(#519ced, #2370cd); --s2: light-dark(#0b3a78, #b6d5f8); /* amounts, from little to much */
   --on-s0: var(--ink); --on-s1: light-dark(#1d2329, #fff); --on-s2: light-dark(#fff, #10151a);
-  --up: var(--c1); --down: var(--c2); --total: light-dark(#33475b, #b4c0cb);
+  --up: var(--c1); --down: var(--c2); --on-up: var(--on-c1); --on-down: var(--on-c2); --total: light-dark(#33475b, #b4c0cb);
   display: block; min-width: 0; margin: 24px 0; color: var(--ink); font-size: 0; /* the numbers themselves are not shown */
 }
 tb-chart > tb-note { display: none; }
@@ -215,6 +215,9 @@ tb-chart > small { display: block; margin-top: 8px; font-size: 12px; }
 .tb-plot .base { stroke: var(--line); }
 .tb-plot .line { stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
 .tb-plot .thin { stroke-width: 1.25; }
+.tb-plot .thinner { stroke-width: 2; }
+.tb-plot .far { fill: var(--paper); stroke-width: 2; }
+.tb-plot .band { fill-opacity: .25; }
 .tb-plot .thick { stroke-width: 4; }
 .tb-plot .fat { stroke-width: 7; }
 .tb-plot .ghost { stroke: var(--rest); stroke-width: 1; opacity: .7; }
@@ -251,7 +254,7 @@ tb-chart[look=paper] {
   color-scheme: light; --paper: #fbf6ec; --ink: #2a2320; --soft: #6f6258; --edge: #d3c6b1; --line: #8f8171;
   --c1: #c8402f; --c2: #4b8fce; --c3: #d99a2b; --c4: #2b5c94; --c5: #7d8f1f; --c6: #8a4fa3; --c7: #0f9184; --c8: #e07b39;
   --on-c2: #2a2320; --on-c3: #2a2320; --on-c4: #fff; --on-c5: #2a2320; --on-c6: #fff; --on-c7: #fff; --on-c8: #2a2320;
-  --rest: #dccfba; --rest-deep: #a99a86; --total: #4a3f39; --up: var(--c4); --down: var(--c1);
+  --rest: #dccfba; --rest-deep: #a99a86; --total: #4a3f39; --up: var(--c4); --down: var(--c1); --on-up: var(--on-c4); --on-down: var(--on-c1);
   --s0: #f3e2c4; --s1: #e0813c; --s2: #7a1420; --on-s1: #2a2320; --on-s2: #fff;
 }
 tb-slide > tb-chart, tb-slide > .row:has(> tb-chart) { flex: 1; min-height: 0; margin-block: 8px 0 !important; }

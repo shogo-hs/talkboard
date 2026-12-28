@@ -298,12 +298,14 @@ test('what is undecided or unchecked looks it, and the check does not trip over 
 
 test('every chart draws from its CSV, each bar and dot can be pointed at, and a new number shows as changed', { timeout: 60000 }, async () => {
   const months = ['2026-01', '2026-02', '2026-03', '2026-04'], wide = 'month,Tea,Milk,Juice\n' + months.map((m, i) => `${m},${3 + i},${8 - i},${5 + (i % 2)}`).join('\n')
+  const spread = 'shop,min\n' + [10, 11, 11, 12, 13, 14, 40].map((v) => `Tokyo,${v}\nOsaka,${v / 2}`).join('\n')
   const csv = {
+    box: spread, violin: spread, error: 'shop,mean,low,high\nTokyo,5,2,8\nOsaka,1,-2,4',
     calendar: 'day,km\n2026-04-01,3\n2026-04-02,0\n2026-05-09,7', sankey: 'from,to,people\nSearch,Shop,30\nAds,Shop,20\nShop,Order,12\nShop,Gone,38', treemap: 'group,item,cost\nHome,Rent,90\nHome,Power,20\nFood,Rice,30',
     scatter: 'who,x,y,size\nA,1,2,3\nB,3,5,9\nC,8,4,1', swarm: 'who,min,where\nA,10,in\nB,11,in\nC,10,out\nD,30,out', histogram: 'min\n1\n2\n2\n3\n9', ridge: 'month,t\nJan,1\nJan,2\nJan,3\nJul,20\nJul,22\nJul,25', waterfall: 'what,sum\nStart,100\nSales,40\nRent,-60\nEnd,=',
   }
   const { names } = await browser.newPage().then(async (p) => { await p.goto(`${base}/assets/board.css`); const names = await p.evaluate(() => import('/assets/charts.js').then((m) => m.names)); await p.close(); return { names } })
-  const charts = names.map((type) => `<tb-chart type="${type}" title="A ${type}">\n${csv[type] ?? wide}\n</tb-chart>`).join('')
+  const charts = names.map((type) => `<tb-chart type="${type}" title="A ${type}" sub="cups">\n${csv[type] ?? wide}\n</tb-chart>`).join('')
   const source = (tokyo) => `<tb-chart id="shops" type="bars" title="Tokyo sells most" focus="Tokyo" unit="%" line="20 goal">\nshop,share\nTokyo,${tokyo}\nOsaka,31\nKobe,-4\n<tb-note at="Osaka">new &amp; <b>big</b></tb-note></tb-chart>${charts}`
   talkboard.store.show('charts', { source: source(42), title: 'Charts' })
   for (const screen of Object.values(SCREENS)) {
@@ -330,9 +332,14 @@ test('every chart draws from its CSV, each bar and dot can be pointed at, and a 
   await page.getByRole('button', { name: /See changes/ }).click()
   await frame.waitForSelector('.tb-changed')
   assert.deepEqual(await frame.evaluate(() => [...document.querySelectorAll('.tb-changed')].map((el) => el.dataset.tb)), ['#shops/Tokyo'])
+  // A new chart, or one of another kind, is one change, however many marks it has.
+  talkboard.store.show('charts', { source: source(43).replace('type="bars" title="Tokyo', 'type="columns" title="Tokyo') + '<tb-chart id="new" type="bars" title="New">\nx,y\na,1\nb,2</tb-chart>' })
+  await page.goto(`${base}/charts`)
+  await page.getByRole('button', { name: 'See changes 2' }).waitFor()
   // Drawn again for the new width, not shrunk.
   await page.setViewportSize({ width: 700, height: 800 })
-  await frame.waitForFunction(() => document.querySelector('#shops svg').clientWidth < 700)
-  assert.equal(await frame.evaluate(() => document.querySelectorAll('#shops svg').length), 1)
+  const again = await (await page.waitForSelector('iframe')).contentFrame()
+  await again.waitForFunction(() => document.querySelector('#shops svg')?.clientWidth < 700)
+  assert.equal(await again.evaluate(() => document.querySelectorAll('#shops svg').length), 1)
   await page.close()
 })

@@ -237,13 +237,14 @@ function drawCharts(scope, first) {
   }
 }
 
+const kind = (chart) => `${chart.id || chart.getAttribute('title')} as ${chart.getAttribute('type')}`
 /** What each mark of the charts said before: the old charts are drawn once more, out of sight. */
 function marksBefore() {
   const old = root.appendChild(document.createElement('div'))
   old.style.cssText = 'position: absolute; visibility: hidden; width: 600px'
   old.append(...new DOMParser().parseFromString(data.prev, 'text/html').querySelectorAll('tb-chart'))
   drawCharts(old, false)
-  const map = new Map([...objects(old)].map(([key, el]) => [key, el.getAttribute('aria-label')]))
+  const map = new Map([...objects(old)].flatMap(([key, el]) => [[key, el.getAttribute('aria-label')], ...(el.matches('tb-chart') ? [[kind(el), true]] : [])]))
   old.remove()
   return map
 }
@@ -428,7 +429,8 @@ function changedKeys() {
       const lines = (m) => m.filter((l) => l.split(/[^\p{L}\p{N}_]+/u).includes(word) || l.includes(word) && key[0] === '~').sort().join('\n')
       return lines(now.mermaid) !== lines(was.mermaid)
     }
-    if (el.dataset.mark) return el.getAttribute('aria-label') !== marks.get(key)
+    // In a chart that was not there before, or of another kind, the chart is what changed, not each mark in it.
+    if (el.dataset.mark) return marks.get(kind(el.closest('tb-chart'))) && el.getAttribute('aria-label') !== marks.get(key)
     return now.map.get(key) !== was.map.get(key)
   }).map(([key]) => key)
 }

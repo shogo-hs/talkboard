@@ -304,6 +304,9 @@ Start from what the person should see, then take the type:
 | what added and what took away | `waterfall` | name, change; `=` is a total |
 | where they go, where they are lost | `sankey`, `funnel` | from, to, number; funnel: step, number |
 | how spread out it is | `swarm` (a dot for each, at the median a line), `histogram`, `ridge` (many groups over each other) | name, number, group; histogram: number; ridge: group, number, one line for each measurement |
+| how spread out it is, group against group | `box` (middle half, median, what lies far out), `violin` (the whole shape, when there may be two humps; from about 30 numbers a group) | group, number, one line for each measurement; the chart counts the quartiles itself, and calls far out what is over 1.5 boxes away from the box. A third column names what lies far out |
+| how sure it is | `error` (the mean and its range; `line="0 no difference"` shows who is clear of it) | name, mean, low, high; or name, mean, plus-minus. Say in `sub` what the range is, "95% interval" or "standard deviation", and of how many |
+| for or against | `diverge` (against to the left, for to the right, neither across the middle; with `share` in percent). Two columns make a population pyramid | name, then the answers in order, from strongly against to strongly for |
 | what goes with what | `scatter` | name, x, y, and if you like size and group |
 | when, in a pattern | `heat` (two directions), `calendar` (a square for each day), `radial` (months or hours in a circle) | row name, one column for each; calendar: 2026-04-01, number; radial: name, number |
 | strong here, weak there | `radar`, up to three | what is judged, one column for each |
@@ -312,7 +315,7 @@ Start from what the person should see, then take the type:
 - **`focus="Station"` is what makes a chart strong.** The named ones keep their colour, everything else turns grey, and the name takes that colour in the title too. One, at most three. Without it all are the same colour, or one colour each.
 - `look="night"` glows on dark blue, `look="paper"` is red and ochre on cream. Both work in the light and in the dark. Use them for the one chart that should stay in mind, on a slide or at the top; leave them out where charts stand among boxes and text. One look on a board. Alone on a slide, a chart with a look fills all of it.
 - `<tb-note at="name">` writes a few words at one mark and draws a line to it. In charts with several columns the name is `row, column`. One or two; say why it bends, not that it does.
-- `line="300 goal"` draws a limit across `bars`, `columns`, `line`, `area` and `scatter`. `unit="%"` or `unit="$"` goes with every number. `smooth` rounds a line; `max="10"` sets the edge of a `radar`; `bins="20"` the bars of a `histogram`; `height="400"` any height.
+- `line="300 goal"` draws a limit across `bars`, `columns`, `line`, `area`, `scatter`, `box`, `violin` and `error`. `unit="%"` or `unit="$"` goes with every number. `smooth` rounds a line; `max="10"` sets the edge of a `radar`; `bins="20"` the bars of a `histogram`; `height="400"` any height.
 - Sort `bars` yourself, largest first, unless the names have an order of their own.
 - Two scales on one chart is not possible, on purpose. Make two charts side by side: `<div class="row">` holds them, on a slide as well.
 - Numbers you made up are marked as such on the board. Never fill a gap with a guess: an empty cell leaves a gap in a line.
