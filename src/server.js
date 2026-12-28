@@ -160,7 +160,7 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     }
     if (path === '/api/boards' && method === 'GET') return json(res, store.list().map((b) => ({ ...view(b), threads: undefined, open: b.threads.filter((t) => !t.done).length, answered: b.threads.filter((t) => !t.done && t.messages.at(-1).by === 'agent').length })))
 
-    const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done)(?:\/(\d+))?)?$/) ?? []
+    const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done|title)(?:\/(\d+))?)?$/) ?? []
     if (slug) {
       if (method === 'GET' && !rest) return json(res, view(store.get(slug)))
       if (method === 'DELETE' && !rest) {
@@ -173,6 +173,7 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       }
       const act = {
         'PUT ': (b) => store.show(slug, b),
+        'PUT title': (b) => store.rename(slug, b.title),
         'POST comments': (b) => store.comment(slug, b.comments),
         'POST replies': (b) => store.reply(slug, id, b),
         'POST done': (b) => store.settle(slug, id, b.done ?? true),

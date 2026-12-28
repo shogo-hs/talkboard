@@ -77,6 +77,19 @@ test('a deleted board leaves the list, ends the wait, and can be brought back', 
   assert.equal(talkboard.store.get('old').threads[0].messages[0].text, 'Keep this')
 })
 
+test('a name somebody chose stays when the board is drawn again', async () => {
+  writeFileSync(join(dir, 'plan.html'), '<h1>Plan</h1>')
+  await run('show', 'plan.html', '--no-look')
+  assert.match((await run('rename', 'plan', 'Autumn', 'menu')).out, /plan is now called "Autumn menu"/)
+  writeFileSync(join(dir, 'plan.html'), '<h1>Plan B</h1>')
+  await run('show', 'plan.html', '--no-look', '--title', 'Plan C')
+  const { title, versions } = talkboard.store.get('plan')
+  assert.deepEqual([title, versions.length], ['Autumn menu', 2])
+  assert.match((await run('list')).out, /^plan {2}v2 .* Autumn menu$/m)
+  assert.equal((await run('rename', 'plan', ' ')).code, 1)
+  assert.equal(talkboard.store.get('plan').title, 'Autumn menu')
+})
+
 test('a board with a broken arrow is not published', { timeout: 60000 }, async () => {
   writeFileSync(join(dir, 'broken.html'), '<h1>x</h1><div class="box" id="a">A</div><tb-link from="a" to="nowhere"></tb-link>')
   const { code, out, err } = await run('show', 'broken.html')
@@ -87,7 +100,7 @@ test('a board with a broken arrow is not published', { timeout: 60000 }, async (
 })
 
 test('mistakes are explained in one line', async () => {
-  for (const args of [['fly'], ['show'], ['show', 'none.html'], ['reply', 'shop'], ['wait', 'nothing'], ['show', '--bogus']]) {
+  for (const args of [['fly'], ['show'], ['show', 'none.html'], ['reply', 'shop'], ['wait', 'nothing'], ['rename', 'shop'], ['rename', 'nothing', 'x'], ['show', '--bogus']]) {
     const { code, err } = await run(...args)
     assert.equal(code, 1, args.join(' '))
     assert.match(err, /^talkboard: .+\n$/, args.join(' '))

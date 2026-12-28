@@ -23,6 +23,7 @@ export const listBoards = () => call<Listed[]>('/api/boards')
 export const getBoard = (slug: string) => call<Board>(at(slug))
 export const sendComments = (slug: string, comments: Draft[]) => call<Board>(`${at(slug)}/comments`, { comments })
 export const settle = (slug: string, id: number, done: boolean) => call<Board>(`${at(slug)}/done/${id}`, { done })
+export const renameBoard = (slug: string, title: string) => call<Board>(`${at(slug)}/title`, { title }, 'PUT')
 /** Also forgets what this browser kept for the board, so that a new one with the same name starts clean. */
 export const deleteBoard = (slug: string) => call(at(slug), undefined, 'DELETE').then(() => ['seen', 'kept'].forEach((k) => localStorage.removeItem(`talkboard-${k}-${slug}`)))
 

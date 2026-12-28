@@ -68,13 +68,21 @@ export class Store {
     mkdirSync(this.#path(slug), { recursive: true })
     const board = this.has(slug) ? this.get(slug) : { slug, title: slug, created: now, versions: [], threads: [] }
     const last = board.versions.at(-1)
-    if (title) board.title = String(title).slice(0, 200)
+    if (title && !board.named) board.title = String(title).slice(0, 200)
     if (!last || this.source(slug, last.n) !== source) {
       const n = (last?.n ?? 0) + 1
       this.#write(this.#path(slug, `v${n}.html`), source)
       board.versions.push({ n, at: now, note: String(note).slice(0, 500), ...(isSlides(source) && { slides: true }) })
       board.updated = now
     }
+    return this.#save(board)
+  }
+
+  /** A name somebody chose stays when the board is drawn again. The slug, and with it the address, never changes. */
+  rename(slug, title) {
+    const board = this.get(slug)
+    board.title = text(title, 'The name', 200).trim()
+    board.named = true
     return this.#save(board)
   }
 

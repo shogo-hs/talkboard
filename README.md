@@ -184,6 +184,7 @@ An agent on another machine can use the same server with `TALKBOARD_URL='https:/
 - Scripts on a board do not run. Boards are shown in a sandboxed frame that cannot reach the network.
 - Requests from anywhere but this machine need the key. Writes from other sites are refused.
 - Boards and comments are plain files in `~/.local/share/talkboard` (change it with `TALKBOARD_HOME`). Nothing is sent anywhere.
+- To give a board another name, press "Rename" in the list or run `talkboard rename <board> "new name"`. The name stays when the agent draws the board again, and the address does not change.
 - When you are done with a board, press "Delete" in the list or run `talkboard delete <board>`. Its files stay in the `deleted` folder next to the others, so a mistake can be undone. To remove them for good, empty that folder.
 
 ## What it cannot do yet

@@ -25,6 +25,7 @@ const HELP = `talkboard — draw a board, let a person point at it, read what th
   talkboard icons <word…>                                             names to use in icon="…"
   talkboard pics [word…]                                              words to use in pic="…": people, robots, faces, things
   talkboard list                                                      boards and their addresses
+  talkboard rename <board> <name>                                     what the list calls it; it stays when you draw again
   talkboard delete <board…>                                           take boards off the list; their files are kept in a folder
   talkboard serve [--host 127.0.0.1] [--port ${PORT}] [--public-url https://…] [--no-key]
   talkboard url                                                       addresses to open, with the key
@@ -216,6 +217,13 @@ const commands = {
     await ready()
     const boards = await call('/api/boards')
     say(boards.length ? boards.map((b) => `${b.slug}  v${b.versions.length}  ${b.open} open  ${b.title}\n  ${addressOf(b)}`).join('\n') : 'No boards yet.')
+  },
+
+  async rename([slug, ...words]) {
+    if (!slug || !words.length) throw new Stop('Which board, and what name? talkboard rename <board> "new name"')
+    await ready()
+    const board = await call(`/api/boards/${encodeURIComponent(slug)}/title`, { method: 'PUT', body: { title: words.join(' ') } })
+    say(`${slug} is now called "${board.title}". Its address and its name in commands stay the same`)
   },
 
   async delete(boards) {
