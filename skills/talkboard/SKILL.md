@@ -11,7 +11,7 @@ A **board** is one HTML file. The person opens it, taps the thing they mean and 
 
 1. Write the board to a file, e.g. `checkout.html`.
 2. `talkboard show checkout.html --note "what is new in this version"`. It checks the board at a PC and a phone width, prints two screenshots and the problems it measured, and publishes. The file name is the board's name.
-3. **Look at both screenshots.** Fix what is wrong and show again. The check finds overlaps, tiny text and arrows that run through boxes; it does not know whether the picture makes sense. Cover the words, as described below, and ask what is still visible.
+3. **Look at both screenshots.** Fix what is wrong and show again. The check finds overlaps, tiny text, arrows that run through boxes, rows that broke and boxes that touch, and says what to write instead; it does not know whether the picture makes sense. Cover the words, as described below, and ask what is still visible.
 4. Give the person the address, with one or two sentences on what you want them to look at or decide.
 5. `talkboard wait checkout` blocks until they comment. If your shell tool can run a command in the background and wake you when it ends, use that. Otherwise run it in the foreground with a limit your tool allows (`--timeout 100`; exit code 2 means no comments yet) and repeat.
 6. For every comment: change the board if the design should change, and always answer in the thread, `talkboard reply checkout/3 "…"`. Then go back to step 5.

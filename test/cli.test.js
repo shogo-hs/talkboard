@@ -118,6 +118,30 @@ test('a board with a broken arrow is not published', { timeout: 60000 }, async (
   assert.equal(talkboard.store.has('broken'), false)
 })
 
+test('the check says what came out in another arrangement than it was written for, and what it tells you to write is right', { timeout: 60000 }, async () => {
+  const people = (...names) => names.map((n) => `<div id="${n}" pic="person"><strong>${n}</strong>waits here</div>`).join('')
+  const names = ['Ana', 'Ben', 'Cleo', 'Dan', 'Eve']
+  const row = (style) => `<div class="row"${style}>${people(...names)}</div>${names.slice(1).map((n, i) => `<tb-link from="${names[i]}" to="${n}">a heavy parcel</tb-link>`).join('')}`
+  const cast = (style) => `<div class="row top"><div class="group" id="queue"${style}><h3>Queue</h3><div class="cast">${people('Finn', 'Gil', 'Hana')}</div></div><div class="box">Counter</div></div>`
+  const notes = (style) => `<div class="note">Open on Sunday?</div><div class="note"${style}>Who has the key?</div>`
+  const look = async (name, html) => {
+    writeFileSync(join(dir, `${name}.html`), `<h1>Parcels</h1>${html}`)
+    return (await run('look', `${name}.html`)).out.split('\n').filter((l) => /^(fix|ERROR)/.test(l))
+  }
+  const [bad, good] = await Promise.all([look('bad', row('') + cast('') + notes('')), look('good', row(' style="--pic: 88px"') + cast(' style="min-width: min(100%, 376px)"') + notes(' style="margin-top: 24px"'))])
+  assert.equal(bad.length, 3, bad.join('\n'))
+  assert.match(bad.join('\n'), /\(pc\) .*"Eve" dropped to the next line.*style="--pic: 88px"/)
+  assert.match(bad.join('\n'), /\(pc\) The 3 things in the \.cast with "Finn" stand in one column\. Put style="min-width: min\(100%, 376px\)" on "Queue"/)
+  assert.match(bad.join('\n'), /\(pc, phone\) "Open on Sunday\?" and "Who has the key\?" touch\. Put style="margin-top: 24px" on the second/)
+  assert.deepEqual(good, [])
+})
+
+test('the check sees what sticks out of a phone, and names it', { timeout: 60000 }, async () => {
+  writeFileSync(join(dir, 'wide.html'), '<h1>Shelves</h1><div class="box" id="shelf" style="width: 600px; max-width: none">A long shelf</div>')
+  const { out } = await run('look', 'wide.html')
+  assert.match(out, /fix \(phone\) The board is \d+px wide on a 390px screen.*"A long shelf" sticks out/)
+})
+
 test('mistakes are explained in one line', async () => {
   for (const args of [['fly'], ['show'], ['show', 'none.html'], ['reply', 'shop'], ['wait', 'nothing'], ['rename', 'shop'], ['rename', 'nothing', 'x'], ['restore'], ['restore', 'nothing'], ['show', '--bogus']]) {
     const { code, err } = await run(...args)
