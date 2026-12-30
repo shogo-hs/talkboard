@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { networkInterfaces, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { createTalkboard } from '../src/server.js'
+import { createTalkboard, elsewhere } from '../src/server.js'
 
 const BIN = fileURLToPath(new URL('../bin/talkboard.js', import.meta.url))
 let dir, talkboard, env
@@ -149,7 +149,51 @@ test('the check sees what sticks out of a phone, and names it', { timeout: 60000
   assert.match(out, /fix \(phone\) The board is \d+px wide on a 390px screen.*"A long shelf" sticks out/)
 })
 
-const onNetwork = Object.values(networkInterfaces()).flat().some((a) => a.family === 'IPv4' && !a.internal)
+/** Starts `serve` on a machine that has these networks, and returns what it prints. */
+async function serveWith(networks, args = [], set = {}) {
+  const list = Object.fromEntries(networks.map((name, i) => [name, [{ family: 'IPv4', internal: false, address: `192.0.2.${i + 1}` }]]))
+  const fake = `import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module'; os.networkInterfaces = () => (${JSON.stringify(list)}); syncBuiltinESMExports()`
+  const server = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(fake)}`, BIN, 'serve', '--port', '0', ...args], { env: { ...env, ...set } })
+  try {
+    return String((await once(server.stdout, 'data'))[0])
+  } finally {
+    server.kill()
+  }
+}
+
+test('serve leaves out the networks of containers and virtual machines, and keeps a real bridge', async () => {
+  const real = ['eth0', 'br-lan', 'br-eth0', 'vEthernet (Office)'], inside = ['docker0', 'br-0123456789ab', 'veth12ab', 'virbr0', 'podman0', 'lxdbr0', 'cni0', 'vboxnet0', 'vmnet8', 'vEthernet (WSL (Hyper-V firewall))', 'VMware Network Adapter VMnet8']
+  const out = await serveWith([...real, ...inside], ['--host', '0.0.0.0'])
+  assert.deepEqual(out.match(/192\.0\.2\.\d+/g), real.map((_, i) => `192.0.2.${i + 1}`))
+})
+
+test('serve says so when the other commands will not find it', async () => {
+  assert.match(await serveWith([], [], { TALKBOARD_URL: undefined }), /set TALKBOARD_URL to the first address above/)
+  assert.doesNotMatch(await serveWith([]), /set TALKBOARD_URL/)
+})
+
+test('what the check tells an agent to write mends the board, and a column that was meant is left alone', { timeout: 60000 }, async () => {
+  const people = (...names) => names.map((n) => `<div pic="person"><strong>${n}</strong>waits here</div>`).join('')
+  const teams = (style) => `<div class="row">${['north', 'south', 'west'].map((id) => `<div class="group" id="${id}"${style}><h3>${id}</h3><div class="cast">${people('Ana', 'Ben', 'Cleo')}</div></div>`).join('')}</div><tb-link from="north" to="south"></tb-link><tb-link from="south" to="west"></tb-link>`
+  const meant = `<div class="row"><div class="cast" style="grid-template-columns: 1fr; max-width: 180px">${people('Lea', 'Max')}</div><div class="box">Counter</div></div>`
+  const note = (style) => `<div class="note"${style}>Open on Sunday?</div><a href="https://example.com">Opening hours</a>`
+  const words = (style) => `<p${style}>https://example.com/orders/2026/deliveries/warehouse-north/shelf-0042/parcel-000123456789</p>`
+  const code = (style) => `<pre${style}>send_parcel(order, to='north', by='van', on='Monday', note='ring twice')</pre>`
+  const look = async (name, html) => {
+    writeFileSync(join(dir, `${name}.html`), `<h1>Parcels</h1>${html}`)
+    return (await run('look', `${name}.html`)).out.split('\n').filter((l) => /^(fix|ERROR)/.test(l))
+  }
+  const asTold = (found, about) => ` ${found.find((l) => about.test(l))?.match(/style="[^"]+"/)?.[0]}`
+
+  const found = await look('told', meant + teams('') + note('') + words(''))
+  assert.deepEqual(found.filter((l) => /Lea/.test(l)), [])
+  assert.match(found.join('\n'), /"Open on Sunday\?" and "Opening hours" touch\. Put style="\S+ 24px" on the first/)
+  assert.match(found.join('\n'), /The words "https:.+" stick out/)
+  assert.deepEqual(await look('mended', meant + teams(asTold(found, /one column/)) + note(asTold(found, /touch/)) + words(asTold(found, /stick out/))), [])
+  assert.deepEqual(await look('code', code(asTold(await look('code', code('')), /The words "send_parcel.+" stick out/))), [])
+})
+
+const onNetwork = elsewhere({ address: () => ({ address: '0.0.0.0', port: 0 }) }).length > 0
 
 test('serve on the network prints only addresses that open on another device', { skip: !onNetwork && 'this machine is on no network' }, async () => {
   const serve = async (host) => {
@@ -190,6 +234,7 @@ test('url and show give the address for another device while the server is on th
   const [, there] = out.match(/^published route v1: http:\/\/127\S+\/route\n {2}on another device: (\S+)/) ?? []
   assert.equal(new URL(there).host, new URL(first).host)
   assert.doesNotMatch(out, /key=/)
+  assert.match(out, /Tell the person both kinds of address/)
   assert.equal((await fetch(there)).status, 401)
   assert.equal((await fetch(there, { headers: { cookie } })).status, 200)
   assert.match((await run('list')).out, /^route .*\n {2}http:\S+\/route\n {2}on another device: \S+\/route/m)
