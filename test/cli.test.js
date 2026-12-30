@@ -119,24 +119,26 @@ test('a board with a broken arrow is not published', { timeout: 60000 }, async (
   assert.equal(talkboard.store.has('broken'), false)
 })
 
-test('the check says what came out in another arrangement than it was written for, and what it tells you to write is right', { timeout: 60000 }, async () => {
+test('the check says what came out in another arrangement than it was written for, where the board could not settle it', { timeout: 60000 }, async () => {
   const people = (...names) => names.map((n) => `<div id="${n}" pic="person"><strong>${n}</strong>waits here</div>`).join('')
-  const names = ['Ana', 'Ben', 'Cleo', 'Dan', 'Eve']
-  const row = (style) => `<div class="row"${style}>${people(...names)}</div>${names.slice(1).map((n, i) => `<tb-link from="${names[i]}" to="${n}">a heavy parcel</tb-link>`).join('')}`
-  const cast = (style) => `<div class="row top"><div class="group" id="queue"${style}><h3>Queue</h3><div class="cast">${people('Finn', 'Gil', 'Hana')}</div></div><div class="box">Counter</div></div>`
-  const notes = (style) => `<div class="note">Open on Sunday?</div><div class="note"${style}>Who has the key?</div>`
+  const names = ['Ana', 'Ben', 'Cleo', 'Dan', 'Eve', 'Finn', 'Gil', 'Hana', 'Ivy']
+  const row = (...names) => `<div class="row">${people(...names)}</div>`
+  const links = (without) => names.slice(1).map((n, i) => n === without ? '' : `<tb-link from="${names[i]}" to="${n}">a heavy parcel</tb-link>`).join('')
+  const notes = (style) => `<tb-slide><div><div class="note">Open on Sunday?</div><div class="note"${style}>Who has the key?</div></div></tb-slide>`
   const look = async (name, html) => {
-    writeFileSync(join(dir, `${name}.html`), `<h1>Parcels</h1>${html}`)
+    writeFileSync(join(dir, `${name}.html`), html)
     return (await run('look', `${name}.html`)).out.split('\n').filter((l) => /^(fix|ERROR)/.test(l))
   }
-  const [bad, good] = await Promise.all([look('bad', row('') + cast('') + notes('')), look('good', row(' style="--pic: 88px"') + cast(' style="min-width: min(100%, 376px)"') + notes(' style="margin-top: 24px"'))])
-  assert.equal(bad.length, 3, bad.join('\n'))
-  assert.match(bad.join('\n'), /\(pc\) .*"Eve" dropped to the next line.*style="--pic: 88px"/)
-  assert.match(bad.join('\n'), /\(pc\) The 3 things in the \.cast with "Finn" stand in one column\. Put style="min-width: min\(100%, 376px\)" on "Queue"/)
-  assert.match(bad.join('\n'), /\(pc, phone\) "Open on Sunday\?" and "Who has the key\?" touch\. Put style="margin-top: 24px" on the second/)
+  const [bad, good] = await Promise.all([look('bad', row(...names) + links()), look('good', row(...names.slice(0, 5)) + row(...names.slice(5)) + links('Finn'))])
+  assert.equal(bad.length, 1, bad.join('\n'))
+  assert.match(bad[0], /\(pc\) .*"\w+" dropped to the next line.*Make two rows/)
   assert.deepEqual(good, [])
+  // On a slide more distance would push out what stands below, so that is left to the one who draws.
+  const [touch, apart] = [await look('touch', notes('')), await look('apart', notes(' style="margin-top: 24px"'))]
+  assert.match(touch.join('\n'), /"Open on Sunday\?" and "Who has the key\?" touch\. Put style="margin-top: 24px" on the second/)
+  assert.deepEqual(apart, [])
 
-  // Outside a row there is no width to put on a part of it, and a column with room beside it was meant.
+  // Outside a row there is nothing to take the width from, and a column with room beside it was meant.
   const grid = (width) => `<div style="display: grid; grid-template-columns: ${width}px 1fr; gap: 20px"><div class="cast">${people('Ivy', 'Jon', 'Kim')}</div><div class="box">Counter</div></div>`
   const [narrow, wide, meant] = await Promise.all([look('narrow', grid(160)), look('widened', grid(320)), look('meant', `<div class="cast" style="grid-template-columns: 1fr">${people('Lea', 'Max')}</div>`)])
   assert.match(narrow.join('\n'), /\(pc\) The 3 things in the \.cast with "Ivy" stand in one column\. The place it is in is 160px wide: give it 320px/)
@@ -174,9 +176,9 @@ test('serve says so when the other commands will not find it', async () => {
 
 test('what the check tells an agent to write mends the board, and a column that was meant is left alone', { timeout: 60000 }, async () => {
   const people = (...names) => names.map((n) => `<div pic="person"><strong>${n}</strong>waits here</div>`).join('')
-  const teams = (style) => `<div class="row">${['north', 'south', 'west'].map((id) => `<div class="group" id="${id}"${style}><h3>${id}</h3><div class="cast">${people('Ana', 'Ben', 'Cleo')}</div></div>`).join('')}</div><tb-link from="north" to="south"></tb-link><tb-link from="south" to="west"></tb-link>`
+  const teams = `<div class="row">${['north', 'south', 'west'].map((id) => `<div class="group" id="${id}"><h3>${id}</h3><div class="cast">${people('Ana', 'Ben', 'Cleo')}</div></div>`).join('')}</div><tb-link from="north" to="south"></tb-link><tb-link from="south" to="west"></tb-link>`
   const meant = `<div class="row"><div class="cast" style="grid-template-columns: 1fr; max-width: 180px">${people('Lea', 'Max')}</div><div class="box">Counter</div></div>`
-  const note = (style) => `<div class="note"${style}>Open on Sunday?</div><a href="https://example.com">Opening hours</a>`
+  const note = '<div class="note">Open on Sunday?</div><a href="https://example.com">Opening hours</a>'
   const words = (style) => `<p${style}>https://example.com/orders/2026/deliveries/warehouse-north/shelf-0042/parcel-000123456789</p>`
   const code = (style) => `<pre${style}>send_parcel(order, to='north', by='van', on='Monday', note='ring twice')</pre>`
   const look = async (name, html) => {
@@ -185,11 +187,10 @@ test('what the check tells an agent to write mends the board, and a column that 
   }
   const asTold = (found, about) => ` ${found.find((l) => about.test(l))?.match(/style="[^"]+"/)?.[0]}`
 
-  const found = await look('told', meant + teams('') + note('') + words(''))
-  assert.deepEqual(found.filter((l) => /Lea/.test(l)), [])
-  assert.match(found.join('\n'), /"Open on Sunday\?" and "Opening hours" touch\. Put style="\S+ 24px" on the first/)
+  const found = await look('told', meant + teams + note + words(''))
+  assert.deepEqual(found.filter((l) => /Lea|column|touch/.test(l)), [])
   assert.match(found.join('\n'), /The words "https:.+" stick out/)
-  assert.deepEqual(await look('mended', meant + teams(asTold(found, /one column/)) + note(asTold(found, /touch/)) + words(asTold(found, /stick out/))), [])
+  assert.deepEqual(await look('mended', meant + teams + note + words(asTold(found, /stick out/))), [])
   assert.deepEqual(await look('code', code(asTold(await look('code', code('')), /The words "send_parcel.+" stick out/))), [])
 })
 

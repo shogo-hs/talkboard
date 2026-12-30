@@ -1,0 +1,100 @@
+<title>昼の注文40件と配達員5人</title>
+<style>
+  .bags { --d: clamp(17px, 5vw, 28px); width: calc(var(--n) * var(--d)); height: var(--d); background: radial-gradient(circle, var(--c, var(--amber)) 40%, transparent 44%) 0 0 / var(--d) var(--d); }
+  .trip { display: flex; align-items: center; gap: 10px; padding: 5px 0; white-space: nowrap; }
+  .carry { --c: var(--blue); margin: 4px auto; }
+  .map { display: block; width: 100%; max-width: 230px; height: auto; }
+  .map .street { fill: none; stroke: var(--gray-bg); stroke-width: 18; }
+  .map .way { fill: none; stroke: var(--blue); stroke-width: 3; }
+  .map .home { fill: var(--amber); stroke: var(--paper); stroke-width: 2; }
+  .map .shop { fill: var(--ink); }
+  .map text { fill: var(--ink); font-size: 12px; }
+  .plan { margin: 22px 0 0; }
+  .plan p { margin: 0 0 6px; }
+  .melt { position: relative; display: flex; align-items: flex-end; box-sizing: border-box; height: 112px; padding-bottom: 12px; background: linear-gradient(to right, var(--line) 1px, transparent 1px) 0 0 / 25% 100%; border-right: 1px solid var(--line); }
+  .melt b { box-sizing: border-box; flex: none; width: calc(var(--w) * 1%); height: calc(var(--n) * 3px); display: flex; align-items: center; justify-content: center; background: var(--amber-bg); border-top: 3px solid var(--amber); color: var(--ink); white-space: nowrap; }
+  .melt::after { content: ""; position: absolute; left: 0; bottom: 0; width: var(--end); height: 12px; background: var(--blue); }
+  .melt em { position: absolute; left: var(--end); bottom: 52px; translate: -100%; padding-right: 5px; font-style: normal; font-weight: 700; color: var(--blue); }
+  .hours { position: relative; height: 26px; margin-top: 6px; color: var(--soft); }
+  .hours span { position: absolute; left: var(--at); translate: -50%; }
+  .hours span:first-child { translate: 0; }
+  .hours span:last-child { translate: -100%; }
+</style>
+
+<h1>40件のうち30件が店で待つ。まず通りごとにまとめれば、人を増やさず32分早く終わる</h1>
+<p>数字はすべて説明用の仮の値です。40件が12:00に一度に入り、1往復に20分かかるとします。</p>
+
+<div class="row">
+  <div class="group" id="pile" data-tone="amber">
+    <h3>店に積まれたままの30件</h3>
+    <div class="trip" id="trip2"><div class="bags" style="--n: 10"></div>12:20 発</div>
+    <div class="trip" id="trip3"><div class="bags" style="--n: 10"></div>12:40 発</div>
+    <div class="trip" id="trip4"><div class="bags" style="--n: 10"></div><b>13:00 発</b></div>
+    <p>丸1つが注文1件。最後の10件は、店を出るまでに1時間待つ。</p>
+  </div>
+  <div class="group" id="out">
+    <h3>12:00に出られるのは10件</h3>
+    <div class="cast">
+      <div id="courier1" pic="courier"><div class="bags carry" style="--n: 2"></div>1人目</div>
+      <div id="courier2" pic="courier"><div class="bags carry" style="--n: 2"></div>2人目</div>
+      <div id="courier3" pic="courier"><div class="bags carry" style="--n: 2"></div>3人目</div>
+      <div id="courier4" pic="courier"><div class="bags carry" style="--n: 2"></div>4人目</div>
+      <div id="courier5" pic="courier"><div class="bags carry" style="--n: 2"></div>5人目</div>
+    </div>
+  </div>
+</div>
+
+<h2>2つの案は、変える所が違う</h2>
+<div class="row top">
+  <div class="group" id="more">
+    <h3>A 配達員を増やす</h3>
+    <div pic="courier" count="10" id="ten"><strong>5人 → 10人</strong></div>
+    <p>一度に20件出られる。1往復は20分のまま。</p>
+  </div>
+  <div class="group" id="batch" data-tone="green">
+    <h3>B 同じ通りの2件を1人に渡す</h3>
+    <div class="row tight">
+      <div id="route-now">
+        <svg class="map" viewBox="0 0 170 124" role="img" aria-label="離れた2つの通りを回る長い道のり">
+          <path class="street" d="M20 20H160M20 104H160M20 20V104M140 20V104"/>
+          <path class="way" d="M20 62V20H140V104H20V62"/>
+          <circle class="home" cx="90" cy="20" r="9"/><circle class="home" cx="90" cy="104" r="9"/>
+          <rect class="shop" x="11" y="53" width="18" height="18"/><text x="35" y="66">店</text>
+        </svg>
+        いま：別々の通りへ<br><b>1往復20分</b>
+      </div>
+      <div id="route-batch">
+        <svg class="map" viewBox="0 0 170 124" role="img" aria-label="1つの通りだけを往復する短い道のり">
+          <path class="street" d="M20 20H160M20 104H160M20 20V104M140 20V104"/>
+          <path class="way" d="M17 62V17H103V23H23V62"/>
+          <circle class="home" cx="65" cy="20" r="9"/><circle class="home" cx="100" cy="20" r="9"/>
+          <rect class="shop" x="11" y="53" width="18" height="18"/><text x="35" y="66">店</text>
+        </svg>
+        B：1つの通りだけ<br><b>1往復12分</b>
+      </div>
+    </div>
+    <p>5人のまま、持つのも2件のまま。道のりが短くなる。</p>
+  </div>
+</div>
+
+<h2>店の山が消えるまで</h2>
+<p><b style="color: var(--amber)">山の高さ</b>は店で待つ件数、<b style="color: var(--blue)">下の線</b>は全員が配り終えて戻るまでの時間。</p>
+
+<div class="plan" id="melt-now">
+  <p><strong>いま</strong>　5人で4往復</p>
+  <div class="melt" style="--end: 100%"><b style="--w: 25; --n: 30">30件</b><b style="--w: 25; --n: 20">20件</b><b style="--w: 25; --n: 10">10件</b><em>13:20</em></div>
+</div>
+<div class="plan" id="melt-more">
+  <p><strong>A 増やす</strong>　10人で2往復。いちばん早いが、5人分の人件費が増える</p>
+  <div class="melt" style="--end: 50%"><b style="--w: 25; --n: 20">20件</b><em>12:40</em></div>
+</div>
+<div class="plan" id="melt-batch">
+  <p><strong>B まとめる</strong>　5人で4往復。最初の山は30件のままだが、早く減る。注文を通りごとに分ける手間が増える</p>
+  <div class="melt" style="--end: 60%"><b style="--w: 15; --n: 30">30件</b><b style="--w: 15; --n: 20">20件</b><b style="--w: 15; --n: 10">10件</b><em>12:48</em></div>
+</div>
+<div class="hours" aria-hidden="true"><span style="--at: 0%">12:00</span><span style="--at: 25%">12:20</span><span style="--at: 50%">12:40</span><span style="--at: 75%">13:00</span><span style="--at: 100%">13:20</span></div>
+
+<div class="row top">
+  <div class="box" id="choice" data-tone="green"><strong>採るなら B</strong>Aとの差は8分だけで、人を増やさずに済む。それでも遅ければ、昼だけ2人足す。7人なら3往復で終わり、12:36に全員戻る。10人に増やすAより早い。</div>
+  <div class="note" id="q-street">Bが効くのは、同じ通りの注文が2件そろうときだけです。実際の昼の注文では、何割がそろいますか？</div>
+</div>

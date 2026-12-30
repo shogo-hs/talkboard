@@ -1,0 +1,89 @@
+<title>パン屋の予約アプリ</title>
+<style>
+  .loaf { display: block; width: 44px; height: 34px; margin: 0 auto; border-radius: 16px 16px 6px 6px; border: 2px solid var(--amber); background: var(--amber-bg); }
+  .loaf.gone { border: 2px dashed var(--line); background: none; }
+  .shelf { display: flex; gap: 8px; align-items: flex-end; padding: 0 8px 6px; border-bottom: 8px solid var(--edge); }
+  .shelf .held { padding: 6px; border: 3px solid var(--red); border-radius: 12px; }
+  .shelfbox { text-align: center; }
+  .shelfbox p { margin: 8px 0 0; }
+  .weak { margin: 16px 0; }
+  .small { color: var(--soft); }
+</style>
+
+<h1>予約は発注まで一本でつながる。穴は「取りに来なかった予約」の消し時</h1>
+<p class="small">あやさんが食パンを1つ、15時受け取りで予約した場合。時刻と個数は説明用の例です。</p>
+
+<div class="row">
+  <div id="aya" pic="woman happy"><strong>あやさん</strong>アプリで予約</div>
+  <div id="service" pic="server"><strong>予約サービス</strong>在庫を確かめる</div>
+  <div id="orders" pic="database"><strong>予約の記録</strong>ここに保存</div>
+  <div id="screen" pic="worker laptop"><strong>店の画面</strong>見て取り置く</div>
+  <div id="purchase" pic="doc clock"><strong>夜の発注</strong>1日分をまとめて</div>
+</div>
+<tb-link from="aya" to="service">食パン1つ</tb-link>
+<tb-link from="service" to="orders">在庫あり</tb-link>
+<tb-link from="orders" to="screen">15時の予約</tb-link>
+<tb-link from="screen" to="purchase" does="slow">夜に</tb-link>
+
+<h2>あやさんが来ないと、最後の1つが売れないまま残る</h2>
+<div class="row">
+  <div id="noshow" pic="woman faint"><strong>あやさん</strong>15時に来なかった</div>
+  <div class="shelfbox" id="shelf">
+    <div class="shelf">
+      <i class="loaf gone"></i><i class="loaf gone"></i><i class="loaf gone"></i><i class="loaf gone"></i>
+      <div class="held" id="held"><i class="loaf"></i></div>
+    </div>
+    <p>4つは売れた。<b style="color: var(--red)">1つは取り置きのまま</b></p>
+  </div>
+  <div id="next" pic="man worry"><tb-say>そこにあるのに？</tb-say><strong>次のお客さん</strong>買えずに帰る</div>
+</div>
+<tb-link from="next" to="shelf" does="stopped"></tb-link>
+
+<h2>いつ消すかで、また売れる時間と発注の数が変わる</h2>
+<tb-lanes arrows ticks="15時 16時 17時 18時 19時 20時 21時 22時" now="6 夜の発注">
+  <div><b>A 2時間後</b><span id="a-held" data-tone="amber" style="--from: 0; --to: 2">取り置き</span><span id="a-sell" data-tone="green" style="--from: 2; --to: 4">また売れる</span></div>
+  <div><b>B 閉店時</b><span id="b-held" data-tone="amber" style="--from: 0; --to: 4">取り置き</span></div>
+  <div><b>C 翌朝</b><span id="c-held" data-tone="amber" style="--from: 0; --to: 8">取り置き（翌朝まで続く）</span></div>
+</tb-lanes>
+
+<div class="grid">
+  <div class="box" id="option-a" data-state="undecided"><strong>A 受け取り時刻の2時間後</strong>閉店の19時まで売り直せる。遅れて来た人の分は無いことがある</div>
+  <div class="box" id="option-b" data-state="undecided"><strong>B 閉店時</strong>その日のうちなら遅れても渡せる。パンは売れ残る</div>
+  <div class="box" id="option-c" data-state="undecided"><strong>C 翌朝</strong>店は急がなくてよい。来なかった分まで夜の発注に数えるおそれがある</div>
+</div>
+<div class="note" id="q-expire"><strong>いつ消しますか？</strong> おすすめは A。消す30分前にアプリで知らせ、記録は「来なかった」として残すと、遅れる人の困りごとも減らせます。</div>
+
+<h2>ほかに弱いのは、次へ渡すところの3か所</h2>
+<p class="small">聞いた流れから考えた、起こりうる失敗です。実際の作りはまだ確かめていません。</p>
+
+<div class="group weak" id="weak-double">
+  <h3>最後の1つを、2人が同時に予約できてしまう</h3>
+  <div class="row">
+    <div id="first" pic="woman happy"><tb-say>予約できた</tb-say><strong>あやさん</strong></div>
+    <div id="last-loaf" class="shelfbox"><i class="loaf"></i>残り1つ</div>
+    <div id="second" pic="man happy"><tb-say>予約できた</tb-say><strong>別のお客さん</strong></div>
+    <div class="box" id="fix-double"><strong>防ぎ方</strong>在庫の確認と保存を、切り離せない1回の処理にする</div>
+  </div>
+</div>
+<tb-link from="first" to="last-loaf"></tb-link>
+<tb-link from="second" to="last-loaf" data-tone="red"></tb-link>
+
+<div class="group weak" id="weak-screen">
+  <h3>保存はできたのに、店の画面に出ない</h3>
+  <div class="row">
+    <div id="saved" pic="database"><strong>予約の記録</strong>予約はある</div>
+    <div id="unaware" pic="worker laptop"><tb-say>予約は無いね</tb-say><strong>店の画面</strong>取り置かれない</div>
+    <div class="box" id="fix-screen"><strong>防ぎ方</strong>画面が記録を定期的に読み直し、つながらないときは大きく表示する</div>
+  </div>
+</div>
+<tb-link from="saved" to="unaware" does="lost" data-tone="red">通信切れ</tb-link>
+
+<div class="group weak" id="weak-purchase">
+  <h3>夜1回の発注が失敗すると、翌日の分がまるごと届かない</h3>
+  <div class="row">
+    <div id="night" pic="doc clock"><strong>夜の発注</strong>送るのは1回だけ</div>
+    <div id="morning" pic="worker worry"><tb-say>材料が来ない</tb-say><strong>翌朝の店</strong>朝まで気づかない</div>
+    <div class="box" id="fix-purchase"><strong>防ぎ方</strong>届いたか確かめて送り直し、だめならその夜のうちに店へ知らせる</div>
+  </div>
+</div>
+<tb-link from="night" to="morning" does="lost" data-tone="red">送信失敗</tb-link>

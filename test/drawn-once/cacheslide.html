@@ -1,0 +1,76 @@
+<title>答えを手元に置くと待ち時間が短くなる：スライド2案</title>
+<style>
+  .fig-a { display: flex; gap: 20px; align-items: stretch; }
+  .fig-a > .group { flex: 1 1 0; min-width: 0; margin: 0; }
+  .fig-a h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 12px; }
+  .fig-a h3 b { font-size: 40px; line-height: 1; color: #5b6675; }
+  .fig-a h3 b.hot { color: #c2500a; }
+  .trio { display: flex; justify-content: space-between; align-items: flex-start; }
+  .trio > div { width: 104px; text-align: center; }
+
+  .fig-b { display: grid; grid-template-columns: 120px 1fr; column-gap: 16px; row-gap: 14px; align-items: center; }
+  .fig-b .who { text-align: center; }
+  .track { position: relative; height: 72px; }
+  .track > div { position: absolute; top: 0; bottom: 0; box-sizing: border-box; display: flex; align-items: center; }
+  .track .long { left: 0; width: 100%; background: #5b6675; color: #fff; padding: 0 18px; gap: 16px; border-radius: 4px; }
+  .track .short { left: 0; width: 6.667%; background: #c2500a; border-radius: 4px 0 0 4px; }
+  .track .gone { left: 6.667%; width: 93.333%; border: 2px dashed #a3abb6; border-left: 0; border-radius: 0 4px 4px 0; padding: 0 18px; gap: 24px; color: #5b6675; }
+  .track b { font-size: 40px; line-height: 1; white-space: nowrap; }
+  .track .gone b { color: #c2500a; }
+  .axis { position: relative; height: 26px; border-top: 2px solid #a3abb6; font-size: 14px; color: #5b6675; }
+  .axis span { position: absolute; top: 4px; left: var(--at); translate: -50%; white-space: nowrap; }
+  .axis span:first-child { translate: 0; }
+  .axis span:last-child { translate: -100%; }
+</style>
+
+<tb-slide id="a" name="A  取りに行く往復が消える場面：なぜ早くなるかが分かる">
+  <small>問い合わせの待ち時間を短くする</small>
+  <h2>よくある質問の答えを手元に置くと、3秒待ちが0.2秒に（例）</h2>
+  <div class="fig-a">
+    <div class="group" id="a-before">
+      <h3><span>答えが手元に無い</span><b>3秒</b></h3>
+      <div class="trio">
+        <div id="a-customer1" pic="customer worry"><strong>お客さん</strong><br>待っている</div>
+        <div id="a-desk1" pic="support"><strong>窓口</strong><br>毎回調べる</div>
+        <div id="a-store1" pic="database"><strong>資料庫</strong><br>答えは奥</div>
+      </div>
+    </div>
+    <div class="group" id="a-after">
+      <h3><span>答えが手元にある</span><b class="hot">0.2秒</b></h3>
+      <div class="trio">
+        <div id="a-customer2" pic="customer happy"><strong>お客さん</strong><br>すぐ分かる</div>
+        <div id="a-desk2" pic="support doc"><strong>窓口</strong><br>答えを持つ</div>
+        <div id="a-store2" pic="database faint"><strong>資料庫</strong><br>行かずに済む</div>
+      </div>
+    </div>
+  </div>
+  <tb-link from="a-customer1" to="a-desk1" does="reply"></tb-link>
+  <tb-link from="a-desk1" to="a-store1" does="reply"></tb-link>
+  <tb-link from="a-customer2" to="a-desk2" does="reply"></tb-link>
+  <tb-band>
+    <div id="a-keep1" icon="clock"><strong>取りに行く往復が消える</strong>短くなるのは調べる時間</div>
+    <div id="a-keep2" icon="star"><strong>よくある質問だけ置く</strong>ほかの質問は今までどおり調べる</div>
+    <div id="a-keep3" icon="repeat"><strong>元が変われば手元も直す</strong>古い答えを返さないため</div>
+  </tb-band>
+  <small id="a-source">出所：説明のために置いた仮の数字（3秒、0.2秒）。実測ではない。</small>
+</tb-slide>
+
+<tb-slide id="b" name="B  待つ長さを同じ目盛りで比べる：差が一目で分かるので、こちらがおすすめ">
+  <small>問い合わせの待ち時間を短くする</small>
+  <h2>よくある質問の答えを手元に置くと、3秒待ちが0.2秒に（例）</h2>
+  <h3>質問してから答えが返るまでの時間</h3>
+  <div class="fig-b">
+    <div class="who" id="b-customer1" pic="customer worry"><strong>毎回調べる</strong></div>
+    <div class="track" id="b-before"><div class="long"><b>3秒</b><span>ずっと待っている</span></div></div>
+    <div class="who" id="b-customer2" pic="customer happy"><strong>手元に置く</strong></div>
+    <div class="track" id="b-after"><div class="short"></div><div class="gone" id="b-gone"><b>0.2秒</b><span>点線は、待たなくてよくなった2.8秒</span></div></div>
+    <div></div>
+    <div class="axis"><span style="--at: 0%">0秒</span><span style="--at: 33.333%">1秒</span><span style="--at: 66.667%">2秒</span><span style="--at: 100%">3秒</span></div>
+  </div>
+  <tb-band>
+    <div id="b-keep1" icon="clock"><strong>待ち時間は15分の1</strong>調べに行く時間が要らなくなる</div>
+    <div id="b-keep2" icon="star"><strong>よくある質問だけ置く</strong>ほかの質問は今までどおり調べる</div>
+    <div id="b-keep3" icon="repeat"><strong>元が変われば手元も直す</strong>古い答えを返さないため</div>
+  </tb-band>
+  <small id="b-source">出所：説明のために置いた仮の数字（3秒、0.2秒）。実測ではない。</small>
+</tb-slide>
