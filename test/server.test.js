@@ -172,6 +172,9 @@ test('text travels compressed to whoever can read it, and arrives unchanged', as
     }
   }
   assert.equal((await call('/assets/board.js', { headers: { 'accept-encoding': 'gzip;q=0' } })).headers['content-encoding'], undefined, 'refused by the caller')
+  await call('/api/boards/short', { method: 'PUT', body: { source: '注文を受け付ける'.repeat(60) } })
+  assert.equal((await call('/api/boards/short/source', { headers: { 'accept-encoding': 'gzip' } })).headers['content-encoding'], 'gzip', '480 letters of three bytes each are more than 1000 bytes')
+  assert.equal((await call('/api/health', { headers: { 'accept-encoding': 'gzip' } })).headers['content-encoding'], undefined, 'too short to gain from it')
   const font = (await call('/assets/fonts.css')).text.match(/[\w.-]+\.woff2/)[0]
   assert.equal((await call(`/assets/${font}`, { headers: { 'accept-encoding': 'gzip' } })).headers['content-encoding'], undefined, 'a font is compressed already')
 })

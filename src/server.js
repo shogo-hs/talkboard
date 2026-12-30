@@ -34,7 +34,7 @@ const takesGzip = (req) => /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/i.test(req.hea
 function send(res, status, headers, body, zip = gzipSync) {
   if (TEXT.test(headers['content-type'])) {
     headers = { ...headers, vary: 'accept-encoding' }
-    if (body.length > 1000 && takesGzip(res.req)) {
+    if (Buffer.byteLength(body) > 1000 && takesGzip(res.req)) {
       headers['content-encoding'] = 'gzip'
       body = zip(body)
     }
