@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { networkInterfaces } from 'node:os'
 import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createGzip, gzipSync } from 'node:zlib'
@@ -11,6 +12,16 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/
 const isLocalAddress = (a) => /^(::1|(::ffff:)?127\.)/.test(a ?? '')
+
+/** Where other devices reach a listening server. The bridges of containers and virtual machines end inside this machine. */
+export function elsewhere(server) {
+  const { address, port } = server.address()
+  if (isLocalAddress(address)) return []
+  const hosts = /^(0\.0\.0\.0|::)$/.test(address)
+    ? Object.entries(networkInterfaces()).flatMap(([name, list]) => /^(docker|br-|veth|virbr)/.test(name) ? [] : list.filter((a) => a.family === 'IPv4' && !a.internal).map((a) => a.address))
+    : [address.includes(':') ? `[${address}]` : address]
+  return hosts.map((host) => `http://${host}:${port}`)
+}
 
 export function loadKey(dir) {
   if (process.env.TALKBOARD_KEY) return process.env.TALKBOARD_KEY
@@ -193,7 +204,7 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     const old = path.match(/^\/frame\/trash\/([^/]+)$/)?.[1]
     if (old && method === 'GET') return picture(frameHtml(store.trashedSource(old), null, undefined, true))
 
-    if (path === '/api/health' && method === 'GET') return json(res, { talkboard: 1, publicUrl: publicUrl ?? null })
+    if (path === '/api/health' && method === 'GET') return json(res, { talkboard: 1, publicUrl: publicUrl ?? null, elsewhere: elsewhere(server) })
     if (path === '/api/wait' && method === 'GET') return wait(req, res, url)
     if (path === '/api/comments' && method === 'GET') return json(res, { threads: store.look(url.searchParams.getAll('board'), url.searchParams.has('all')) })
     if (path === '/api/events' && method === 'GET') {
