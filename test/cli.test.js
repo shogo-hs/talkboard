@@ -135,6 +135,12 @@ test('the check says what came out in another arrangement than it was written fo
   assert.match(bad.join('\n'), /\(pc\) The 3 things in the \.cast with "Finn" stand in one column\. Put style="min-width: min\(100%, 376px\)" on "Queue"/)
   assert.match(bad.join('\n'), /\(pc, phone\) "Open on Sunday\?" and "Who has the key\?" touch\. Put style="margin-top: 24px" on the second/)
   assert.deepEqual(good, [])
+
+  // Outside a row there is no width to put on a part of it, and a column with room beside it was meant.
+  const grid = (width) => `<div style="display: grid; grid-template-columns: ${width}px 1fr; gap: 20px"><div class="cast">${people('Ivy', 'Jon', 'Kim')}</div><div class="box">Counter</div></div>`
+  const [narrow, wide, meant] = await Promise.all([look('narrow', grid(160)), look('widened', grid(320)), look('meant', `<div class="cast" style="grid-template-columns: 1fr">${people('Lea', 'Max')}</div>`)])
+  assert.match(narrow.join('\n'), /\(pc\) The 3 things in the \.cast with "Ivy" stand in one column\. The place it is in is 160px wide: give it 320px/)
+  assert.deepEqual([wide, meant].flat().filter((l) => l.includes('column')), [])
 })
 
 test('the check sees what sticks out of a phone, and names it', { timeout: 60000 }, async () => {

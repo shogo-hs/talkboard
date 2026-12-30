@@ -467,9 +467,11 @@ function checkLayout(add, screen) {
     }
     for (const cast of root.querySelectorAll('.cast')) {
       const kids = [...cast.children].filter(seen)
-      let part = cast // the thing in the row that is too narrow: the cast itself, or the group around it
-      while (part.parentElement !== root && !part.parentElement.matches('.row')) part = part.parentElement
-      if (kids.length > 1 && kids.every((k, i) => !i || at(k).top >= at(kids[i - 1]).bottom)) add('column', `The ${kids.length} things in the .cast with "${labelOf(kids[0])}" stand in one column. Put style="min-width: min(100%, ${Math.min(kids.length, 5) * 112 + 40}px)" on ${part === cast ? 'the .cast' : `"${labelOf(part)}"`}`)
+      if (kids.length < 2 || cast.clientWidth >= 208 || !kids.every((k, i) => !i || at(k).top >= at(kids[i - 1]).bottom)) continue // with room for two (96 + 16 + 96), one column is on purpose
+      const wide = Math.min(kids.length, 5) * 112
+      let part = cast.closest('.row') && cast // the thing in the row that is too narrow: the cast itself, or the group around it
+      while (part && !part.parentElement.matches('.row')) part = part.parentElement
+      add('column', `The ${kids.length} things in the .cast with "${labelOf(kids[0])}" stand in one column. ${part ? `Put style="min-width: min(100%, ${wide + 40}px)" on ${part === cast ? 'the .cast' : `"${labelOf(part)}"`}` : `The place it is in is ${cast.clientWidth}px wide: give it ${wide - 16}px`}`)
     }
   }
   const PARTS = '.box, .db, .person, .group, .note'
