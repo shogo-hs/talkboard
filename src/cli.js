@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { networkInterfaces, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -9,7 +9,7 @@ import { frameHtml, isSlides, readBoard, titleOf } from './frame.js'
 import { picWords, searchPics } from '../board/pics.js'
 import { searchIcons } from './icons.js'
 import { look } from './look.js'
-import { createTalkboard, loadKey } from './server.js'
+import { createTalkboard, elsewhere, loadKey } from './server.js'
 import { home, toSlug } from './store.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -68,16 +68,18 @@ async function call(path, { method = 'GET', body, signal } = {}) {
 
 const alive = async () => {
   try {
-    return Boolean((await call('/api/health', { signal: AbortSignal.timeout(3000) })).talkboard)
+    const health = await call('/api/health', { signal: AbortSignal.timeout(3000) })
+    return health.talkboard ? health : null
   } catch (e) {
     if (e instanceof Stop) throw e
-    return false
+    return null
   }
 }
 
-/** Starts a local server when none is running. A server given by TALKBOARD_URL is never started. */
+/** What the server says about itself. Starts a local one when none is running. A server given by TALKBOARD_URL is never started. */
 async function ready() {
-  if (await alive()) return
+  let health = await alive()
+  if (health) return health
   const { base, remote } = target()
   if (remote) throw new Stop(`No talkboard answers at ${base}`)
   mkdirSync(home(), { recursive: true, mode: 0o700 })
@@ -86,12 +88,17 @@ async function ready() {
   closeSync(out)
   for (let i = 0; i < 50; i++) {
     await sleep(100)
-    if (await alive()) return
+    if ((health = await alive())) return health
   }
   throw new Stop(`The server did not start; see ${log}`)
 }
 
-const addressOf = (board) => (board.url.startsWith('/') ? target().base + board.url : board.url)
+/** Where a board opens: with a server that listens on the network, on this machine and on another device. */
+function addressOf(board, health) {
+  if (!board.url.startsWith('/')) return board.url
+  const { base } = target(), others = (health.elsewhere ?? []).filter((a) => a !== base)
+  return base + board.url + (others.length ? `\n  on another device: ${others.map((a) => a + board.url).join(' or ')}` : '')
+}
 
 // ---------------------------------------------------------------- checking a board before anyone sees it
 
@@ -164,9 +171,9 @@ const commands = {
       const errors = await report(source, slug, { dark: o.dark, optional: true })
       if (errors.length && !o.force) throw new Stop('Not published because of the errors above (--force publishes anyway)')
     }
-    await ready()
+    const health = await ready()
     const board = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'PUT', body: { source, title: o.title ?? titleOf(source), note: o.note ?? '' } })
-    say(`published ${slug} v${board.versions.at(-1).n}: ${addressOf(board)}`, `Tell the person the address, then run: talkboard wait ${slug}`)
+    say(`published ${slug} v${board.versions.at(-1).n}: ${addressOf(board, health)}`, `Tell the person the address, then run: talkboard wait ${slug}`)
   },
 
   async wait(boards, o) {
@@ -217,9 +224,9 @@ const commands = {
   },
 
   async list() {
-    await ready()
+    const health = await ready()
     const boards = await call('/api/boards')
-    say(boards.length ? boards.map((b) => `${b.slug}  v${b.versions.length}  ${b.open} open  ${b.favorite ? '★ ' : ''}${b.title}\n  ${addressOf(b)}`).join('\n') : 'No boards yet.')
+    say(boards.length ? boards.map((b) => `${b.slug}  v${b.versions.length}  ${b.open} open  ${b.favorite ? '★ ' : ''}${b.title}\n  ${addressOf(b, health)}`).join('\n') : 'No boards yet.')
   },
 
   async rename([slug, ...words]) {
@@ -246,9 +253,9 @@ const commands = {
 
   async restore([name]) {
     if (!name) throw new Stop('Which board? talkboard restore <board>, with a name from talkboard trash')
-    await ready()
+    const health = await ready()
     const board = await call(`/api/trash/${encodeURIComponent(name)}/restore`, { method: 'POST' })
-    say(`restored as ${board.slug}: ${addressOf(board)}`)
+    say(`restored as ${board.slug}: ${addressOf(board, health)}`)
   },
 
   async serve(_, o) {
@@ -259,16 +266,16 @@ const commands = {
     await new Promise((ok, no) => server.once('error', no).listen(port, host, ok)).catch((e) => {
       throw new Stop(e.code === 'EADDRINUSE' ? `Port ${port} is taken; is talkboard already running? Try --port` : e.message)
     })
-    say(`talkboard on ${addresses(host, server.address().port, publicUrl, o['no-key']).join('\n       ')}`)
+    const others = elsewhere(server), here = others.length && !/^(0\.0\.0\.0|::)$/.test(host) ? [] : [`http://127.0.0.1:${server.address().port}/`]
+    say(`talkboard on ${[...here, ...withKey(others, publicUrl, loadKey(home()), o['no-key'])].join('\n       ')}`)
     const stop = () => (server.close(), server.closeAllConnections(), process.exit(0))
     process.once('SIGINT', stop).once('SIGTERM', stop)
     return new Promise(() => {})
   },
 
   async url() {
-    await ready()
-    const { publicUrl } = await call('/api/health')
-    say(...addresses('127.0.0.1', new URL(target().base).port || PORT, publicUrl))
+    const { elsewhere = [], publicUrl } = await ready(), { base, key = loadKey(home()) } = target()
+    say(`${base}/`, ...withKey(elsewhere, publicUrl, key))
   },
 
   icons(words) {
@@ -290,12 +297,10 @@ const commands = {
   },
 }
 
-function addresses(host, port, publicUrl, open) {
-  const key = `/?key=${loadKey(home())}`
-  const out = [`http://127.0.0.1:${port}/`]
-  if (/^(0\.0\.0\.0|::)$/.test(host)) for (const list of Object.values(networkInterfaces())) for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) out.push(`http://${a.address}:${port}${key}`)
-  else if (!/^(127\.|localhost|::1)/.test(host)) out.push(`http://${host}:${port}${key}`)
-  if (publicUrl) out.push(publicUrl.replace(/\/$/, '') + (open ? '/' : key))
+/** The addresses for other devices, which have to show the key once. */
+function withKey(others, publicUrl, key, open) {
+  const out = others.map((a) => `${a}/?key=${key}`)
+  if (publicUrl) out.push(`${publicUrl.replace(/\/$/, '')}/${open ? '' : `?key=${key}`}`)
   return out
 }
 
