@@ -1,8 +1,9 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 import { frameHtml, policy } from './frame.js'
 import { Refused, Store } from './store.js'
 
@@ -24,6 +25,30 @@ export function loadKey(dir) {
 const same = (a, b) => {
   const [x, y] = [Buffer.from(String(a)), Buffer.from(String(b))]
   return x.length === y.length && timingSafeEqual(x, y)
+}
+
+const TEXT = /^text\/|json|svg/
+const takesGzip = (req) => /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/i.test(req.headers['accept-encoding'] ?? '')
+
+/** Sends a whole answer, text compressed: on a phone's connection, the size is most of the wait. */
+function send(res, status, headers, body, zip = gzipSync) {
+  if (TEXT.test(headers['content-type'])) {
+    headers = { ...headers, vary: 'accept-encoding' }
+    if (body.length > 1000 && takesGzip(res.req)) {
+      headers['content-encoding'] = 'gzip'
+      body = zip(body)
+    }
+  }
+  res.writeHead(status, headers)
+  res.end(body)
+}
+
+const kept = new Map()
+/** The compressed form of a file of the package, made once. An update can keep the date of a file, but not its ctime. */
+function zippedFile(path, body) {
+  const { ctimeMs } = statSync(path)
+  if (kept.get(path)?.ctimeMs !== ctimeMs) kept.set(path, { ctimeMs, zipped: gzipSync(body) })
+  return kept.get(path).zipped
 }
 
 async function body(req) {
@@ -78,13 +103,11 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
   }
 
   const json = (res, value, status = 200) => {
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-    res.end(JSON.stringify(value))
+    send(res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, JSON.stringify(value))
   }
   const file = (res, path, headers = {}) => {
     if (!existsSync(path)) throw new Refused(404, 'Not found')
-    res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', ...headers })
-    res.end(readFileSync(path))
+    send(res, 200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', ...headers }, readFileSync(path), (body) => zippedFile(path, body))
   }
   const view = (b) => ({ ...b, watched: watched(b.slug), url: `${publicUrl?.replace(/\/$/, '') ?? ''}/${encodeURIComponent(b.slug)}` })
 
@@ -150,8 +173,7 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     }
 
     const picture = (html) => {
-      res.writeHead(200, { 'content-type': TYPES['.html'], 'content-security-policy': `${policy(`${req.headers.host}/assets/`)}; sandbox allow-scripts allow-popups`, 'referrer-policy': 'no-referrer', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
-      res.end(html)
+      send(res, 200, { 'content-type': TYPES['.html'], 'content-security-policy': `${policy(`${req.headers.host}/assets/`)}; sandbox allow-scripts allow-popups`, 'referrer-policy': 'no-referrer', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }, html)
     }
     const frame = path.match(/^\/frame\/([^/]+)\/(\d+)$/)
     if (frame && method === 'GET') {
@@ -192,8 +214,8 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
         return emit(slug)
       }
       if (method === 'GET' && rest === 'source') {
-        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' })
-        return res.end(store.source(slug, id ? Number(id) : store.get(slug).versions.at(-1).n))
+        const source = store.source(slug, id ? Number(id) : store.get(slug).versions.at(-1).n)
+        return send(res, 200, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }, source)
       }
       const act = {
         'PUT ': (b) => store.show(slug, b),

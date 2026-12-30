@@ -4,6 +4,7 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { gunzipSync } from 'node:zlib'
 import { createTalkboard } from '../src/server.js'
 
 const PUBLIC = 'https://talkboard.example.com'
@@ -17,9 +18,10 @@ async function start(t, options = {}) {
   /** node:http, because fetch refuses to send a made-up Host. */
   const call = (path, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, no) => {
     const req = request({ port, path, method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers } }, async (res) => {
-      let text = ''
-      for await (const part of res) text += part
-      ok({ status: res.statusCode, headers: res.headers, text, json: () => JSON.parse(text) })
+      const parts = []
+      for await (const part of res) parts.push(part)
+      const bytes = Buffer.concat(parts), text = bytes.toString()
+      ok({ status: res.statusCode, headers: res.headers, bytes, text, json: () => JSON.parse(text) })
     })
     req.on('error', no).end(typeof body === 'string' ? body : body && JSON.stringify(body))
   })
@@ -150,4 +152,26 @@ test('the trash deletes a board for good after three days, and nothing else', as
   assert.equal((await call('/api/trash/young/restore', { method: 'POST', headers: { origin: 'https://evil.example' } })).status, 403)
   assert.equal((await call('/api/trash/young/restore', { method: 'POST' })).status, 200)
   assert.ok(store.has('young'))
+})
+
+test('text travels compressed to whoever can read it, and arrives unchanged', async (t) => {
+  const { call } = await start(t)
+  const source = `<h1>Orders</h1>${'<p>注文を受け付ける</p>'.repeat(500)}`
+  await call('/api/boards/orders', { method: 'PUT', body: { source, title: 'x'.repeat(100) } })
+  for (let i = 0; i < 20; i++) await call('/api/boards/orders/comments', { method: 'POST', body: { comments: [{ text: 'Where does the order go after the payment?' }] } })
+  for (const path of ['/assets/board.js', '/assets/board.css', '/assets/fonts.css', '/frame/orders/1', '/api/boards/orders', '/api/boards/orders/source']) {
+    const plain = await call(path)
+    assert.equal(plain.headers['content-encoding'], undefined, `${path}: not asked for`)
+    for (const turn of ['first', 'again']) {
+      const small = await call(path, { headers: { 'accept-encoding': 'gzip, deflate, br' } })
+      assert.ok(small.bytes.length < plain.bytes.length / 2, `${path}, ${turn}: ${small.bytes.length} of ${plain.bytes.length} bytes`)
+      assert.equal(small.headers['content-encoding'], 'gzip')
+      assert.equal(small.headers.vary, 'accept-encoding')
+      assert.equal(small.headers['content-security-policy'], plain.headers['content-security-policy'])
+      assert.ok(gunzipSync(small.bytes).equals(plain.bytes), path)
+    }
+  }
+  assert.equal((await call('/assets/board.js', { headers: { 'accept-encoding': 'gzip;q=0' } })).headers['content-encoding'], undefined, 'refused by the caller')
+  const font = (await call('/assets/fonts.css')).text.match(/[\w.-]+\.woff2/)[0]
+  assert.equal((await call(`/assets/${font}`, { headers: { 'accept-encoding': 'gzip' } })).headers['content-encoding'], undefined, 'a font is compressed already')
 })
