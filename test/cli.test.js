@@ -1,8 +1,9 @@
 // The agent's side, as the agent runs it.
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -140,6 +141,52 @@ test('the check sees what sticks out of a phone, and names it', { timeout: 60000
   writeFileSync(join(dir, 'wide.html'), '<h1>Shelves</h1><div class="box" id="shelf" style="width: 600px; max-width: none">A long shelf</div>')
   const { out } = await run('look', 'wide.html')
   assert.match(out, /fix \(phone\) The board is \d+px wide on a 390px screen.*"A long shelf" sticks out/)
+})
+
+const onNetwork = Object.values(networkInterfaces()).flat().some((a) => a.family === 'IPv4' && !a.internal)
+
+test('serve on the network prints only addresses that open on another device', { skip: !onNetwork && 'this machine is on no network' }, async () => {
+  const serve = async (host) => {
+    const server = spawn(process.execPath, [BIN, 'serve', '--host', host, '--port', '0'], { env })
+    try {
+      const [out] = await once(server.stdout, 'data')
+      return await Promise.all(String(out).match(/http\S+/g).map(async (url) => {
+        const { status, headers } = await fetch(url, { redirect: 'manual' })
+        return { url, status, remembered: /^talkboard=/.test(headers.get('set-cookie') ?? '') }
+      }))
+    } finally {
+      server.kill()
+    }
+  }
+  const [here, ...others] = await serve('0.0.0.0')
+  assert.match(here.url, /^http:\/\/127\.0\.0\.1:\d+\/$/)
+  assert.ok(others.length)
+  assert.deepEqual(others.filter((a) => a.url.includes('0.0.0.0') || !a.remembered), [])
+
+  const { hostname } = new URL(others[0].url)
+  assert.deepEqual((await serve(hostname)).map((a) => [new URL(a.url).hostname, a.remembered]), [[hostname, true]])
+})
+
+test('url and show give the address for another device while the server is on the network', { skip: !onNetwork && 'this machine is on no network' }, async (t) => {
+  const { server } = createTalkboard({ dir })
+  await new Promise((r) => server.listen(0, '0.0.0.0', r))
+  const url = env.TALKBOARD_URL
+  t.after(() => (env.TALKBOARD_URL = url, server.close(), server.closeAllConnections()))
+  env.TALKBOARD_URL = `http://127.0.0.1:${server.address().port}`
+
+  const [here, first] = (await run('url')).out.trim().split('\n')
+  assert.equal(here, `${env.TALKBOARD_URL}/`)
+  assert.match(first ?? 'no address for another device', /^http:.+\/\?key=/)
+  const cookie = (await fetch(first, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0]
+
+  writeFileSync(join(dir, 'route.html'), '<h1>Route</h1>')
+  const { out } = await run('show', 'route.html', '--no-look')
+  const [, there] = out.match(/^published route v1: http:\/\/127\S+\/route\n {2}on another device: (\S+)/) ?? []
+  assert.equal(new URL(there).host, new URL(first).host)
+  assert.doesNotMatch(out, /key=/)
+  assert.equal((await fetch(there)).status, 401)
+  assert.equal((await fetch(there, { headers: { cookie } })).status, 200)
+  assert.match((await run('list')).out, /^route .*\n {2}http:\S+\/route\n {2}on another device: \S+\/route/m)
 })
 
 test('mistakes are explained in one line', async () => {
