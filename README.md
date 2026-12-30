@@ -173,7 +173,9 @@ tailscale serve --bg --https=8456 http://127.0.0.1:4870
 talkboard serve --public-url https://<machine>.<tailnet>.ts.net:8456
 ```
 
-`serve` prints addresses that end in `?key=…`. Open one of them on your phone once, and the phone remembers the key; `talkboard url` prints them again. From then on, the address your agent gives you opens on the phone too. On Wi-Fi, `talkboard show` prints two kinds of address: the one that starts with `127.0.0.1` only opens on the same machine, and the phone needs the one after "on another device".
+`serve` prints addresses that end in `?key=…`. Open one of them on your phone once, and the phone remembers the key; `talkboard url` prints them again. From then on, the address your agent gives you opens on the phone too. On Wi-Fi, `talkboard show` prints two kinds of address: the one that starts with `127.0.0.1` only opens on the same machine, and the phone needs the one after "on another device". When there are several, on a machine with both Wi-Fi and a VPN for example, keep to the one you opened with the key: the phone remembers the key for each address separately.
+
+With `--port`, or with one address of this machine as `--host`, the other commands do not find the server by themselves. Set `TALKBOARD_URL` to the first address `serve` prints, for yourself and for your agent.
 
 If the proxy already decides who gets in, `--no-key` drops the key. Then anyone who reaches that address can read and write.
 

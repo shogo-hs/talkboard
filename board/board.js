@@ -465,13 +465,26 @@ function checkLayout(add, screen) {
       const pair = ends.map(([a, b]) => [of(a), of(b)]).find(([a, b]) => a && b && (below(a, b) || below(b, a)))
       if (pair) add('wrap', `The row is too narrow for what is in it: "${labelOf(below(...pair) ? pair[1] : pair[0])}" dropped to the next line, and its arrow runs around the others. Put style="--pic: 88px" on the row if it holds pictures, shorten the words on the arrows, or make two rows`)
     }
-    for (const cast of root.querySelectorAll('.cast')) {
+    const stacked = [...root.querySelectorAll('.cast')].filter((cast) => {
       const kids = [...cast.children].filter(seen)
-      if (kids.length < 2 || cast.clientWidth >= 208 || !kids.every((k, i) => !i || at(k).top >= at(kids[i - 1]).bottom)) continue // with room for two (96 + 16 + 96), one column is on purpose
-      const wide = Math.min(kids.length, 5) * 112
+      // With room for two (96 + 16 + 96), or with columns of its own, one column is on purpose.
+      return kids.length > 1 && cast.clientWidth < 208 && `${cast.computedStyleMap().get('grid-template-columns')}`.includes('auto-fit') && kids.every((k, i) => !i || at(k).top >= at(kids[i - 1]).bottom)
+    })
+    for (const cast of stacked) {
+      const kids = [...cast.children].filter(seen)
       let part = cast.closest('.row') && cast // the thing in the row that is too narrow: the cast itself, or the group around it
       while (part && !part.parentElement.matches('.row')) part = part.parentElement
-      add('column', `The ${kids.length} things in the .cast with "${labelOf(kids[0])}" stand in one column. ${part ? `Put style="min-width: min(100%, ${wide + 40}px)" on ${part === cast ? 'the .cast' : `"${labelOf(part)}"`}` : `The place it is in is ${cast.clientWidth}px wide: give it ${wide - 16}px`}`)
+      let most = Math.min(kids.length, 5), split = ''
+      const row = part?.parentElement
+      if (row && !row.parentElement.closest('.row')) { // a row inside a row grows with what is in it
+        const all = [...row.children].filter(seen), share = all.filter((k) => stacked.some((c) => k.contains(c)))
+        const taken = all.reduce((sum, k) => sum + (share.includes(k) ? 0 : at(k).width), (all.length - 1) * parseFloat(getComputedStyle(row).columnGap))
+        const fit = Math.floor(((row.clientWidth - taken) / share.length - 40) / 112)
+        if (fit < 2) split = 'Make two rows of the row it is in. Then put'
+        most = Math.max(2, Math.min(most, fit))
+      }
+      const wide = most * 112
+      add('column', `The ${kids.length} things in the .cast with "${labelOf(kids[0])}" stand in one column. ${part ? `${split || 'Put'} style="min-width: min(100%, ${wide + 40}px)" on ${part === cast ? 'the .cast' : `"${labelOf(part)}"`}` : `The place it is in is ${cast.clientWidth}px wide: give it ${wide - 16}px`}`)
     }
   }
   const PARTS = '.box, .db, .person, .group, .note'
@@ -481,7 +494,7 @@ function checkLayout(add, screen) {
     if (!b || !(b.matches(PARTS) || a.matches('.note')) || !seen(a) || !seen(b) || getComputedStyle(a.parentElement).display !== 'block') continue
     if ([a, b].some((el) => /absolute|fixed/.test(getComputedStyle(el).position))) continue
     const gap = at(b).top - at(a).bottom
-    if (gap > -1 && gap < 8) add('touch', `"${labelOf(a)}" and "${labelOf(b)}" touch. Put style="margin-top: 24px" on the second`)
+    if (gap > -1 && gap < 8) add('touch', `"${labelOf(a)}" and "${labelOf(b)}" touch. Put ${getComputedStyle(b).display === 'inline' ? 'style="margin-bottom: 24px" on the first' : 'style="margin-top: 24px" on the second'}`)
   }
 }
 
@@ -565,8 +578,11 @@ export function check() {
     }
   }
   if (document.documentElement.scrollWidth > screen + 2) {
-    const past = [...root.querySelectorAll('*')].find((el) => el.getBoundingClientRect().right > screen + 2 && labelOf(el) && !el.closest('.tb-scroll, .mermaid, #tb-lines'))
-    add('wide', `The board is ${document.documentElement.scrollWidth}px wide on a ${screen}px screen, so the whole page scrolls sideways${past ? `. "${labelOf(past)}" sticks out: look for a fixed width, which max-width: 100% would hold back, or for words that cannot break` : ''}`)
+    const loose = (el) => !el.closest('.tb-scroll, .mermaid, #tb-lines')
+    const past = [...root.querySelectorAll('*')].find((el) => el.getBoundingClientRect().right > screen + 2 && labelOf(el) && loose(el))
+    // Words can stick out of a thing that is not too wide itself.
+    const words = !past && texts.find(({ el, r }) => r.right > screen + 2 && loose(el))
+    add('wide', `The board is ${document.documentElement.scrollWidth}px wide on a ${screen}px screen, so the whole page scrolls sideways${past ? `. "${labelOf(past)}" sticks out: look for a fixed width, which max-width: 100% would hold back, or for words that cannot break` : words ? `. The words "${words.text}" stick out of their line. Put style="${/^(pre|nowrap)$/.test(getComputedStyle(words.el).whiteSpace) ? 'white-space: pre-wrap; ' : ''}overflow-wrap: anywhere" on them` : ''}`)
   }
   for (const el of root.querySelectorAll('.tb-scroll, div.mermaid')) {
     if (el.scrollWidth > el.clientWidth * 1.15) add('sideways', `Only the left ${Math.round((el.clientWidth / el.scrollWidth) * 100)}% of a drawing shows on a ${screen}px screen. Boxes with <tb-link> stack to fit; a drawing does not`)

@@ -173,7 +173,8 @@ const commands = {
     }
     const health = await ready()
     const board = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'PUT', body: { source, title: o.title ?? titleOf(source), note: o.note ?? '' } })
-    say(`published ${slug} v${board.versions.at(-1).n}: ${addressOf(board, health)}`, `Tell the person the address, then run: talkboard wait ${slug}`)
+    const address = addressOf(board, health)
+    say(`published ${slug} v${board.versions.at(-1).n}: ${address}`, `Tell the person ${address.includes('\n') ? 'both kinds of address, as the first opens only on this machine' : 'the address'}, then run: talkboard wait ${slug}`)
   },
 
   async wait(boards, o) {
@@ -267,7 +268,8 @@ const commands = {
       throw new Stop(e.code === 'EADDRINUSE' ? `Port ${port} is taken; is talkboard already running? Try --port` : e.message)
     })
     const others = elsewhere(server), here = others.length && !/^(0\.0\.0\.0|::)$/.test(host) ? [] : [`http://127.0.0.1:${server.address().port}/`]
-    say(`talkboard on ${[...here, ...withKey(others, publicUrl, loadKey(home()), o['no-key'])].join('\n       ')}`)
+    const hidden = !process.env.TALKBOARD_URL && (!here.length || port !== PORT)
+    say(`talkboard on ${[...here, ...withKey(others, publicUrl, loadKey(home()), o['no-key'])].join('\n       ')}`, ...(hidden ? ['Other commands do not look there by themselves: set TALKBOARD_URL to the first address above'] : []))
     const stop = () => (server.close(), server.closeAllConnections(), process.exit(0))
     process.once('SIGINT', stop).once('SIGTERM', stop)
     return new Promise(() => {})

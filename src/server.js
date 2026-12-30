@@ -13,12 +13,15 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/
 const isLocalAddress = (a) => /^(::1|(::ffff:)?127\.)/.test(a ?? '')
 
-/** Where other devices reach a listening server. The bridges of containers and virtual machines end inside this machine. */
+/** Networks inside this machine, of containers and virtual machines. Another bridge, such as br-lan, may be the way out. */
+const INSIDE = /^(docker|podman|cni|veth|virbr|vboxnet|vmnet|(lxc|lxd|incus)br|br-[0-9a-f]{12}$|vEthernet \((WSL|Default Switch)|VMware Network Adapter|VirtualBox Host-Only)/
+
+/** Where other devices reach a listening server. */
 export function elsewhere(server) {
   const { address, port } = server.address()
   if (isLocalAddress(address)) return []
   const hosts = /^(0\.0\.0\.0|::)$/.test(address)
-    ? Object.entries(networkInterfaces()).flatMap(([name, list]) => /^(docker|br-|veth|virbr)/.test(name) ? [] : list.filter((a) => a.family === 'IPv4' && !a.internal).map((a) => a.address))
+    ? Object.entries(networkInterfaces()).flatMap(([name, list]) => INSIDE.test(name) ? [] : list.filter((a) => a.family === 'IPv4' && !a.internal).map((a) => a.address))
     : [address.includes(':') ? `[${address}]` : address]
   return hosts.map((host) => `http://${host}:${port}`)
 }
