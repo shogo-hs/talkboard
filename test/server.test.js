@@ -178,3 +178,20 @@ test('text travels compressed to whoever can read it, and arrives unchanged', as
   const font = (await call('/assets/fonts.css')).text.match(/[\w.-]+\.woff2/)[0]
   assert.equal((await call(`/assets/${font}`, { headers: { 'accept-encoding': 'gzip' } })).headers['content-encoding'], undefined, 'a font is compressed already')
 })
+
+test('others are answered while a board of megabytes is compressed', async (t) => {
+  const { call } = await start(t)
+  // Text that shrinks to almost nothing, so that the time goes into compressing and not into sending.
+  const source = '<p>The order waits for its payment, then it is packed.</p>'.repeat(120_000)
+  await call('/api/boards/orders', { method: 'PUT', body: { source } })
+  let arrived = false, answered = 0
+  const board = call('/frame/orders/1?small', { headers: { 'accept-encoding': 'gzip' } }).finally(() => (arrived = true))
+  while (!arrived) {
+    await call('/api/health')
+    if (!arrived) answered++
+  }
+  const { headers, bytes } = await board
+  assert.equal(headers['content-encoding'], 'gzip')
+  assert.ok(gunzipSync(bytes).includes(source), 'the board arrives whole')
+  assert.ok(answered >= 5, `${answered} other answers came while the board was on its way`)
+})

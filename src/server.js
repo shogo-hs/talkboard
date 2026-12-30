@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gzipSync } from 'node:zlib'
+import { createGzip, gzipSync } from 'node:zlib'
 import { frameHtml, policy } from './frame.js'
 import { Refused, Store } from './store.js'
 
@@ -30,13 +30,21 @@ const same = (a, b) => {
 const TEXT = /^text\/|json|svg/
 const takesGzip = (req) => /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/i.test(req.headers['accept-encoding'] ?? '')
 
-/** Sends a whole answer, text compressed: on a phone's connection, the size is most of the wait. */
-function send(res, status, headers, body, zip = gzipSync) {
+/**
+ * Sends a whole answer, text compressed: on a phone's connection, the size is most of the wait.
+ * `zipped` gives a compressed form that is kept. The rest is compressed off the main thread, so a board of megabytes holds up nobody else.
+ */
+function send(res, status, headers, body, zipped) {
   if (TEXT.test(headers['content-type'])) {
     headers = { ...headers, vary: 'accept-encoding' }
     if (Buffer.byteLength(body) > 1000 && takesGzip(res.req)) {
       headers['content-encoding'] = 'gzip'
-      body = zip(body)
+      if (zipped) body = zipped(body)
+      else {
+        const zip = createGzip()
+        zip.pipe(res.writeHead(status, headers))
+        return zip.end(body)
+      }
     }
   }
   res.writeHead(status, headers)
