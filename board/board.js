@@ -301,6 +301,14 @@ function ends(el) {
 /** What stands at an arrow: the thing it carries, and its words. */
 const labelHtml = (link) => (link.hasAttribute('carry') ? drawPic(link.getAttribute('carry')).svg ?? '' : '') + (clean(link.innerHTML) && link.innerHTML)
 
+/** The name of a draft stands above its slide; one of two lines needs more room, or it covers the end of the slide before. */
+function makeRoomForNames() {
+  for (const slide of root.querySelectorAll('tb-slide[name]')) {
+    const high = parseFloat(getComputedStyle(slide, '::before').height)
+    if (high > 40) slide.style.marginTop = `${high + 28}px`
+  }
+}
+
 /** Widens the gaps of a row until the labels of its arrows fit between the boxes, and what happens on the way can be seen. */
 function makeRoom() {
   for (const link of root.querySelectorAll('tb-link:is([does], [flow], [carry])')) {
@@ -445,9 +453,43 @@ function changedKeys() {
 
 // ---------------------------------------------------------------- checks an agent cannot do by eye
 
+/** Things that came out in another arrangement than they were written for: nothing overlaps, and still it has to be drawn again. */
+function checkLayout(add, screen) {
+  const at = (el) => el.getBoundingClientRect(), seen = (el) => at(el).width > 1 && at(el).height > 1
+  if (screen > 640) { // on a phone rows stack on purpose
+    const ends = [...root.querySelectorAll('tb-link')].map((l) => [find(l.getAttribute('from')), find(l.getAttribute('to'))])
+    for (const row of root.querySelectorAll('.row')) {
+      if (getComputedStyle(row).display !== 'flex' || getComputedStyle(row).flexDirection !== 'row') continue
+      const kids = [...row.children].filter(seen), of = (el) => kids.find((k) => k.contains(el))
+      const below = (a, b) => at(b).top >= at(a).bottom
+      const pair = ends.map(([a, b]) => [of(a), of(b)]).find(([a, b]) => a && b && (below(a, b) || below(b, a)))
+      if (pair) add('wrap', `The row is too narrow for what is in it: "${labelOf(below(...pair) ? pair[1] : pair[0])}" dropped to the next line, and its arrow runs around the others. Put style="--pic: 88px" on the row if it holds pictures, shorten the words on the arrows, or make two rows`)
+    }
+    for (const cast of root.querySelectorAll('.cast')) {
+      const kids = [...cast.children].filter(seen)
+      if (kids.length < 2 || cast.clientWidth >= 208 || !kids.every((k, i) => !i || at(k).top >= at(kids[i - 1]).bottom)) continue // with room for two (96 + 16 + 96), one column is on purpose
+      const wide = Math.min(kids.length, 5) * 112
+      let part = cast.closest('.row') && cast // the thing in the row that is too narrow: the cast itself, or the group around it
+      while (part && !part.parentElement.matches('.row')) part = part.parentElement
+      add('column', `The ${kids.length} things in the .cast with "${labelOf(kids[0])}" stand in one column. ${part ? `Put style="min-width: min(100%, ${wide + 40}px)" on ${part === cast ? 'the .cast' : `"${labelOf(part)}"`}` : `The place it is in is ${cast.clientWidth}px wide: give it ${wide - 16}px`}`)
+    }
+  }
+  const PARTS = '.box, .db, .person, .group, .note'
+  for (const a of root.querySelectorAll(PARTS)) {
+    let b = a.nextElementSibling
+    while (b?.matches('tb-link, style')) b = b.nextElementSibling
+    if (!b || !(b.matches(PARTS) || a.matches('.note')) || !seen(a) || !seen(b) || getComputedStyle(a.parentElement).display !== 'block') continue
+    if ([a, b].some((el) => /absolute|fixed/.test(getComputedStyle(el).position))) continue
+    const gap = at(b).top - at(a).bottom
+    if (gap > -1 && gap < 8) add('touch', `"${labelOf(a)}" and "${labelOf(b)}" touch. Put style="margin-top: 24px" on the second`)
+  }
+}
+
 export function check() {
   const found = [...problems]
   const add = (kind, message) => found.push({ kind, level: 'warn', message })
+  // Not innerWidth: on a phone that grows with what sticks out.
+  const screen = document.documentElement.clientWidth
   const origin = root.getBoundingClientRect()
   const texts = []
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -461,7 +503,7 @@ export function check() {
     const svg = el.closest('svg')
     const scale = svg ? Math.abs(el.getScreenCTM?.()?.d ?? svg.getScreenCTM()?.d ?? 1) : 1
     const size = parseFloat(getComputedStyle(el).fontSize) * scale
-    if (rects.length && size < (el.closest('tb-slide') ? 12 : 11)) add('small', `"${short(clean(node.data), 30)}" is only ${size.toFixed(1)}px on a ${el.closest('tb-slide') ? 'slide' : `${innerWidth}px screen`}`)
+    if (rects.length && size < (el.closest('tb-slide') ? 12 : 11)) add('small', `"${short(clean(node.data), 30)}" is only ${size.toFixed(1)}px on a ${el.closest('tb-slide') ? 'slide' : `${screen}px screen`}`)
   }
   const told = new Set()
   for (const [i, a] of texts.entries()) for (const b of texts.slice(i + 1)) {
@@ -485,6 +527,7 @@ export function check() {
     if (source && [...slide.children].some((el) => el !== source && !el.matches('tb-band[side]') && el.getBoundingClientRect().bottom > top + 2)) add('slide', `The source line of slide "${labelOf(slide)}" is covered. Say less above it`)
     if (out > 1) add('slide', `The content of slide "${labelOf(slide)}" goes ${out}px past its edge. Say less, or make two slides`)
   }
+  checkLayout(add, screen)
   const solids = [...root.querySelectorAll('.box, .db, .person')]
   for (const label of root.querySelectorAll('.tb-label')) {
     const l = label.getBoundingClientRect()
@@ -521,12 +564,15 @@ export function check() {
       }
     }
   }
-  if (document.documentElement.scrollWidth > innerWidth + 2) add('wide', `The board is ${document.documentElement.scrollWidth}px wide on a ${innerWidth}px screen, so the whole page scrolls sideways`)
+  if (document.documentElement.scrollWidth > screen + 2) {
+    const past = [...root.querySelectorAll('*')].find((el) => el.getBoundingClientRect().right > screen + 2 && labelOf(el) && !el.closest('.tb-scroll, .mermaid, #tb-lines'))
+    add('wide', `The board is ${document.documentElement.scrollWidth}px wide on a ${screen}px screen, so the whole page scrolls sideways${past ? `. "${labelOf(past)}" sticks out: look for a fixed width, which max-width: 100% would hold back, or for words that cannot break` : ''}`)
+  }
   for (const el of root.querySelectorAll('.tb-scroll, div.mermaid')) {
-    if (el.scrollWidth > el.clientWidth * 1.15) add('sideways', `Only the left ${Math.round((el.clientWidth / el.scrollWidth) * 100)}% of a drawing shows on a ${innerWidth}px screen. Boxes with <tb-link> stack to fit; a drawing does not`)
+    if (el.scrollWidth > el.clientWidth * 1.15) add('sideways', `Only the left ${Math.round((el.clientWidth / el.scrollWidth) * 100)}% of a drawing shows on a ${screen}px screen. Boxes with <tb-link> stack to fit; a drawing does not`)
   }
   for (const t of texts) {
-    if (!t.el.closest('.tb-scroll, .mermaid, #tb-lines') && (t.r.left < -1 || t.r.right > Math.max(innerWidth, document.documentElement.scrollWidth) + 1)) add('cut', `"${t.text}" is cut off at the edge of the screen`)
+    if (!t.el.closest('.tb-scroll, .mermaid, #tb-lines') && (t.r.left < -1 || t.r.right > Math.max(screen, document.documentElement.scrollWidth) + 1)) add('cut', `"${t.text}" is cut off at the edge of the screen`)
   }
   const ids = [...root.querySelectorAll('[id]')].filter((el) => !el.closest('.mermaid, #tb-lines')).map((el) => el.id)
   for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) found.push({ kind: 'id', level: 'error', message: `The id "${id}" is used more than once; comments and arrows need unique ids` })
@@ -618,6 +664,7 @@ await fontsFor([...root.querySelectorAll('tb-chart')])
 keepReadable()
 void root.offsetWidth // words ask for their fonts when they are laid out
 await document.fonts.ready
+makeRoomForNames()
 makeRoom()
 layout(true)
 if (document.fonts.status === 'loading') { // charts add words of their own

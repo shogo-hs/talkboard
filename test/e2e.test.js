@@ -327,6 +327,22 @@ test('slides keep their layout on every screen, and can be pointed at', { timeou
   assert.match(seen[0].problems.join(), /slide "Less is built twice" goes \d+px past its edge.*too wide for its margins|too wide for its margins.*goes \d+px past/)
 })
 
+test('a long name of a draft stays off the slide before it', { timeout: 60000 }, async () => {
+  const slide = (id, name) => `<tb-slide id="${id}" name="${name}"><h2>Parcels wait at the shop</h2><p>x</p><small>Source: made up</small></tb-slide>`
+  talkboard.store.show('names', { source: slide('a', 'A  short') + slide('b', `B  ${'how long each parcel waits at the shop '.repeat(3)}`) + slide('c', 'C  short'), title: 'Names' })
+  const page = await browser.newPage()
+  await page.goto(`${base}/names`)
+  const frame = await (await page.waitForSelector('iframe')).contentFrame()
+  await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+  // From the end of the slide before to the top of the name, which stands 8px above its slide.
+  const [long, short] = await frame.evaluate(() => ['#b', '#c'].map((q) => {
+    const el = document.querySelector(q)
+    return el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom - 8 - parseFloat(getComputedStyle(el, '::before').height)
+  }))
+  assert.ok(long >= 16 && short >= 16, `the names start ${long}px and ${short}px below the slide before`)
+  await page.close()
+})
+
 test('every device shows the same typeface, in bold as well, and the list of boards does without it', { timeout: 60000 }, async () => {
   talkboard.store.show('type', { source: '<h1>図 Order</h1><p id="p">図 Order…</p><pre class="mermaid">flowchart LR\n a[注文を受ける] --> b[Ship]</pre>', title: 'Type' })
   const page = await browser.newPage(SCREENS.phone)
