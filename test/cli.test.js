@@ -55,6 +55,31 @@ test('a comment answered after `comments` does not come again, but words written
   assert.match((await run('wait', 'twice', '--timeout', '1')).out, /One more thing/, 'an answer does not swallow what the agent has not seen')
 })
 
+test('show names the open comments whose mark is gone, once, and says what helps', { timeout: 120000 }, async () => {
+  const draw = async (body) => (writeFileSync(join(dir, 'marks.html'), `<h1>Library</h1>${body}`), (await run('show', 'marks.html')).out)
+  const lost = (out) => out.split('\n').filter((line) => line.includes('has lost its mark')).map((line) => line.match(/marks\/\d+/)[0])
+  const desk = '<div class="box" id="desk">Front desk</div>', list = '<table><tr><td>Kept for 7 days</td></tr><tr><td>Open on Sunday</td></tr></table>'
+  const chart = (rows) => `<tb-chart id="loans" type="bars" title="Loans">day,loans\n${rows}</tb-chart>`
+  await draw(`<div class="row">${desk}<div class="box" id="shelf">Shelf</div></div><tb-link from="desk" to="shelf"></tb-link>${list}${chart('Mon,3\nTue,5')}`)
+  talkboard.store.comment('marks', [
+    { key: '#desk', label: 'Front desk', text: 'Who is there?' }, { key: '~Kept for 7 days', label: 'Kept for 7 days', text: 'Why 7?' }, { key: '#desk>shelf', label: 'desk>shelf', text: 'Who carries it?' },
+    { key: '#loans/Tue', label: 'Tue 5', text: 'Why so many?' }, { key: '~Open on Sunday', label: 'Open on Sunday', text: 'Until when?' }, { key: null, label: '', text: 'Nice' },
+  ])
+  assert.deepEqual(lost(await draw(`<div class="row">${desk}<div class="box" id="shelf">Shelf, by the door</div></div><tb-link from="desk" to="shelf"></tb-link>${list}${chart('Mon,3\nTue,6')}`)), [], 'nothing is said while every mark is there')
+
+  const redrawn = `<div class="row"><div class="box" id="counter">Counter, two people</div><div class="box" id="shelf">Shelf</div></div>${list.replace('7 days', '10 days')}${chart('Mon,3')}`
+  const out = await draw(redrawn)
+  assert.deepEqual(lost(out), ['marks/1', 'marks/2', 'marks/3', 'marks/4'])
+  assert.match(out, /published marks v3/)
+  assert.match(out, /marks\/1 on "Front desk" has lost its mark in this version\. If something here stands for that now, give it id="desk" and show again/)
+  assert.match(out, /marks\/2 on "Kept for 7 days" has lost its mark in this version\. Say in the thread where to look instead/)
+
+  const mended = await draw(redrawn.replace('counter', 'desk'))
+  assert.deepEqual(lost(mended), [], 'what is gone for good is not repeated with every version')
+  await run('reply', 'marks/5', 'Until noon.', '--done')
+  assert.deepEqual(lost(await draw('<div class="box" id="shelf">Shelf</div>')), ['marks/1'], 'the id was given back, and a settled comment needs no mark')
+})
+
 test('pics lists the words, and finds some by meaning', async () => {
   assert.match((await run('pics')).out, /^who: robot .*\n[^]*^tools: .*wrench/m)
   assert.match((await run('pics', 'mail', 'zzz')).out, /^mail: letter\b.*\nzzz: nothing/)
