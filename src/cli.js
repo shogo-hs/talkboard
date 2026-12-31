@@ -122,7 +122,9 @@ async function inspect(source, name, dark) {
   }
 }
 
-/** Prints what the check found. Returns the errors, which stop `show`. */
+const keysOf = (result) => new Set(Object.values(result).flatMap((r) => r.objects.map((o) => o.key)))
+
+/** Prints what the check found. Returns the errors, which stop `show`, and the keys of all that can be pointed at (none when it was not checked). */
 async function report(source, name, { dark, optional }) {
   let result
   try {
@@ -130,7 +132,7 @@ async function report(source, name, { dark, optional }) {
   } catch (e) {
     if (!optional || e.code !== 'NO_BROWSER') throw e.code === 'NO_BROWSER' ? new Stop(e.message) : e
     say(`not checked: ${e.message}`)
-    return []
+    return { errors: [] }
   }
   const problems = Object.entries(result).flatMap(([screen, r]) => r.problems.map((p) => ({ ...p, screen })))
   const lines = new Map()
@@ -138,7 +140,25 @@ async function report(source, name, { dark, optional }) {
   say(...Object.entries(result).flatMap(([screen, r]) => r.files.map((file) => `${screen.padEnd(5)} ${file}`)))
   if (!lines.size) say('No problems measured. Look at the pictures yourself before you rely on that.')
   for (const p of lines.values()) say(`${p.level === 'error' ? 'ERROR' : 'fix'} (${p.screens.join(', ')}) ${p.message}`)
-  return problems.filter((p) => p.level === 'error')
+  return { errors: problems.filter((p) => p.level === 'error'), keys: keysOf(result) }
+}
+
+/** Open threads whose mark was on the version before and is not on this one, each with what to do about it. Said once: the next version is compared with this one. */
+async function lostMarks(board, keys) {
+  const lost = board.threads.filter((t) => !t.done && t.key && !keys.has(t.key)), before = board.versions.at(-2)
+  if (!lost.length || !before) return []
+  let source, had
+  try {
+    source = await call(`/api/boards/${encodeURIComponent(board.slug)}/source/${before.n}`)
+    had = keysOf(await inspect(source, board.slug))
+  } catch {
+    return [] // the new version is published by now: an old one that does not open must not fail the command
+  }
+  return lost.filter((t) => had.has(t.key)).map((t) => {
+    const id = t.key.match(/^#([\p{L}\p{N}_-]+)$/u)?.[1]
+    const written = id && new RegExp(`\\sid\\s*=\\s*(["']?)${id}\\1[\\s/>]`).test(source)
+    return `note: the comment ${board.slug}/${t.id} on "${t.label}" has lost its mark in this version. ${written ? `If something here stands for that now, give it id="${id}" and show again. If nothing does, say` : 'Say'} in the thread where to look instead, unless you did already`
+  })
 }
 
 function load(file) {
@@ -169,14 +189,17 @@ const commands = {
     const source = load(file)
     const slug = toSlug(o.board ?? (file === '-' ? '' : basename(file, extname(file))))
     if (!slug) throw new Stop('Give the board a name: --board <name>')
+    let keys
     if (!o['no-look']) {
-      const errors = await report(source, slug, { dark: o.dark, optional: true })
+      const found = await report(source, slug, { dark: o.dark, optional: true }), { errors } = found
+      keys = found.keys
       if (errors.length && !o.force) throw new Stop('Not published because of the errors above (--force publishes anyway)')
     }
     const health = await ready()
     const board = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'PUT', body: { source, title: o.title ?? titleOf(source), note: o.note ?? '' } })
     const address = addressOf(board, health)
     say(`published ${slug} v${board.versions.at(-1).n}: ${address}`, `Tell the person ${address.includes('\n') ? 'both kinds of address, as the first opens only on this machine' : 'the address'}, then run: talkboard wait ${slug}`)
+    if (keys) for (const line of await lostMarks(board, keys)) say(line)
   },
 
   async wait(boards, o) {
@@ -217,7 +240,7 @@ const commands = {
     const isFile = what === '-' || /\.(html?|svg|mmd|mermaid)$/.test(what ?? '')
     if (!isFile) await ready()
     const source = isFile ? load(what) : await call(`/api/boards/${encodeURIComponent(what ?? '')}/source`)
-    return (await report(source, toSlug(basename(what, extname(what))) || 'board', { dark: o.dark })).length ? 1 : 0
+    return (await report(source, toSlug(basename(what, extname(what))) || 'board', { dark: o.dark })).errors.length ? 1 : 0
   },
 
   async source([slug, version]) {
