@@ -45,6 +45,20 @@ const covered = (page) => page.evaluate(() => [...document.querySelectorAll('tb-
   })
 }))
 
+/** What the room for notes did to the bars that stand, against the same charts without notes. */
+const spoiled = async (noted, bare) => {
+  const [now, before] = await Promise.all([noted, bare].map((page) => page.evaluate(() => [...document.querySelectorAll('tb-chart:is([type="columns"], [type="waterfall"], [type="histogram"])')].map((chart) => {
+    const all = [...chart.querySelectorAll('[data-mark]:not([data-mark^="note: "])')].map((m) => m.querySelector('path, rect').getBoundingClientRect())
+    const base = [...chart.querySelectorAll('.base')].at(-1).getBoundingClientRect().top, { top, bottom } = chart.querySelector('.tb-plot svg').getBoundingClientRect()
+    return { id: chart.id, long: Math.max(...all.map((b) => b.height)), below: all.filter((b) => b.bottom > base + 3).length, out: all.filter((b) => b.top < top - 1 || b.bottom > bottom + 1).length }
+  }))))
+  return now.flatMap(({ id, long, below, out }, i) => [
+    long < before[i].long * 0.49 && `${id}: the longest bar went from ${Math.round(before[i].long)}px to ${Math.round(long)}px`,
+    below !== before[i].below && `${id}: ${below} bars under the base line, not ${before[i].below}`,
+    out > before[i].out && `${id}: ${out} bars leave the drawing`,
+  ].filter(Boolean))
+}
+
 const chart = (id, type, rows, notes, more = '') => `<tb-chart id="${id}" type="${type}" title="${id}"${more}>\n${rows}\n${Object.entries(notes).map(([at, words]) => `<tb-note at="${at}">${words}</tb-note>`).join('\n')}</tb-chart>`
 const YEAR = 'month,Loans\nJan,2100\nFeb,2050\nMar,2400\nApr,2500\nMay,2450\nJun,2300\nJul,1700\nAug,1250\nSep,2200\nOct,2600\nNov,2700\nDec,3300'
 const SHELVES = 'shelf,Books\nNorth,650\nWest,600\nSouth,300\nEast,120'
@@ -80,7 +94,22 @@ test('a note without a free place is reported, and what the report says helps', 
   assert.deepEqual([await said('on loan', 160), await said(words, 260)], [[[], []], [[], []]])
 })
 
-test('104 made-up charts at four widths: no note lies on a bar or a number without a word from the check', { timeout: 180000 }, async () => {
+test('room for a note never squashes the bars that stand, or turns them over: the check speaks instead', { timeout: 60000 }, async () => {
+  const words = 'half of them were out on loan to the school in the north for two weeks', steps = 'step,change\nStart,100\nNew,60\nLost,-40\nBack,20\nEnd,='
+  const minutes = `minutes\n${Array.from({ length: 60 }, (_, i) => 1 + ((i * 7) % 11) + ((i * 5) % 13)).join('\n')}`
+  const low = (on) => [['columns', YEAR, 'Mar', 120], ['waterfall', steps, 'Lost', 130], ['columns', YEAR, 'Mar', 100], ['waterfall', steps, 'Lost', 100], ['histogram', minutes, '10–12', 120]]
+    .map(([type, rows, at, height], i) => chart(`low${i}`, type, rows, on ? { [at]: words } : {}, ` height="${height}"`)).join('')
+  const slide = (on) => `<tb-slide><h2>Loans</h2>${['Mar', 'Dec', 'Jun'].map((at, i) => chart(`slide${i}`, 'columns', YEAR, on ? { [at]: 'closed for 9 days' } : {})).join('')}</tb-slide>`
+  for (const [name, screen] of Object.entries(SCREENS)) for (const source of [low, slide]) {
+    const [noted, bare] = [await open('noted', source(true), screen), await open('plain', source(false), screen)]
+    assert.deepEqual([name, ...await spoiled(noted, bare)], [name])
+    const told = (await problems(noted)).join('\n')
+    assert.deepEqual((await covered(noted)).filter((c) => !told.includes(`Chart "${c.split(':')[0]}": the words of <tb-note`)), [])
+    await Promise.all([noted.close(), bare.close()])
+  }
+})
+
+test('104 made-up charts at four widths: no note lies on a bar or a number without a word from the check, and the bars keep their length', { timeout: 180000 }, async () => {
   let seed = 7
   const next = (n) => (seed = (seed * 48271) % 2147483647) % n // the same charts every time
   const between = (a, b) => a + next(b - a + 1), some = (n, f) => Array.from({ length: n }, (_, i) => f(i))
@@ -97,20 +126,22 @@ test('104 made-up charts at four widths: no note lies on a bar or a number witho
     () => ['error', table('shelf,mean,low,high', between(2, 6), () => { const mean = between(20, 90); return [mean, mean - between(2, 15), mean + between(2, 15)] })],
   ]
   const words = ['moved', 'closed for 9 days', '600 of these to one school', 'half of them were out on loan to the school in the north']
-  const charts = some(104, (i) => [`c${i}`, ...kinds[i % kinds.length](), next(4) ? '' : ` height="${between(160, 320)}"`])
-  const bare = await open('bare', charts.map(([id, type, rows, more]) => chart(id, type, rows, {}, more)).join(''), SCREENS.pc)
+  const charts = some(104, (i) => [`c${i}`, ...kinds[i % kinds.length](), next(4) ? '' : ` height="${between(100, 320)}"`])
+  const plain = charts.map(([id, type, rows, more]) => chart(id, type, rows, {}, more)).join(''), bare = await open('bare', plain, SCREENS.pc)
   const names = await bare.evaluate(() => [...document.querySelectorAll('tb-chart')].map((c) => [...c.querySelectorAll('[data-mark]')].map((m) => m.dataset.mark)))
   await bare.close()
   assert.ok(names.every((n) => n.length), 'every chart was drawn')
   const source = charts.map(([id, type, rows, more], i) => chart(id, type, rows, Object.fromEntries(some(between(1, 2), () => [names[i][next(names[i].length)], words[next(words.length)]])), more)).join('')
-  const silent = []
+  const silent = [], squashed = []
   for (const width of [390, 620, 900, 1280]) {
     const page = await open('many', source, { viewport: { width, height: 900 } })
     const told = (await problems(page)).flatMap((m) => { const [, id, at] = /^Chart "(.+?)": the words of <tb-note at="(.+?)">/.exec(m) ?? []; return id ? [`${id}: words of ${at} on `, `${id}: line of ${at} on `, `${id}: ring of ${at} on `] : [] })
     silent.push(...(await covered(page)).filter((c) => !told.some((t) => c.startsWith(t))).map((c) => `${width} ${c}`))
-    await page.close()
+    const same = await open('bare', plain, { viewport: { width, height: 900 } })
+    squashed.push(...(await spoiled(page, same)).map((c) => `${width} ${c}`))
+    await Promise.all([page.close(), same.close()])
   }
-  assert.deepEqual(silent, [])
+  assert.deepEqual([silent, squashed], [[], []])
 })
 
 test('a note that was readable stays where it was, and leaves the rest of the chart alone', { timeout: 60000 }, async () => {
