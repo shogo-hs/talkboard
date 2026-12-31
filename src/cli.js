@@ -9,7 +9,7 @@ import { frameHtml, isSlides, readBoard, titleOf } from './frame.js'
 import { picWords, searchPics } from '../board/pics.js'
 import { searchIcons } from './icons.js'
 import { look } from './look.js'
-import { createTalkboard, elsewhere, loadKey } from './server.js'
+import { createTalkboard, elsewhere, loadKey, versionOnDisk } from './server.js'
 import { home, toSlug } from './store.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -78,21 +78,38 @@ const alive = async () => {
   }
 }
 
-/** What the server says about itself. Starts a local one when none is running. A server given by TALKBOARD_URL is never started. */
+const serverLog = () => join(home(), 'server.log')
+/** Starts a server that outlives this process. The word `background` tells it that nobody chose how it runs, so that it may replace itself after an update. */
+function startServer() {
+  mkdirSync(home(), { recursive: true, mode: 0o700 })
+  const out = openSync(serverLog(), 'a')
+  const node = existsSync(process.execPath) ? process.execPath : 'node' // Node.js itself may have been updated as well
+  spawn(node, [join(ROOT, 'bin', 'talkboard.js'), 'serve', 'background'], { detached: true, stdio: ['ignore', out, out] }).unref()
+  closeSync(out)
+}
+
+/** What the server says about itself. Starts a local one when none is running, and waits for one that is being replaced. A server given by TALKBOARD_URL is never started. */
 async function ready() {
   let health = await alive()
-  if (health) return health
+  if (health && !health.renewing) return health
   const { base, remote } = target()
-  if (remote) throw new Stop(`No talkboard answers at ${base}`)
-  mkdirSync(home(), { recursive: true, mode: 0o700 })
-  const log = join(home(), 'server.log'), out = openSync(log, 'a')
-  spawn(process.execPath, [join(ROOT, 'bin', 'talkboard.js'), 'serve'], { detached: true, stdio: ['ignore', out, out] }).unref()
-  closeSync(out)
+  if (!health) {
+    if (remote) throw new Stop(`No talkboard answers at ${base}`)
+    startServer()
+  }
   for (let i = 0; i < 50; i++) {
     await sleep(100)
-    if ((health = await alive())) return health
+    health = await alive()
+    if (health && !health.renewing) return health
   }
-  throw new Stop(`The server did not start; see ${log}`)
+  throw new Stop(`The server did not start; see ${serverLog()}`)
+}
+
+/** A server that somebody started with options of their own goes on as the version it was started from. Up to 0.15.0 it did not say which. */
+function outdated({ version }) {
+  const mine = versionOnDisk()
+  if (version && version.localeCompare(mine, 'en', { numeric: true }) >= 0) return []
+  return [`note: the server at ${target().base} still runs ${version ? `talkboard ${version}` : 'an earlier talkboard'}, and this command is ${mine}. Until that server is restarted, parts of the update are missing. Tell the person: stop it (on Linux and macOS: pkill -f "[t]alkboard.* serve") and start it again with the options it had. If it had none, the next talkboard command starts it`]
 }
 
 /** Where a board opens: with a server that listens on the network, on this machine and on another device. */
@@ -201,7 +218,7 @@ const commands = {
     const health = await ready()
     const board = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'PUT', body: { source, title: o.title ?? titleOf(source), note: o.note ?? '' } })
     const address = addressOf(board, health)
-    say(`published ${slug} v${board.versions.at(-1).n}: ${address}`, `Tell the person ${address.includes('\n') ? 'both kinds of address, as the first opens only on this machine' : 'the address'}, then run: talkboard wait ${slug}`)
+    say(`published ${slug} v${board.versions.at(-1).n}: ${address}`, `Tell the person ${address.includes('\n') ? 'both kinds of address, as the first opens only on this machine' : 'the address'}, then run: talkboard wait ${slug}`, ...outdated(health))
     if (keys) for (const line of await lostMarks(board, keys)) say(line)
   },
 
@@ -287,11 +304,16 @@ const commands = {
     say(`restored as ${board.slug}: ${addressOf(board, health)}`)
   },
 
-  async serve(_, o) {
+  async serve([how], o) {
     const host = o.host ?? '127.0.0.1', port = Number(o.port ?? PORT), publicUrl = o['public-url']
     if (publicUrl && !URL.canParse(publicUrl)) throw new Stop('--public-url takes a full address such as https://talkboard.example.com')
     if (o['no-key'] && !publicUrl) throw new Stop('--no-key only applies to --public-url')
-    const { server } = createTalkboard({ dir: home(), publicUrl, open: o['no-key'] })
+    const renew = () => {
+      if (!server.listening) return // two commands may ask at once
+      server.close(() => (startServer(), process.exit(0)))
+      setTimeout(() => server.closeAllConnections(), 300) // open pages and waiting agents never hang up by themselves; they connect again
+    }
+    const { server } = createTalkboard({ dir: home(), publicUrl, open: o['no-key'], renew: how === 'background' ? renew : undefined })
     await new Promise((ok, no) => server.once('error', no).listen(port, host, ok)).catch((e) => {
       if (e.code === 'EPERM') throw e
       throw new Stop(e.code === 'EADDRINUSE' ? `Port ${port} is taken; is talkboard already running? Try --port` : e.message)
@@ -339,7 +361,7 @@ export async function main(argv) {
   try {
     const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true })
     const [name, ...rest] = positionals
-    if (values.version) return say(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version)
+    if (values.version) return say(versionOnDisk())
     if (values.help || !name) return say(HELP)
     if (!Object.hasOwn(commands, name)) throw new Stop(`There is no command "${name}". Run talkboard --help`)
     return (await commands[name](rest, values)) ?? 0

@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -372,6 +373,79 @@ test('url and show give the address for another device while the server is on th
   assert.equal((await fetch(there)).status, 401)
   assert.equal((await fetch(there, { headers: { cookie } })).status, 200)
   assert.match((await run('list')).out, /^route .*\n {2}http:\S+\/route\n {2}on another device: \S+\/route/m)
+})
+
+/** A copy of the package that can be updated, with a port of its own instead of the usual one, where the person's own server may run. */
+async function installed(t) {
+  const at = mkdtempSync(join(tmpdir(), 'talkboard-installed-')), pids = join(at, 'pids')
+  const free = createServer().listen(0, '127.0.0.1')
+  await once(free, 'listening')
+  const { port } = free.address()
+  await new Promise((r) => free.close(r))
+  for (const part of ['bin', 'src', 'board', 'package.json']) cpSync(fileURLToPath(new URL(`../${part}`, import.meta.url)), join(at, part), { recursive: true })
+  const edit = (file, from, to) => {
+    const old = readFileSync(join(at, file), 'utf8'), made = old.replace(from, to)
+    assert.notEqual(made, old, `${file} has ${from}`)
+    writeFileSync(join(at, file), made)
+  }
+  edit('src/cli.js', 'const PORT = 4870', `const PORT = ${port}`)
+  edit('package.json', /"version": "[^"]+"/, '"version": "7.9.0"')
+  edit('bin/talkboard.js', 'process.exitCode =', `if (process.argv[2] === 'serve') (await import('node:fs')).appendFileSync(${JSON.stringify(pids)}, process.pid + ' ')\nprocess.exitCode =`)
+  const servers = () => (existsSync(pids) ? readFileSync(pids, 'utf8').trim().split(' ').map(Number) : [])
+  t.after(() => {
+    for (const child of children) child.kill()
+    for (const pid of servers()) try { process.kill(pid) } catch {}
+    rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  })
+  const own = { ...env, TALKBOARD_HOME: join(at, 'home'), TALKBOARD_URL: undefined }
+  const children = []
+  const start = (args, set) => {
+    children.push(spawn(process.execPath, [join(at, 'bin/talkboard.js'), ...args], { env: { ...own, ...set }, cwd: dir }))
+    return children.at(-1)
+  }
+  const talk = async (args, set) => {
+    const child = start(args, set)
+    let out = ''
+    for (const from of [child.stdout, child.stderr]) from.on('data', (d) => (out += d))
+    await once(child, 'close')
+    return out
+  }
+  const update = () => {
+    edit('package.json', '7.9.0', '7.10.0')
+    edit('src/store.js', 'There is no board named', 'Since the update, there is no board named')
+  }
+  return { url: `http://127.0.0.1:${port}`, start, talk, update, servers }
+}
+
+test('after an update, the server that a command started is replaced, and nobody who waits is lost', { timeout: 60000 }, async (t) => {
+  const { url, talk, update } = await installed(t)
+  writeFileSync(join(dir, 'loans.html'), '<h1>Loans</h1><div class="box" id="desk">Desk</div>')
+  assert.match(await talk(['show', 'loans.html', '--no-look']), /published loans v1/)
+  assert.match(await talk(['source', 'none']), /^talkboard: There is no board/)
+  const waiting = talk(['wait', 'loans'])
+  while (!(await (await fetch(`${url}/api/boards/loans`)).json()).watched) await new Promise((r) => setTimeout(r, 50))
+
+  update()
+  const [first, second] = await Promise.all([talk(['source', 'none']), talk(['list'])]) // two at once
+  assert.match(first, /^talkboard: Since the update, there is no board/)
+  assert.match(second, /^loans {2}v1 {2}0 open/)
+  assert.doesNotMatch(await talk(['show', 'loans.html', '--no-look']), /note:/)
+
+  await fetch(`${url}/api/boards/loans/comments`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comments: [{ key: '#desk', label: 'Desk', text: 'Who sits there?', version: 1 }] }) })
+  assert.match(await waiting, /person: Who sits there\?/)
+})
+
+test('a server started by hand is left alone after an update, and show says that it is older', { timeout: 60000 }, async (t) => {
+  const { start, talk, update, servers } = await installed(t)
+  const server = start(['serve', '--port', '0'])
+  const TALKBOARD_URL = String((await once(server.stdout, 'data'))[0]).match(/http:\S+/)[0]
+  writeFileSync(join(dir, 'returns.html'), '<h1>Returns</h1>')
+  const show = () => talk(['show', 'returns.html', '--no-look'], { TALKBOARD_URL })
+  assert.doesNotMatch(await show(), /note:/)
+  update()
+  assert.match(await show(), /published returns v1[^]*\nnote: the server at http:\S+ still runs talkboard 7\.9\.0, and this command is 7\.10\.0\. Until that server is restarted/)
+  assert.equal(servers().length, 1)
+  assert.equal(server.exitCode, null)
 })
 
 test('mistakes are explained in one line', async () => {
