@@ -107,6 +107,79 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await page.close()
 })
 
+test('an answer that also resolves the thread stays until the person has read it, and a thread the person resolves folds away', { timeout: 60000 }, async () => {
+  const slug = 'answered', { store } = talkboard
+  store.show(slug, { source: '<h1>Library</h1><div class="row"><div class="box" id="desk">Desk</div><div class="box" id="shelf">Shelf</div></div>', title: 'Library' })
+  store.comment(slug, [{ key: '#desk', label: 'Desk', text: 'An old question', version: 1 }])
+  store.reply(slug, 1, { text: 'An old answer', done: true })
+  const page = await browser.newPage({ ...SCREENS.phone, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  const board = page.frameLocator('iframe'), button = (name) => page.getByRole('button', { name, exact: true })
+  const open = async () => {
+    await page.goto(`${base}/${slug}`)
+    await board.locator('html[data-ready]').waitFor({ state: 'attached' })
+    await page.waitForTimeout(400)
+  }
+  const point = async (key) => {
+    await board.locator(`[data-tb="${key}"]`).first().tap()
+    await page.locator('aside h2').waitFor()
+    await page.waitForTimeout(300)
+  }
+  /** What the agent does from outside, and the time the page needs to hear of it. */
+  const reply = async (id, text, done) => {
+    await fetch(`${base}/api/boards/${slug}/replies/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, done }) })
+    await page.waitForTimeout(500)
+  }
+  const ask = async (label, text) => {
+    await page.getByLabel(label, { exact: true }).last().fill(text)
+    await button('Send').click()
+    await page.locator('.talk p', { hasText: text }).waitFor()
+  }
+  const talk = () => page.locator('aside .talk p').allInnerTexts()
+  const pins = () => board.locator('.tb-pin').count()
+
+  // What was resolved before this browser ever saw it is history, not news.
+  await open()
+  assert.equal(await pins(), 0)
+
+  // The panel is open when the answer comes.
+  await point('#shelf')
+  await ask('Comment', 'What if it is full?')
+  await reply(2, 'The desk keeps the book.', true)
+  assert.deepEqual(await talk(), ['What if it is full?', 'The desk keeps the book.'])
+  await point('#shelf') // the same thing once more is still the same conversation
+  assert.deepEqual(await talk(), ['What if it is full?', 'The desk keeps the book.'])
+  await button('Close').click()
+  await button('Comments 0').click()
+  await page.getByText('Resolved 2').waitFor()
+  await button('Close').click()
+  assert.equal(await pins(), 0, 'read, so it folds away')
+
+  // The page is not even open when the answer comes: the mark and the count wait for the person.
+  await point('#shelf')
+  await ask('Comment', 'For how long?')
+  await page.goto('about:blank')
+  await reply(3, 'Two days.', true)
+  await open()
+  assert.equal(await pins(), 1)
+  await button('Comments 1').click()
+  await page.getByText('Resolved 2').waitFor()
+  await page.locator('aside .row', { hasText: 'Two days.' }).click()
+  assert.deepEqual(await talk(), ['For how long?', 'Two days.'])
+  // Writing on goes to the same thread and opens it again.
+  await ask('Reply', 'And then?')
+  assert.deepEqual([store.get(slug).threads.length, store.get(slug).threads[2].done], [3, false])
+
+  // The person's own Resolve folds it away at once, with an answer in it as well.
+  await reply(3, 'Then it goes back.', false)
+  await button('Resolve').click()
+  await page.waitForTimeout(500)
+  assert.deepEqual(await talk(), [])
+  await open()
+  assert.equal(await pins(), 0)
+  await page.close()
+})
+
 test('a person renames a board from the list, and locks it with a star', { timeout: 60000 }, async () => {
   talkboard.store.show('named', { source: '<h1>Old name</h1>', title: 'Old name' })
   talkboard.store.comment('named', [{ text: 'Hm' }])
