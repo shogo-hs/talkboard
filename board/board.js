@@ -356,16 +356,21 @@ function brokenPair(row) {
   return [...root.querySelectorAll('tb-link')].map((l) => [of(l.getAttribute('from')), of(l.getAttribute('to'))]).find(([a, b]) => a && b && (below(a, b) || below(b, a)))
 }
 
-/** What is written one after the other with little or nothing between: [first, second]. */
+const ROWS = '.row, .col, .grid'
+
+/** What is written one after the other with little or nothing between: [first, second], and the part of each that is seen to touch. */
 function touching() {
   const found = []
-  for (const a of root.querySelectorAll(PARTS)) {
+  // A row is not seen itself: what stands in it is.
+  const parts = (el) => (el.matches(PARTS) ? [el] : el.matches(ROWS) ? [...el.children].filter((k) => k.matches(PARTS) && seen(k)) : [])
+  for (const a of root.querySelectorAll(`${PARTS}, ${ROWS}`)) {
     let b = a.nextElementSibling
     while (b?.matches('tb-link, style')) b = b.nextElementSibling
-    if (!b || !(b.matches(PARTS) || a.matches('.note')) || !seen(a) || !seen(b) || getComputedStyle(a.parentElement).display !== 'block') continue
+    if (!b || !seen(a) || !seen(b) || getComputedStyle(a.parentElement).display !== 'block') continue
     if ([a, b].some((el) => /absolute|fixed/.test(getComputedStyle(el).position))) continue
-    const gap = at(b).top - at(a).bottom
-    if (gap > -1 && gap < 8) found.push([a, b])
+    const under = a.matches('.note') && !b.matches(ROWS) ? [b] : parts(b)
+    const pair = parts(a).flatMap((x) => under.map((y) => [x, y])).find(([x, y]) => at(y).top - at(x).bottom > -1 && at(y).top - at(x).bottom < 8)
+    if (pair) found.push([a, b, ...pair])
   }
   return found
 }
@@ -379,14 +384,16 @@ function backTo(length) {
   while (undo.length > length) (([el, ...was]) => el.style.setProperty(...was))(undo.pop())
 }
 
-/** Not those with columns of their own: there the arrangement is on purpose. What was written can only be read, in every browser, while it is not laid out as a grid. */
-const isFree = (cast) => {
+/** What was written, not what came out of it: in every browser that can only be read while the thing has no box of its own. */
+const written = (el, ...names) => {
   const now = undo.length
-  put(cast, 'display', 'contents')
-  const free = getComputedStyle(cast).gridTemplateColumns.includes('auto-fit')
+  put(el, 'display', 'contents')
+  const css = getComputedStyle(el), values = names.map((name) => css[name])
   backTo(now)
-  return free
+  return values
 }
+/** Not those with columns of their own: there the arrangement is on purpose. */
+const isFree = (cast) => written(cast, 'gridTemplateColumns')[0].includes('auto-fit')
 /** With room for two (96 + 16 + 96) one column is on purpose as well. */
 const stackedCasts = () => [...root.querySelectorAll('.cast')].filter((cast) => {
   const kids = [...cast.children].filter(seen)
@@ -410,6 +417,48 @@ function spills(row) {
   const list = () => [...row.querySelectorAll(':not(svg, svg *)')].filter((el) => el.clientHeight && (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2))
   const had = new Set(list())
   return () => list().some((el) => !had.has(el))
+}
+
+/** What is only a colour or an outline, a lamp or a bar, and so has no words that would keep it wide. */
+const isShape = (el) => {
+  if (el.childElementCount || clean(el.textContent) || el.matches('.tb-icon, br, hr, img, input, iframe, canvas, video, tb-link, style, script')) return false
+  const css = getComputedStyle(el)
+  return !/^(transparent|rgba\(.*, 0\))$/.test(css.backgroundColor) || css.backgroundImage !== 'none' || !!(parseFloat(css.borderTopWidth) && parseFloat(css.borderLeftWidth))
+}
+const HTML = ':not(svg, svg *, .mermaid *, .tb-plot *, .tb-head *)'
+
+/** A thing in a flex box can be as narrow as its words, and a chart or a shape has none: there it gets the width it would have anywhere else. */
+function openUp() {
+  const drawn = [...root.querySelectorAll(HTML)].filter((el) => el.matches('tb-chart') || isShape(el))
+  const places = new Set()
+  for (const el of drawn) {
+    for (let place = el; place !== root; place = place.parentElement) {
+      if ((place !== el || el.matches('tb-chart')) && /flex$/.test(getComputedStyle(place.parentElement).display)) places.add(place)
+    }
+  }
+  for (const place of places) {
+    const css = getComputedStyle(place), upright = getComputedStyle(place.parentElement).flexDirection.startsWith('column')
+    const [width, left, right] = written(place, 'width', 'marginLeft', 'marginRight')
+    if (width !== 'auto' || /absolute|fixed/.test(css.position) || (!upright && (css.flexGrow !== '0' || css.flexBasis !== 'auto'))) continue
+    const now = undo.length, inside = drawn.filter((el) => place.contains(el)), charts = inside.filter((el) => el.matches('tb-chart'))
+    // Its own drawing, from another width, must not hold a chart open.
+    const hide = () => charts.forEach((chart) => [...chart.children].forEach((part) => put(part, 'display', 'none')))
+    const wide = () => inside.map((el) => at(el).width)
+    hide()
+    const before = wide(), room = place.parentElement.clientWidth
+    const squeezed = inside.some((el, i) => (el.matches('tb-chart') ? before[i] < 280 : 4 * Math.max(before[i], 2) <= room)), spilled = squeezed && spills(root)
+    backTo(now)
+    if (!squeezed) continue
+    if (upright) put(place, 'width', `calc(100% - ${[left, right].map((m) => (m === 'auto' ? '0px' : m)).join(' - ')})`)
+    else {
+      put(place, 'flex-grow', '1')
+      if (charts.length) put(place, 'min-width', 'min(100%, 280px)')
+    }
+    const kept = undo.length
+    hide()
+    const grew = wide().some((w, i) => (inside[i].matches('tb-chart') ? before[i] < 280 && w > before[i] + 1 : w >= 4 * Math.max(before[i], 2))) && !spilled()
+    backTo(grew ? kept : now)
+  }
 }
 
 /** Where people in a part of a row came out in one column, all the people in that row get as much of it as it can spare. */
@@ -463,17 +512,31 @@ function keepInLine() {
   }
 }
 
+/** On a phone words stand beside their picture. In a place as narrow as the words alone they broke, or ran on under it. */
+function widenPics() {
+  for (const el of root.querySelectorAll(':is(.row, .col) > [pic]')) {
+    const now = undo.length, tall = el.offsetHeight
+    put(el, 'align-self', 'stretch')
+    if (el.offsetHeight >= tall) backTo(now)
+  }
+}
+
 function settle() {
   backTo(0)
+  openUp()
   if (document.documentElement.clientWidth > 640) { // on a phone rows stack on purpose
     spreadCasts()
     keepInLine()
-  }
+  } else widenPics()
   // A distance that was written, however small, was meant. On a slide it would push out what stands below.
-  for (const [a, b] of touching()) {
-    if (a.closest('tb-slide') || parseFloat(getComputedStyle(a).marginBottom) || parseFloat(getComputedStyle(b).marginTop)) continue
-    if (getComputedStyle(b).display === 'inline') put(a, 'margin-bottom', '24px')
-    else put(b, 'margin-top', '24px')
+  const pairs = touching().filter(([a, b]) => !a.closest('tb-slide') && !parseFloat(getComputedStyle(a).marginBottom) && !parseFloat(getComputedStyle(b).marginTop))
+  for (const place of new Set(pairs.map(([a]) => a.parentElement))) {
+    const now = undo.length, spilled = spills(root)
+    for (const [a, b] of pairs.filter(([a]) => a.parentElement === place)) {
+      if (getComputedStyle(b).display === 'inline') put(a, 'margin-bottom', '24px')
+      else put(b, 'margin-top', '24px')
+    }
+    if (spilled()) backTo(now) // a height that was written has no room for it
   }
 }
 
@@ -608,7 +671,16 @@ function checkLayout(add, screen) {
       add('column', `The ${kids.length} things in the .cast with "${labelOf(kids[0])}" stand in one column. ${cast.closest('.row') ? 'Make two rows of the row it is in' : `The place it is in is ${cast.clientWidth}px wide: give it ${Math.min(kids.length, 5) * 112 - 16}px`}`)
     }
   }
-  for (const [a, b] of touching()) add('touch', `"${labelOf(a)}" and "${labelOf(b)}" touch. Put ${getComputedStyle(b).display === 'inline' ? 'style="margin-bottom: 24px" on the first' : 'style="margin-top: 24px" on the second'}`)
+  for (const chart of root.querySelectorAll('tb-chart')) {
+    if (!chart.querySelector(':scope > .tb-plot > *, :scope > .tb-error') && chart.checkVisibility()) add('empty', `Chart "${labelOf(chart)}" is not drawn: the place it is in is ${Math.round(at(chart).width)}px wide. Put style="width: min(100%, 520px)" on that place`)
+  }
+  const shapes = [...root.querySelectorAll(HTML)].filter((el) => at(el).width < 1 && at(el).height >= 8 && isShape(el))
+  for (const place of new Set(shapes.map((el) => el.parentElement))) {
+    const all = [...place.children].filter((el) => shapes.includes(el) || isShape(el))
+    // A bar of nothing is as wide as it should be.
+    if (all.every((el) => shapes.includes(el) && (at(place).width < 1 || written(el, 'width')[0] === 'auto'))) add('empty', `${place.id ? `"#${place.id}"` : `A <${place.localName}${place.className ? ` class="${place.className}"` : ''}>`} does not show: the ${all.length} shape${all.length > 1 ? 's' : ''} in it came out 0px wide. Put style="width: min(100%, 520px)" on it, or on what it stands in`)
+  }
+  for (const [, b, x, y] of touching()) add('touch', `"${labelOf(x)}" and "${labelOf(y)}" touch. Put ${getComputedStyle(b).display === 'inline' ? 'style="margin-bottom: 24px" on the first' : `style="margin-top: 24px" on the ${b === y ? 'second' : 'row the second is in'}`}`)
 }
 
 export function check() {
