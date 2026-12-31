@@ -80,6 +80,24 @@ test('show names the open comments whose mark is gone, once, and says what helps
   assert.deepEqual(lost(await draw('<div class="box" id="shelf">Shelf</div>')), ['marks/1'], 'the id was given back, and a settled comment needs no mark')
 })
 
+test('a lost mark that an id brings back is told so, for arrows, charts and Mermaid too, and not after an answer', { timeout: 120000 }, async () => {
+  const draw = async (body, ...flags) => (writeFileSync(join(dir, 'renamed.html'), `<h1>Library</h1>${body}`), (await run('show', 'renamed.html', ...flags)).out.split('\n').filter((line) => line.includes('has lost its mark')))
+  const body = ({ desk = 'desk', shelf = 'shelf', loans = 'loans', day = 'Tue', clerk = 'clerk', order = 'order', group = 'Back room' } = {}) => `<div class="row"><div class="box" id="${desk}">Desk</div><div class="box" id="${shelf}">Shelf</div><div class="box" id="door">Door</div></div><div id="${clerk}" pic="person key">Clerk</div>
+    <tb-link from="${desk}" to="${shelf}"></tb-link><tb-link from="${shelf}" to="door"></tb-link><tb-chart id="${loans}" type="bars" title="Loans">day,loans\nMon,3\n${day},5</tb-chart>
+    <pre class="mermaid">flowchart TD\n${order}[Order]--&gt;pack[Pack]\nsubgraph ${group}\npack\nend</pre>`
+  await draw(body())
+  talkboard.store.comment('renamed', ['#desk>shelf', '#shelf>door', '#loans/Tue', '#clerk.key', '#order', '#subGraph0'].map((key) => ({ key, label: key.slice(1), text: 'Why?' })))
+  const renamed = body({ desk: 'counter', shelf: 'rack', loans: 'lent', clerk: 'guide', order: 'request', group: 'kitchen[Kitchen]' })
+  const lost = await draw(renamed)
+  const advice = lost.map((line) => line.match(/give (.+) and show again/)?.[1])
+  assert.deepEqual(advice, ['the box it starts at id="desk" and the box it ends at id="shelf"', 'the box it starts at id="shelf"', 'what it is a part of id="loans"', 'what it is a part of id="clerk"', 'it id="order"', undefined], 'a name Mermaid made up cannot be given back')
+
+  await run('reply', 'renamed/1', 'Now between the counter and the rack.')
+  assert.deepEqual((await draw(renamed, '--title', 'Books')).map((line) => line.match(/renamed\/\d/)[0]), ['renamed/2', 'renamed/3', 'renamed/4', 'renamed/5', 'renamed/6'], 'the same drawing again: what was answered is not asked for twice')
+  assert.deepEqual(await draw(body()), [], 'the names it was told bring the marks back')
+  assert.match((await draw(body({ day: 'Wed' })))[0], /renamed\/3 .* in this version\. Say in the thread/, 'the chart kept its id: the bar is what went')
+})
+
 test('pics lists the words, and finds some by meaning', async () => {
   assert.match((await run('pics')).out, /^who: robot .*\n[^]*^tools: .*wrench/m)
   assert.match((await run('pics', 'mail', 'zzz')).out, /^mail: letter\b.*\nzzz: nothing/)
