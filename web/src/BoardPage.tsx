@@ -7,15 +7,17 @@ import { t } from './words.ts'
 
 type Target = { key: string | null; label: string }
 
+function kept<T>(name: string, first: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(name)!) ?? first
+  } catch {
+    return first
+  }
+}
+
 /** State kept in this browser, so half-written comments survive a reload. */
 function useKept<T>(name: string, first: T) {
-  const [value, set] = useState<T>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(name)!) ?? first
-    } catch {
-      return first
-    }
-  })
+  const [value, set] = useState(() => kept(name, first))
   useEffect(() => localStorage.setItem(name, JSON.stringify(value)), [name, value])
   return [value, set] as const
 }
@@ -26,7 +28,8 @@ export function BoardPage({ slug }: { slug: string }) {
   const [chosen, setChosen] = useState<number>() // an older version the person picked; undefined follows the latest
   const [seen, setSeen] = useKept(`talkboard-seen-${slug}`, 0)
   const [drafts, setDrafts] = useKept<Draft[]>(`talkboard-kept-${slug}`, [])
-  const [met, setMet] = useKept<Record<number, number>>(`talkboard-met-${slug}`, {}) // how many messages of each thread this person had a chance to see
+  const metName = `talkboard-met-${slug}`
+  const [met, setMet] = useState(() => kept<Record<number, number>>(metName, {})) // how many messages of each thread this person had a chance to see
   const [target, setTarget] = useState<Target>()
   const [panel, setPanel] = useState(false)
   const [drawn, setDrawn] = useState<{ keys: string[]; changed: string[] }>()
@@ -86,12 +89,29 @@ export function BoardPage({ slug }: { slug: string }) {
   // An agent can answer and resolve in one go. That answer stays with the open threads until the person has had it in front of them.
   // Resolving adds no message, so what the person resolves folds away at once, and so does what was over before this browser came.
   const open = threads.filter((x) => !x.done || (x.messages.at(-1)!.by === 'agent' && x.messages.length > (met[x.id] ?? Infinity)))
-  const meet = (list: Thread[]) => setMet((old) => ({ ...old, ...Object.fromEntries(list.map((x) => [x.id, x.messages.length])) }))
-  useEffect(() => meet(threads.filter((x) => !x.done)), [board]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** Written down at once and added to what other tabs wrote; `met` itself follows only when no conversation would vanish from the screen. */
+  const meet = (list: Thread[]) => {
+    const counts = Object.fromEntries(list.map((x) => [x.id, x.messages.length]))
+    localStorage.setItem(metName, JSON.stringify({ ...kept(metName, {}), ...counts }))
+    return counts
+  }
+  useEffect(() => {
+    const counts = meet(threads.filter((x) => !x.done))
+    setMet((old) => ({ ...old, ...counts }))
+  }, [board]) // eslint-disable-line react-hooks/exhaustive-deps
   const now = useRef(threads)
   now.current = threads
   useEffect(() => {
-    if (target) return () => meet(now.current.filter((x) => x.key === target.key)) // on leaving a conversation, not while it is on the screen
+    const sync = () => setMet(kept(metName, {}))
+    if (!target) {
+      addEventListener('storage', sync)
+      return () => removeEventListener('storage', sync)
+    }
+    const read = () => meet(now.current.filter((x) => x.key === target.key))
+    // Also comes before a reload, a closed tab and a link. What arrives while the page is hidden has not been read.
+    const hide = () => document.visibilityState === 'hidden' && read()
+    document.addEventListener('visibilitychange', hide)
+    return () => (document.removeEventListener('visibilitychange', hide), read(), sync())
   }, [target?.key]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!drawn) return

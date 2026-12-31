@@ -180,6 +180,101 @@ test('an answer that also resolves the thread stays until the person has read it
   await page.close()
 })
 
+/** One phone and its tabs on a board where the agent answers and resolves in one go. */
+async function reader(slug) {
+  const { store } = talkboard, context = await browser.newContext({ ...SCREENS.phone, locale: 'en-US' })
+  context.setDefaultTimeout(5000)
+  store.show(slug, { source: '<h1>Library</h1><div class="row"><div class="box" id="desk">Desk</div><div class="box" id="shelf">Shelf</div></div>', title: 'Library' })
+  const comments = (page) => page.locator('footer button', { hasText: 'Comments' })
+  const open = async (page) => {
+    await page.goto(`${base}/${slug}`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+    return page
+  }
+  return {
+    context, open,
+    count: (page) => comments(page).innerText(),
+    talk: (page) => page.locator('aside .talk p').allInnerTexts(),
+    read: async (page, words) => {
+      await comments(page).click()
+      await page.locator('aside .row', { hasText: words }).click()
+      await page.locator('aside .talk p', { hasText: words }).last().waitFor()
+    },
+    /** A question this browser has seen, and its answer, which comes while the page shows something else. */
+    answered: async (page, on, answer) => {
+      const { id } = store.comment(slug, [{ ...on, text: `Question for: ${answer}`, version: 1 }]).threads.at(-1)
+      await open(page)
+      await page.goto('about:blank')
+      store.reply(slug, id, { text: answer, done: true })
+      await open(page)
+    },
+  }
+}
+const SHELF = { key: '#shelf', label: 'Shelf' }, WHOLE = { key: null, label: '' }
+
+test('an answer that was read stays read, however the person leaves the page', { timeout: 60000 }, async () => {
+  const { context, open, count, read, answered } = await reader('left')
+  let page = await context.newPage()
+  const counts = []
+  for (const [on, answer, leave] of [
+    [SHELF, 'then a reload', () => page.reload()],
+    [WHOLE, 'then back to the list', () => page.locator('a.back').click().then(() => page.waitForURL(`${base}/`))],
+    [SHELF, 'then the tab is closed', async () => {
+      const next = await context.newPage()
+      await Promise.all([page.waitForEvent('close'), page.close({ runBeforeUnload: true })])
+      page = next
+    }],
+  ]) {
+    await answered(page, on, answer)
+    const before = await count(page)
+    await read(page, answer)
+    await leave()
+    await open(page)
+    counts.push([answer, before, await count(page)])
+  }
+  assert.deepEqual(counts, ['then a reload', 'then back to the list', 'then the tab is closed'].map((answer) => [answer, 'Comments 1', 'Comments 0']))
+  await context.close()
+})
+
+test('what is read in one tab is read in the other, and an answer that comes while nobody looks is not', { timeout: 60000 }, async () => {
+  const { context, open, count, talk, read, answered } = await reader('tabs'), { store } = talkboard
+  const page = await context.newPage(), other = await context.newPage()
+  await answered(page, SHELF, 'Two days.')
+  await open(other)
+  assert.equal(await count(other), 'Comments 1')
+  await read(page, 'Two days.')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await other.locator('footer button', { hasText: 'Comments 0' }).waitFor().catch(() => {}) // the count below says what is there instead
+  const there = await count(other)
+  const { id } = store.comment('tabs', [{ ...WHOLE, text: 'Who asks?', version: 1 }]).threads.at(-1)
+  await fetch(`${base}/api/boards/tabs/replies/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'The desk.' }) }) // both tabs hear of it and write down what they know
+  await other.waitForTimeout(500)
+  await open(other)
+  assert.deepEqual([there, await count(other)], ['Comments 0', 'Comments 1'])
+  await other.close()
+
+  // Looking at another app and coming back leaves the conversation on the screen.
+  const turn = (state) => page.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+  }, state)
+  const settle = async (text) => {
+    await fetch(`${base}/api/boards/tabs/replies/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, done: true }) })
+    await page.locator('aside .talk p', { hasText: text }).waitFor()
+  }
+  await read(page, 'The desk.')
+  await settle('Every morning.')
+  await turn('hidden')
+  await turn('visible')
+  assert.deepEqual(await talk(page), ['Who asks?', 'The desk.', 'Every morning.'])
+  await turn('hidden')
+  await settle('And on Sunday.')
+  await page.evaluate(() => addEventListener('visibilitychange', (e) => e.stopImmediatePropagation(), true)) // a page that is hidden already is not told again when it goes
+  await open(page)
+  assert.equal(await count(page), 'Comments 1')
+  await context.close()
+})
+
 test('a person renames a board from the list, and locks it with a star', { timeout: 60000 }, async () => {
   talkboard.store.show('named', { source: '<h1>Old name</h1>', title: 'Old name' })
   talkboard.store.comment('named', [{ text: 'Hm' }])
