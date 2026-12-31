@@ -113,15 +113,48 @@ function drawSchedule() {
     add(line, '', name || 'today')
     el.append(line)
   }
+  for (const lanes of root.querySelectorAll('tb-lanes')) placeWork(lanes)
   for (const el of root.querySelectorAll('tb-lanes[arrows] > :not(.tb-ticks, .tb-now) > :not(:first-child)')) {
-    const words = document.createElement('span'), at = el.style.getPropertyValue('--at')
+    const words = document.createElement('span')
     words.className = 'tb-words'
     words.append(...el.childNodes)
     el.append(words)
-    if (!at) continue
-    // The middle of the diamond is on the line between two columns.
-    el.classList.add('tb-mark')
-    Object.assign(el.style, at > 0 ? { gridColumn: `${Number(at) + 1}`, justifySelf: 'end', marginRight: '-10px' } : { gridColumn: '2', justifySelf: 'start', marginLeft: '-10px' })
+  }
+}
+
+/** Puts all work where its numbers say, and reports the numbers that cannot be drawn. A grid has only whole columns, so a lane with a fraction gets one column for each stretch between two of its points. A --span that is not a plain number keeps the whole columns. */
+function placeWork(lanes) {
+  const read = (el, name) => getComputedStyle(el).getPropertyValue(name).trim(), number = (text) => (text ? Number(text) : NaN)
+  const span = number(read(lanes, '--span')) || Infinity, arrows = lanes.hasAttribute('arrows'), within = (x) => Math.min(Math.max(x, 0), span)
+  const axis = `but the axis goes from 0 to ${span}. Correct it, or count the axis in the same units with --span on the <tb-lanes>`
+  for (const row of lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now)')) {
+    const work = []
+    for (const el of [...row.children].slice(1)) {
+      const css = getComputedStyle(el), [day, start, end] = ['--at', '--from', '--to'].map((name) => read(el, name)), [at, from, to] = [day, start, end].map(number)
+      const wrong = (why) => problem('schedule', `"${labelOf(el) || labelOf(row)}" ${why}`)
+      if (css.display === 'none') continue
+      if (day && arrows) {
+        if (Number.isNaN(at)) wrong(`has --at: ${day}. Write a plain number, counted from the left edge`)
+        else if (at !== within(at)) wrong(`is at ${at}, ${axis}`)
+        el.classList.add('tb-mark')
+        work.push({ el, day: true, points: [within(at || 0)] })
+      } else if (Number.isNaN(from + to)) {
+        if (day) wrong('has --at, which only <tb-lanes arrows> draws. Add arrows, or write --from and --to')
+        else if (start || end || css.gridColumnStart === 'auto') wrong('needs --from and --to, as plain numbers')
+      } else {
+        if (from !== within(from) || to !== within(to)) wrong(`goes from ${from} to ${to}, ${axis}`)
+        else if (to <= from) wrong(`goes from ${from} to ${to}. --to must be more than --from${arrows ? '; one day is --at' : ''}`)
+        work.push({ el, points: [from, to].map(within).sort((a, b) => a - b) })
+      }
+    }
+    const points = [...new Set([0, span, ...work.flatMap((w) => w.points)])].sort((a, b) => a - b), whole = span === Infinity || points.every(Number.isInteger)
+    const line = (x) => (whole ? x : points.indexOf(x)) + 2
+    if (!whole) row.style.gridTemplateColumns = `var(--name, 4.5em) ${points.slice(1).map((x, i) => `minmax(0, ${x - points[i]}fr)`).join(' ')}`
+    for (const { el, day, points: [from, to] } of work) {
+      // The middle of a diamond is on the line between two columns.
+      if (day) Object.assign(el.style, from > 0 ? { gridColumn: `${line(from) - 1}`, justifySelf: 'end', marginRight: '-10px' } : { gridColumn: '2', justifySelf: 'start', marginLeft: '-10px' })
+      else if (!whole) el.style.gridColumn = `${line(from)} / ${line(to)}`
+    }
   }
 }
 

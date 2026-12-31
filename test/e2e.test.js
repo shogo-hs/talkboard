@@ -517,6 +517,58 @@ test('a schedule: weeks under the months, a line for today, a diamond on its day
   }
 })
 
+test('work that starts or ends inside a week is drawn there, and two that meet stay in one row', { timeout: 60000 }, async () => {
+  const work = (id, from, to) => `<span id="${id}" style="--from: ${from}; --to: ${to}">${id}</span>`
+  const source = `<h1>Plan</h1><tb-lanes id="weeks" arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w 5w) Jun(1w 2w 3w 4w)"><div><b>Till</b>${work('old', 0.5, 9.4)}<span id="stop" style="--at: 9.4">stop</span></div><div><b>Shop</b><span id="open" style="--at: 0.4">open</span>${work('new', 3, 6)}</div></tb-lanes><tb-lanes id="hours" style="--span: 7.5"><div><b>Bar</b>${work('a', 0, 2.5)}${work('b', 2.5, 5)}${work('c', 5.25, 7.5)}</div></tb-lanes>`
+  talkboard.store.show('fractions', { source, title: 'Plan' })
+  for (const screen of Object.values(SCREENS)) {
+    const page = await browser.newPage({ ...screen })
+    await page.goto(`${base}/fractions`)
+    const frame = await (await page.waitForSelector('iframe')).contentFrame()
+    await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+    const { problems, off, row } = await frame.evaluate(() => {
+      const rect = (id) => document.getElementById(id).getBoundingClientRect(), name = 72 // 4.5em
+      const off = (lanes, span, places) => Object.entries(places).filter(([id, places]) => {
+        const { left, width } = rect(lanes), r = rect(id), unit = (width - name) / span, drawn = places.length === 2 ? [r.left, r.right] : [(r.left + r.right) / 2]
+        return places.some((x, i) => Math.abs(drawn[i] - (left + name + x * unit)) > 1.5)
+      }).map(([id]) => id)
+      return {
+        problems: globalThis.talkboardCheck().problems, row: rect('a').top === rect('b').top,
+        off: [...off('weeks', 13, { old: [0.5, 9.4], stop: [9.4], open: [0.4], new: [3, 6] }), ...off('hours', 7.5, { a: [0, 2.5], b: [2.5, 5], c: [5.25, 7.5] })],
+      }
+    })
+    assert.deepEqual({ problems, off, row }, { problems: [], off: [], row: true })
+    await page.close()
+  }
+})
+
+test('the check names work that cannot be drawn where its numbers say, and is quiet once that is mended', { timeout: 60000 }, async () => {
+  const lanes = (attributes, style) => `<tb-lanes ${attributes}><div><b>Till</b><span style="${style}">new till</span></div></tb-lanes>`
+  const cases = [
+    [lanes('style="--span: 12"', '--from: 8; --to: 3'), /"new till" goes from 8 to 3\. --to must be more than --from/, lanes('style="--span: 12"', '--from: 3; --to: 8')],
+    [lanes('style="--span: 12"', '--from: 8; --to: 16'), /"new till" goes from 8 to 16, but the axis goes from 0 to 12/, lanes('style="--span: 16"', '--from: 8; --to: 16')],
+    [lanes('arrows ticks="Apr May Jun"', '--at: 7'), /"new till" is at 7, but the axis goes from 0 to 3.* with --span/, lanes('arrows ticks="Apr May Jun" style="--span: 12"', '--at: 7')],
+    [lanes('style="--span: 12"', '--at: 6'), /"new till" has --at, which only <tb-lanes arrows> draws/, lanes('arrows style="--span: 12"', '--at: 6')],
+    [lanes('style="--span: 12"', '--from: 2w; --to: 4w'), /"new till" needs --from and --to, as plain numbers/, lanes('style="--span: 12"', '--from: 2; --to: 4')],
+    [lanes('style="--span: 12"', '--from: calc(1 + 1.5); --to: 4'), /"new till" needs --from and --to, as plain numbers/, lanes('style="--span: 12"', '--from: 2.5; --to: 4')],
+    [lanes('arrows style="--span: 12"', '--at: 2w'), /"new till" has --at: 2w\. Write a plain number/, lanes('arrows style="--span: 12"', '--at: 2')],
+  ]
+  const page = await browser.newPage({ ...SCREENS.pc })
+  const said = async (slug, source) => {
+    talkboard.store.show(slug, { source: `<h1>Plan</h1>${source}`, title: 'Plan' })
+    await page.goto(`${base}/frame/${slug}/1`)
+    await page.waitForSelector('html[data-ready]', { state: 'attached' })
+    return page.evaluate(() => globalThis.talkboardCheck().problems.map((p) => p.message))
+  }
+  for (const [i, [wrong, expected, mended]] of cases.entries()) {
+    const messages = await said(`misplaced-${i}`, wrong)
+    assert.equal(messages.length, 1, `${wrong} gives ${JSON.stringify(messages)}`)
+    assert.match(messages[0], expected)
+    assert.deepEqual(await said(`mended-${i}`, mended), [])
+  }
+  await page.close()
+})
+
 test('slides keep their layout on every screen, and can be pointed at', { timeout: 60000 }, async () => {
   const slide = (id, name, inside) => `<tb-slide id="${id}" ${name ? `name="${name}"` : ''}><h2>Less is built twice</h2>${inside}</tb-slide>`
   const source = slide('a', 'A  a scene', '<div class="row"><div id="late" pic="woman angry"><strong>late</strong></div><div id="early" pic="woman point"><strong>early</strong></div></div>') + slide('b', '', '<div><div class="box" style="height: 520px">too much</div></div>') + slide('c', '', '<div><div style="width: 900px">wide</div></div>')
