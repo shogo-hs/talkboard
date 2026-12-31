@@ -94,9 +94,8 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
   const store = new Store(dir), key = loadKey(dir)
   const publicHost = publicUrl && new URL(publicUrl).host
   const watchers = new Set(), streams = new Set()
-  const grace = new Map() // a board stays "watched" for a moment between two polls
 
-  const watched = (slug) => [...watchers].some((w) => !w.slugs.length || w.slugs.includes(slug)) || Date.now() - Math.max(grace.get(slug) ?? 0, grace.get('') ?? 0) < 4000
+  const watched = (slug) => [...watchers].some((w) => !w.slugs.length || w.slugs.includes(slug))
   const emit = (slug) => {
     const line = `data: ${JSON.stringify({ board: slug })}\n\n`
     for (const res of streams) res.write(line)
@@ -137,16 +136,24 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     const slugs = url.searchParams.getAll('board')
     const seconds = Math.min(Math.max(Number(url.searchParams.get('seconds')) || 50, 1), 300)
     slugs.forEach((s) => store.get(s)) // an unknown board is an error now, not an endless wait
+    const covered = () => (slugs.length ? slugs : [undefined]).every(watched) // without a name, only by somebody who waits for every board
     const finish = (threads) => {
       clearTimeout(timer)
       watchers.delete(me)
-      for (const s of slugs.length ? slugs : ['']) grace.set(s, Date.now())
       if (res.destroyed) return
       json(res, { threads })
       if (threads.length) {
         store.markRead(threads)
         for (const s of new Set(threads.map((t) => t.board))) emit(s)
+        return
       }
+      // Nothing yet: most agents ask again at once, so the boards stay watched for a moment. If this one does not, open pages have to hear that it left.
+      const between = { slugs, check: () => {} }
+      watchers.add(between)
+      setTimeout(() => {
+        watchers.delete(between)
+        if (!covered()) announce()
+      }, 4000).unref()
     }
     const me = { slugs, check: () => {
       const gone = slugs.find((s) => !store.has(s))
@@ -163,9 +170,9 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       clearTimeout(timer)
       if (watchers.delete(me)) announce()
     })
-    const before = slugs.map(watched)
+    const before = covered()
     watchers.add(me)
-    if (!before.length || before.includes(false)) announce()
+    if (!before) announce()
     me.check()
   }
   const announce = () => streams.forEach((res) => res.write('data: {}\n\n'))

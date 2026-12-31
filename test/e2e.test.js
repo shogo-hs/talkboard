@@ -603,3 +603,47 @@ test('every chart draws from its CSV, each bar and dot can be pointed at, and a 
   assert.equal(await again.evaluate(() => document.querySelectorAll('#shops svg').length), 1)
   await page.close()
 })
+
+test('the page says an agent is waiting only while one is', { timeout: 120000 }, async () => {
+  talkboard.store.show('left', { source: V1, title: 'Left' })
+  const wait = (seconds, board = '&board=left') => fetch(`${base}/api/wait?seconds=${seconds}${board}`).then((r) => r.json())
+  await wait(1, '') // what other tests left unread would end a wait for any board
+  const page = await browser.newPage({ ...SCREENS.phone, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  await page.goto(`${base}/left`)
+  await page.frameLocator('iframe').locator('[data-tb="#api"]').click()
+  const says = async (words) => {
+    const status = page.locator('aside .status'), end = Date.now() + 8000
+    while (await status.innerText() !== words && Date.now() < end) await page.waitForTimeout(100)
+    assert.equal(await status.innerText(), words)
+  }
+  const AWAY = 'Your agent is away and will read this when it is back', HERE = 'Your agent is waiting'
+  await says(AWAY)
+
+  // It gives up after a while, whether it waited for this board or for any.
+  for (const board of ['&board=left', '']) {
+    const waited = wait(1, board)
+    await says(HERE)
+    assert.deepEqual((await waited).threads, [])
+    await says(AWAY)
+  }
+
+  // It asks again and again: the page does not waver in between.
+  const seen = []
+  await page.exposeFunction('heard', (text) => seen.push(text))
+  const first = wait(1)
+  await says(HERE)
+  await page.locator('aside .status').evaluate((el) => new MutationObserver(() => window.heard(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }))
+  await first
+  for (let i = 0; i < 5; i++) await wait(1)
+  const last = wait(20)
+  await page.waitForTimeout(200)
+  assert.deepEqual(seen, [])
+
+  // It leaves with a comment to work on.
+  await page.getByLabel('Comment').last().fill('Does it check the stock?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  assert.equal((await last).threads.length, 1)
+  await says('Your agent has read your comments')
+  await page.close()
+})
