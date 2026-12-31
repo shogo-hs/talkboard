@@ -163,6 +163,42 @@ async function serveWith(networks, args = [], set = {}) {
   }
 }
 
+test('a sandbox without the network is named, with what to do about it', async () => {
+  // Refuses what such a sandbox refuses, in the words of the system.
+  const refuse = `import net from 'node:net'
+    const no = (what) => Object.assign(new Error(what + ' EPERM: operation not permitted 127.0.0.1'), { code: 'EPERM', syscall: what })
+    net.Server.prototype.listen = function () { process.nextTick(() => this.emit('error', no('listen'))); return this }
+    net.Socket.prototype.connect = function () { process.nextTick(() => this.destroy(no('connect'))); return this }`
+  writeFileSync(join(dir, 'boxed.html'), '<h1>Orders</h1>')
+  const open = env
+  env = { ...open, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(refuse)}` }
+  try {
+    for (const [what, ...args] of [['listen', 'show', 'boxed.html'], ['connect', 'show', 'boxed.html', '--no-look'], ['connect', 'wait', 'boxed'], ['listen', 'serve', '--port', '0']]) {
+      const { code, err } = await run(...args)
+      assert.equal(code, 1)
+      assert.match(err, new RegExp(`^talkboard: .*not allowed.* sandbox .*${what} EPERM.*\\nRun the same command again outside the sandbox\\. .*permission.*\\n$`), args.join(' '))
+    }
+  } finally {
+    env = open
+  }
+})
+
+test('a browser that does not start costs only the check', { timeout: 60000 }, async () => {
+  writeFileSync(join(dir, 'unseen.html'), '<h1>Orders</h1>')
+  const open = env
+  env = { ...open, TALKBOARD_BROWSER: process.execPath } // it runs, and stops at the first flag it does not know
+  try {
+    const { code, out, err } = await run('show', 'unseen.html')
+    assert.deepEqual({ code, err }, { code: 0, err: '' })
+    assert.match(out, /^not checked: .* did not start: .*bad option.*\npublished unseen v1/)
+    const looked = await run('look', 'unseen.html')
+    assert.equal(looked.code, 1)
+    assert.match(looked.err, /^talkboard: .* did not start: .*\n$/, 'one line, not the log of the browser')
+  } finally {
+    env = open
+  }
+})
+
 test('serve leaves out the networks of containers and virtual machines, and keeps a real bridge', async () => {
   const real = ['eth0', 'br-lan', 'br-eth0', 'vEthernet (Office)'], inside = ['docker0', 'br-0123456789ab', 'veth12ab', 'virbr0', 'podman0', 'lxdbr0', 'cni0', 'vboxnet0', 'vmnet8', 'vEthernet (WSL (Hyper-V firewall))', 'VMware Network Adapter VMnet8']
   const out = await serveWith([...real, ...inside], ['--host', '0.0.0.0'])

@@ -55,6 +55,8 @@ For other agents, add a line to `AGENTS.md` or its equivalent:
 To show a design or explain how something works, read `talkboard guide` first and draw it that way.
 ```
 
+Codex runs commands in a sandbox that by default has no network, not even `127.0.0.1`, so it asks you before it runs `talkboard show`, `wait` and `reply` outside. Say yes: until you do, it cannot publish the board or read your comments.
+
 Then ask: "Draw the order flow with talkboard." The agent draws it and gives you the address.
 
 ## How a conversation goes
@@ -74,7 +76,7 @@ sequenceDiagram
   E-->>P: the answer and what changed
 ```
 
-Before you see anything, `talkboard show` opens the board in Chrome and looks for overlapping text, text that is too small, arrows that run through boxes, and drawings cut off on a phone. The agent fixes those first. Without Chrome or Chromium, only this check is skipped.
+Before you see anything, `talkboard show` opens the board in Chrome and looks for overlapping text, text that is too small, arrows that run through boxes, and drawings cut off on a phone. The agent fixes those first. If Chrome or Chromium is missing or does not start, only this check is skipped, and the agent is told so.
 
 ## A board is one HTML file, without coordinates
 
