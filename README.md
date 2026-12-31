@@ -59,6 +59,12 @@ Codex runs commands in a sandbox that by default has no network, not even `127.0
 
 Then ask: "Draw the order flow with talkboard." The agent draws it and gives you the address.
 
+## Update
+
+Run the `npm install` command above again. If you installed the skill for Claude Code, write that file again as well: it is a copy, and stays as it was.
+
+A server that `talkboard show` started in the background is replaced by the next command; your boards and comments stay. A server you started yourself, for your phone for example, keeps running the old version until you stop it and start it again. `talkboard show` says so when that is the case. When you come from 0.15.0 or earlier, stop the one in the background yourself, once, with the command under [Open it on your phone](#open-it-on-your-phone).
+
 ## How a conversation goes
 
 ```mermaid

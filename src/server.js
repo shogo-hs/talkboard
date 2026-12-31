@@ -9,6 +9,16 @@ import { frameHtml, policy } from './frame.js'
 import { Refused, Store } from './store.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
+/** The version on disk. After an update it is no longer the one that a running server was started from. */
+export const versionOnDisk = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
+const VERSION = versionOnDisk()
+const updated = () => {
+  try {
+    return versionOnDisk() !== VERSION
+  } catch {
+    return false // in the middle of an update, or uninstalled
+  }
+}
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/
 const isLocalAddress = (a) => /^(::1|(::ffff:)?127\.)/.test(a ?? '')
@@ -89,8 +99,11 @@ async function body(req) {
   throw new Refused(400, 'The request body is not a JSON object')
 }
 
-/** @param {{ dir: string, publicUrl?: string, open?: boolean }} options `open` drops the key for publicUrl, when a proxy already decides who gets in. */
-export function createTalkboard({ dir, publicUrl, open = false }) {
+/**
+ * @param {{ dir: string, publicUrl?: string, open?: boolean, renew?: () => void }} options `open` drops the key for publicUrl, when a proxy already decides who gets in.
+ * `renew` replaces this server; it is called when a command asks how the server is and the package was updated since it started.
+ */
+export function createTalkboard({ dir, publicUrl, open = false, renew }) {
   const store = new Store(dir), key = loadKey(dir)
   const publicHost = publicUrl && new URL(publicUrl).host
   const watchers = new Set(), streams = new Set()
@@ -215,7 +228,11 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     const old = path.match(/^\/frame\/trash\/([^/]+)$/)?.[1]
     if (old && method === 'GET') return picture(frameHtml(store.trashedSource(old), null, undefined, true))
 
-    if (path === '/api/health' && method === 'GET') return json(res, { talkboard: 1, publicUrl: publicUrl ?? null, elsewhere: elsewhere(server) })
+    if (path === '/api/health' && method === 'GET') {
+      const renewing = Boolean(renew) && updated()
+      if (renewing) res.once('finish', renew)
+      return json(res, { talkboard: 1, version: VERSION, renewing, publicUrl: publicUrl ?? null, elsewhere: server.listening ? elsewhere(server) : [] })
+    }
     if (path === '/api/wait' && method === 'GET') return wait(req, res, url)
     if (path === '/api/comments' && method === 'GET') return json(res, { threads: store.look(url.searchParams.getAll('board'), url.searchParams.has('all')) })
     if (path === '/api/events' && method === 'GET') {
