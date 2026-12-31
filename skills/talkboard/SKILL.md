@@ -390,7 +390,7 @@ A whiteboard is wiped when it is done with. Once the design is settled, ask whet
 
 Start a new session on an old board with `talkboard source` and `talkboard comments`, so you redraw what is there instead of starting over.
 
-If the check cannot run because there is no Chrome, `talkboard show` publishes anyway and says so. Tell the person that you have not seen the picture.
+If the check cannot run because Chrome is missing or does not start, `talkboard show` publishes anyway and says "not checked". Tell the person that you have not seen the picture. If a command says it was not allowed to do something, your sandbox stopped it: run it again outside, asking for permission if you have to.
 
 ## Without the CLI
 

@@ -22,13 +22,21 @@ export const SCREENS = {
 
 const SLIDES = { slides: { viewport: { width: SLIDE_WIDTH, height: 800 }, deviceScaleFactor: 2 } }
 
+/** One line out of the pages of log that come with a browser that did not start: what it said itself, if it said anything. */
+const whyNot = (log) => {
+  const said = [...log.matchAll(/\[err\] (.*\S)/g)].map((m) => m[1])
+  return (said.find((line) => line.includes('FATAL')) ?? said[0] ?? log.split('\n')[0].replace('browserType.launch: ', '')).slice(0, 300)
+}
+
 /** `url` must show a board document at the top level. Returns { pc: { files, problems, objects }, phone: … }, or for slides one entry with a 1920×1080 file for each. */
 export async function look(url, out, { dark = false, slides = false } = {}) {
   const executablePath = findBrowser()
   if (!executablePath) throw Object.assign(new Error('No Chrome or Chromium found (set TALKBOARD_BROWSER to its path)'), { code: 'NO_BROWSER' })
   const { chromium } = await import('playwright-core')
   // Without a display Chromium first tries the GPU, fails and switches; a screenshot taken at that moment is refused.
-  const browser = await chromium.launch({ executablePath, args: ['--disable-gpu'] })
+  const browser = await chromium.launch({ executablePath, args: ['--disable-gpu'] }).catch((e) => {
+    throw Object.assign(new Error(`${executablePath} did not start: ${whyNot(e.message)}`), { code: 'NO_BROWSER' })
+  })
   try {
     const entries = await Promise.all(Object.entries(slides ? SLIDES : SCREENS).map(async ([name, screen]) => {
       const page = await browser.newPage({ ...screen, colorScheme: dark ? 'dark' : 'light' })

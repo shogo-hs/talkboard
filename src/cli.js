@@ -43,6 +43,8 @@ const OPTIONS = {
 
 class Stop extends Error {}
 const say = (...lines) => console.log(lines.join('\n'))
+/** The error under `e` that says the system forbade something. Agents often run commands in a sandbox without the network, and "EPERM" alone does not tell them what to do. */
+const forbidden = (e) => [e, e.cause].find((x) => ['EPERM', 'EACCES', 'EROFS'].includes(x?.code))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---------------------------------------------------------------- talking to the server
@@ -71,7 +73,7 @@ const alive = async () => {
     const health = await call('/api/health', { signal: AbortSignal.timeout(3000) })
     return health.talkboard ? health : null
   } catch (e) {
-    if (e instanceof Stop) throw e
+    if (e instanceof Stop || forbidden(e)) throw e
     return null
   }
 }
@@ -111,7 +113,7 @@ async function inspect(source, name, dark) {
     const path = ['dist/board', 'board'].map((d) => join(ROOT, d, asset)).find((p) => existsSync(p))
     res.writeHead(path ? 200 : 404, { 'content-type': types[extname(asset)] ?? 'text/plain' }).end(path && readFileSync(path))
   })
-  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok))
   try {
     return await look(`http://127.0.0.1:${server.address().port}/`, join(mkdtempSync(join(tmpdir(), 'talkboard-')), name), { dark, slides: isSlides(source) })
   } finally {
@@ -265,6 +267,7 @@ const commands = {
     if (o['no-key'] && !publicUrl) throw new Stop('--no-key only applies to --public-url')
     const { server } = createTalkboard({ dir: home(), publicUrl, open: o['no-key'] })
     await new Promise((ok, no) => server.once('error', no).listen(port, host, ok)).catch((e) => {
+      if (e.code === 'EPERM') throw e
       throw new Stop(e.code === 'EADDRINUSE' ? `Port ${port} is taken; is talkboard already running? Try --port` : e.message)
     })
     const others = elsewhere(server), here = others.length && !/^(0\.0\.0\.0|::)$/.test(host) ? [] : [`http://127.0.0.1:${server.address().port}/`]
@@ -315,7 +318,10 @@ export async function main(argv) {
     if (!Object.hasOwn(commands, name)) throw new Stop(`There is no command "${name}". Run talkboard --help`)
     return (await commands[name](rest, values)) ?? 0
   } catch (e) {
-    console.error(e instanceof Stop || e.code?.startsWith?.('ERR_PARSE_ARGS') ? `talkboard: ${e.message}` : e)
+    const no = forbidden(e)
+    if (no) console.error(`talkboard: this command was not allowed to do something talkboard needs, probably by a sandbox around it: ${no.message.split(' - Local')[0]}
+Run the same command again outside the sandbox. If that takes the person's permission, ask them for it.`)
+    else console.error(e instanceof Stop || e.code?.startsWith?.('ERR_PARSE_ARGS') ? `talkboard: ${e.message}` : e)
     return 1
   }
 }
