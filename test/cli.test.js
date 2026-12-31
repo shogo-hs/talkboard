@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -178,6 +178,60 @@ test('a sandbox without the network is named, with what to do about it', async (
       assert.equal(code, 1)
       assert.match(err, new RegExp(`^talkboard: .*not allowed.* sandbox .*${what} EPERM.*\\nRun the same command again outside the sandbox\\. .*permission.*\\n$`), args.join(' '))
     }
+  } finally {
+    env = open
+  }
+})
+
+test('what was refused is said for a name with several addresses, and for a disk that is read-only', async () => {
+  // Node puts the refusals of all addresses under one error without a message.
+  const refuse = `import fs from 'node:fs'; import net from 'node:net'; import { syncBuiltinESMExports } from 'node:module'
+    const no = (code, message, more) => Object.assign(new Error(code + ': ' + message), { code, ...more })
+    net.Socket.prototype.connect = function () { process.nextTick(() => this.destroy(Object.assign(new AggregateError([no('EPERM', 'connect ::1'), no('EPERM', 'connect 127.0.0.1')]), { code: 'EPERM' }))); return this }
+    fs.mkdirSync = (path) => { throw no('EROFS', 'read-only file system, mkdir', { path }) }; syncBuiltinESMExports()`
+  const open = env
+  env = { ...open, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(refuse)}` }
+  try {
+    for (const [what, ...args] of [['EPERM: connect ::1', 'list'], ['EROFS: read-only file system, mkdir', 'serve', '--port', '0']]) {
+      const { code, err } = await run(...args)
+      assert.equal(code, 1)
+      assert.match(err, new RegExp(`^talkboard: .* sandbox around it: ${what}\\nRun the same command again outside the sandbox\\.`), args.join(' '))
+    }
+  } finally {
+    env = open
+  }
+})
+
+test('a file or folder this user may not use is not blamed on a sandbox first', { skip: process.getuid?.() === 0 && 'root may use everything' }, async () => {
+  const shut = join(dir, 'shut'), photo = join(dir, 'photo.png'), open = env
+  mkdirSync(shut)
+  writeFileSync(photo, 'x')
+  writeFileSync(join(dir, 'photo.html'), '<h1>Orders</h1><img src="photo.png">')
+  chmodSync(shut, 0o500)
+  chmodSync(photo, 0)
+  env = { ...open, TALKBOARD_HOME: join(shut, 'data') }
+  try {
+    for (const [path, ...args] of [[shut, 'serve', '--port', '0'], [photo, 'show', 'photo.html', '--no-look']]) {
+      const { code, err } = await run(...args)
+      assert.equal(code, 1)
+      assert.match(err, /^talkboard: this command was not allowed to use a file or folder: EACCES: .*\nLook at who owns that path/, args.join(' '))
+      assert.ok(err.includes(path), err)
+    }
+  } finally {
+    env = open
+    chmodSync(shut, 0o700)
+  }
+})
+
+test('a browser that ends without a word is reported with how it ended, and with where else to check', { timeout: 60000 }, async () => {
+  const quiet = join(dir, 'quiet'), open = env
+  writeFileSync(quiet, '#!/bin/sh\nexit 3\n', { mode: 0o755 })
+  writeFileSync(join(dir, 'silent.html'), '<h1>Orders</h1>')
+  env = { ...open, TALKBOARD_BROWSER: quiet }
+  try {
+    const { code, out } = await run('show', 'silent.html')
+    assert.equal(code, 0)
+    assert.match(out, /^not checked: .* did not start: .*exitCode=3.* sandbox .*talkboard look outside it.*\npublished silent v1/)
   } finally {
     env = open
   }

@@ -43,8 +43,8 @@ const OPTIONS = {
 
 class Stop extends Error {}
 const say = (...lines) => console.log(lines.join('\n'))
-/** The error under `e` that says the system forbade something. Agents often run commands in a sandbox without the network, and "EPERM" alone does not tell them what to do. */
-const forbidden = (e) => [e, e.cause].find((x) => ['EPERM', 'EACCES', 'EROFS'].includes(x?.code))
+/** The error under `e` that says the system forbade something. Agents often run commands in a sandbox without the network, and "EPERM" alone does not tell them what to do. A name with several addresses fails with one error for each, under one that has no message. */
+const forbidden = (e) => [e, ...(e.cause?.errors ?? [e.cause])].find((x) => ['EPERM', 'EACCES', 'EROFS'].includes(x?.code))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---------------------------------------------------------------- talking to the server
@@ -319,7 +319,9 @@ export async function main(argv) {
     return (await commands[name](rest, values)) ?? 0
   } catch (e) {
     const no = forbidden(e)
-    if (no) console.error(`talkboard: this command was not allowed to do something talkboard needs, probably by a sandbox around it: ${no.message.split(' - Local')[0]}
+    if (no?.code === 'EACCES' && no.path) console.error(`talkboard: this command was not allowed to use a file or folder: ${no.message}
+Look at who owns that path and who may read and write there. If this user may, a sandbox forbids it: run the same command again outside the sandbox.`)
+    else if (no) console.error(`talkboard: this command was not allowed to do something talkboard needs, probably by a sandbox around it: ${no.message.split(' - Local')[0]}
 Run the same command again outside the sandbox. If that takes the person's permission, ask them for it.`)
     else console.error(e instanceof Stop || e.code?.startsWith?.('ERR_PARSE_ARGS') ? `talkboard: ${e.message}` : e)
     return 1
