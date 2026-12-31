@@ -744,8 +744,44 @@ function paint() {
   }
 }
 
+/**
+ * Chromium may apply the place and scale of a sandboxed frame twice to the click it makes of a tap: the click lands on
+ * something else, or outside the frame and never comes. Where the finger was is right, so such a click is made again there.
+ * A click close to the finger is left alone: browsers move a tap to a link or a button right beside it.
+ */
+function mendTaps() {
+  let down = null, tap = null, timer, moved = -Infinity
+  const far = (a, b, by) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) > by * (state.pin ?? 1) // px on the screen
+  const forget = () => (clearTimeout(timer), (down = tap = null))
+  const click = () => {
+    clearTimeout(timer)
+    tap.done = true
+    tap.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: tap.clientX, clientY: tap.clientY }))
+  }
+  addEventListener('scroll', () => (moved = performance.now()), { capture: true, passive: true })
+  addEventListener('pointercancel', forget, true)
+  addEventListener('pointerdown', (e) => {
+    forget()
+    if (e.pointerType === 'touch' && e.isPrimary) down = { clientX: e.clientX, clientY: e.clientY, at: performance.now(), stops: performance.now() - moved < 100 }
+  }, true)
+  addEventListener('pointerup', (e) => {
+    if (!down || far(e, down, 15)) return forget()
+    tap = { target: e.target, clientX: e.clientX, clientY: e.clientY }
+    // No click is due after a long press, nor after a touch that only stops the scrolling.
+    if (!down.stops && performance.now() - down.at < 500 && e.target.closest?.('[data-tb], .tb-pin, a[href], summary')) timer = setTimeout(click, 100)
+  }, true)
+  addEventListener('click', (e) => {
+    if (!tap || !e.isTrusted || !e.detail) return // the last: a key pressed on a link or a button
+    if (!tap.done && !far(e, tap, 20)) return forget()
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (!tap.done) click()
+  }, true)
+}
+
 function listen() {
   document.body.classList.add('tb-live')
+  mendTaps()
   const pick = (e) => {
     const el = e.target.closest?.('[data-tb]')
     if (e.target.closest?.('a[href], summary') || (e.type === 'click' && !getSelection().isCollapsed)) return
