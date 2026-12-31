@@ -107,9 +107,9 @@ class Sheet {
   add(...s) {
     this.out.push(...s)
   }
-  /** Room for notes: over all bars that stand, or over or under one row of those that lie. */
+  /** Room for notes over or under one row of bars that lie. */
   spare(row, under) {
-    return Math.max(0, ...this.tight.filter((t) => row === undefined || (t.row === row && t.under === under)).map((t) => t.high))
+    return Math.max(0, ...this.tight.filter((t) => t.row === row && t.under === under).map((t) => t.high))
   }
   /** The height of one row in `high`, beside the room for notes. Rows that would become lower than `least` give none. */
   share(high, least) {
@@ -250,6 +250,12 @@ const density = (v, at, range) => {
   return at.map((t) => d3().mean(v, (u) => Math.exp(-0.5 * ((t - u) / w) ** 2)) / w)
 }
 
+/** From where to where bars stand, with room for notes over them. Notes that would take more than half of it get none, and the check speaks of them. */
+const standing = (s, foot, top) => {
+  const high = Math.max(0, ...s.tight.map((t) => t.high))
+  return [foot, high > (foot - top) / 2 ? top : top + high]
+}
+
 const extent = (values, zero = true) => {
   const v = values.filter((x) => x != null)
   let [a, b] = d3().extent(v)
@@ -295,8 +301,8 @@ const TYPES = {
 
   columns(s) {
     s.need(2, '2026,14')
-    const many = s.series(), one = many.length === 1, h = s.asked || (s.wide ? 300 : 260), top = (one ? 0 : s.legend(many.map((m) => ({ name: m.name, color: s.color(m.name, m.i) })))) + 24 + s.spare(), foot = h - 24
-    const [a, b] = extent(many.flatMap((m) => m.values)), y = d3().scaleLinear([a, b], [a < 0 ? foot - 20 : foot, top])
+    const many = s.series(), one = many.length === 1, h = s.asked || (s.wide ? 300 : 260), top = (one ? 0 : s.legend(many.map((m) => ({ name: m.name, color: s.color(m.name, m.i) })))) + 24, foot = h - 24
+    const [a, b] = extent(many.flatMap((m) => m.values)), y = d3().scaleLinear([a, b], standing(s, a < 0 ? foot - 20 : foot, top))
     const labels = one && s.w / s.rows.length > Math.max(...many[0].values.map((v) => s.width(s.num(v ?? 0, true), 13, 700))) + 4
     const left = labels ? 0 : s.grid(y, s.w), step = (s.w - left) / s.rows.length, thick = Math.min(one ? 56 : 24, (step * 0.72) / many.length - 2), block = many.length * (thick + 2) - 2
     s.rows.forEach((r, k) => many.forEach((m, j) => {
@@ -492,7 +498,7 @@ const TYPES = {
   histogram(s) {
     s.need(1, '14')
     const V = s.col(s.head.length > 1 ? 1 : 0), h = s.asked || (s.wide ? 280 : 240), foot = h - 24
-    const bins = d3().bin().thresholds(Number(s.el.getAttribute('bins')) || Math.min(30, Math.max(8, Math.ceil(Math.sqrt(V.length) * 1.5))))(V), x = d3().scaleLinear([bins[0].x0, bins.at(-1).x1], [0, s.w]), y = d3().scaleLinear([0, d3().max(bins, (b) => b.length)], [foot, 34 + s.spare()]), m = d3().median(V)
+    const bins = d3().bin().thresholds(Number(s.el.getAttribute('bins')) || Math.min(30, Math.max(8, Math.ceil(Math.sqrt(V.length) * 1.5))))(V), x = d3().scaleLinear([bins[0].x0, bins.at(-1).x1], [0, s.w]), y = d3().scaleLinear([0, d3().max(bins, (b) => b.length)], standing(s, foot, 34)), m = d3().median(V)
     for (const b of bins) s.solid.push({ name: `${b.x0}–${b.x1}`, box: [x(b.x0), y(b.length), x(b.x1) - x(b.x0), foot - y(b.length)] })
     for (const b of bins) s.mark(`${b.x0}–${b.x1}`, `${s.num(b.x0)} – ${s.num(b.x1)}: ${b.length}`, path(bar(x(b.x0) + 1, y(b.length), Math.max(1, x(b.x1) - x(b.x0) - 2), foot - y(b.length), 4, 'up'), `fill:${b.x0 <= m && m < b.x1 ? 'var(--c1)' : 'color-mix(in oklab, var(--c1) 45%, var(--paper))'}`), [(x(b.x0) + x(b.x1)) / 2, y(b.length)])
     s.add(`<line x1="0" x2="${s.w}" y1="${foot}" y2="${foot}" class="base"/>`, `<line x1="${r1(x(m))}" x2="${r1(x(m))}" y1="22" y2="${foot}" class="median"/>`, s.text(x(m), 15, s.num(m), { size: 15, weight: 700, anchor: 'middle' }))
@@ -745,7 +751,7 @@ const TYPES = {
       if (total[k] || k === 0) (run = total[k] && V[k] == null ? run : V[k]), steps.push([0, run])
       else steps.push([run, (run += V[k])])
     })
-    const h = s.asked || (s.wide ? 320 : 280), foot = h - 26, step = s.w / s.rows.length, thick = Math.min(64, step * 0.68), lines = s.names.map((n) => s.width(n, 12)).some((w) => w > step - 4), tight = steps.some(([p, q]) => s.width(`+${s.num(q - p, true)}`, 14, 700) > step - 6), y = d3().scaleLinear(extent(steps.flat()), [foot, (tight && s.unit ? 46 : 30) + s.spare()])
+    const h = s.asked || (s.wide ? 320 : 280), foot = h - 26, step = s.w / s.rows.length, thick = Math.min(64, step * 0.68), lines = s.names.map((n) => s.width(n, 12)).some((w) => w > step - 4), tight = steps.some(([p, q]) => s.width(`+${s.num(q - p, true)}`, 14, 700) > step - 6), y = d3().scaleLinear(extent(steps.flat()), standing(s, foot, tight && s.unit ? 46 : 30))
     if (tight) s.add(s.text(0, 12, s.unit, { size: 12, color: 'var(--soft)' }))
     steps.forEach(([p, q], k) => {
       const whole = p === 0 && (total[k] || k === 0), up = q >= p, x = step * (k + 0.5) - thick / 2, top = y(Math.max(p, q)), hh = Math.max(2, Math.abs(y(p) - y(q))), c = whole ? 'var(--total)' : up ? 'var(--up)' : 'var(--down)'
