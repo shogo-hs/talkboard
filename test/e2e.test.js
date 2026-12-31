@@ -275,6 +275,61 @@ test('what is read in one tab is read in the other, and an answer that comes whi
   await context.close()
 })
 
+/** Two tabs of one board, as when a link is opened again, and what a person does with comments that are to be sent later. */
+async function twoTabs(slug) {
+  talkboard.store.show(slug, { source: V1, title: 'Order flow' })
+  const context = await browser.newContext({ ...SCREENS.pc, locale: 'en-US' })
+  context.setDefaultTimeout(5000)
+  const open = async (page) => {
+    await page.goto(`${base}/${slug}`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+  }
+  const write = async (page, key, text, how) => {
+    await page.frameLocator('iframe').locator(`[data-tb="${key}"]`).click()
+    await page.getByLabel('Comment').last().fill(text)
+    await page.getByRole('button', { name: how, exact: true }).click()
+    await page.waitForTimeout(500) // sent, and told to the other tab
+  }
+  const sendAll = async (page) => {
+    const button = page.locator('footer button', { hasText: 'Send all' })
+    if (await button.count()) await button.click()
+    await page.waitForTimeout(500)
+  }
+  const [one, two] = [await context.newPage(), await context.newPage()]
+  return { context, one, two, open, write, sendAll, sent: () => talkboard.store.get(slug).threads.map((x) => x.messages[0].text) }
+}
+
+test('comments kept for later in two tabs are all still there, and each is sent once', { timeout: 60000 }, async () => {
+  const { context, one, two, open, write, sendAll, sent } = await twoTabs('later')
+  await open(one)
+  await open(two)
+  await write(one, '#api', 'Does it check the stock?', 'Send later')
+  await write(two, '#db', 'Which database?', 'Send later')
+  await open(one)
+  const button = one.locator('footer button', { hasText: 'Send all' })
+  assert.equal(await button.innerText(), 'Send all 2')
+  await sendAll(two)
+  await sendAll(one)
+  assert.deepEqual(sent(), ['Does it check the stock?', 'Which database?'])
+  await context.close()
+})
+
+test('a tab that slept through it neither drops what another tab kept nor sends it again', { timeout: 60000 }, async () => {
+  const { context, one, two, open, write, sendAll, sent } = await twoTabs('slept')
+  await one.addInitScript(() => addEventListener('storage', (e) => e.stopImmediatePropagation(), true)) // a page that is frozen or cached hears nothing of other tabs
+  await open(one)
+  await open(two)
+  await write(two, '#api', 'Does it check the stock?', 'Send later')
+  await write(one, '#db', 'Which database?', 'Send')
+  assert.deepEqual(sent(), ['Does it check the stock?', 'Which database?'])
+  await write(two, '#board', 'Who looks at it?', 'Send later')
+  await open(one)
+  await sendAll(two)
+  await sendAll(one)
+  assert.deepEqual(sent(), ['Does it check the stock?', 'Which database?', 'Who looks at it?'])
+  await context.close()
+})
+
 test('a person renames a board from the list, and locks it with a star', { timeout: 60000 }, async () => {
   talkboard.store.show('named', { source: '<h1>Old name</h1>', title: 'Old name' })
   talkboard.store.comment('named', [{ text: 'Hm' }])
