@@ -1,0 +1,38 @@
+<title>引っ越しの6週間</title>
+<h1>最後の1週間に3つ重なる。荷造りと掃除の遅れは、そのまま当日に響く</h1>
+<p><b style="color: var(--amber)">オレンジ</b>は、遅れると当日の作業が止まる仕事です。<b style="color: var(--blue)">青</b>は、荷物は運べても新居で困る仕事です。灰色は、当日のあとでも間に合います。</p>
+
+<tb-lanes id="plan" arrows ticks="1週 2週 3週 4週 5週 6週 翌週" style="--span: 49" now="41 当日">
+  <div><b>荷造り</b><span id="pack-early" data-tone="amber" style="--from: 7; --to: 34">ふだん使わない物</span><span id="pack-last" data-tone="amber" style="--from: 34; --to: 41">毎日使う物</span></div>
+  <div><b>新居の掃除</b><span id="key" data-tone="amber" style="--at: 33">鍵</span><span id="clean" data-tone="amber" style="--from: 36; --to: 41">掃除</span></div>
+  <div><b>ネット</b><span id="net-apply" data-tone="blue" style="--from: 0; --to: 4">申込</span><span id="net-wait" data-tone="blue" style="--from: 4; --to: 34">工事の日を待つ</span><span id="net-work" data-tone="blue" style="--from: 34; --to: 36">工事</span></div>
+  <div><b>電気</b><span id="power-apply" data-tone="blue" style="--from: 28; --to: 34">申込</span></div>
+  <div><b>役所</b><span id="move-out" data-tone="gray" style="--from: 28; --to: 34">転出届</span><span id="move-in" data-tone="gray" style="--from: 42; --to: 49">転入届</span></div>
+</tb-lanes>
+
+<p id="chain"><b>6週目は順番待ちの列です。</b>鍵をもらう → ネットの工事 → 掃除 → 荷物が入る。鍵が遅れると、後ろが全部押されます。</p>
+
+<h2>間に合わないと、当日の朝こうなる</h2>
+<div class="row top">
+  <div class="group" id="stops" data-tone="amber">
+    <h3>作業が止まる</h3>
+    <div class="row top">
+      <div id="late-pack" pic="person worry package"><strong>荷造り</strong>箱に入っていない物は、トラックに積めない</div>
+      <div id="late-clean" pic="person worry bucket"><strong>新居の掃除</strong>荷物が先に入り、床が拭けない</div>
+    </div>
+  </div>
+  <div class="group" id="hurts" data-tone="blue">
+    <h3>運べるが、夜に困る</h3>
+    <div class="row top">
+      <div id="late-power" pic="battery low"><strong>電気</strong>明かりも冷蔵庫も使えない</div>
+      <div id="late-net" pic="laptop broken"><strong>ネット</strong>工事待ちが長い。申し込みだけは1週目に</div>
+    </div>
+  </div>
+  <div class="group" id="fine" data-tone="gray">
+    <h3>当日は止まらない</h3>
+    <div id="late-office" pic="person happy doc"><strong>役所</strong>転出届も転入届も、引っ越しから14日以内なら出せる</div>
+  </div>
+</div>
+
+<div class="note" id="q-key"><strong>新居の鍵は、いつもらえますか？</strong><br>この図は「当日の8日前」と仮に置いています。前日にしかもらえないなら、ネットの工事は引っ越し後に回し、掃除を先にします。</div>
+<p><small>日数はどれも目安で、別の市区町村へ移る場合の流れです。ネットの工事待ちは、回線の会社と時期で変わります。</small></p>

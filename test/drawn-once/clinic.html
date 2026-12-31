@@ -1,0 +1,70 @@
+<title>診療所の受付：今と変えたあと</title>
+<style>
+  .stage { justify-content: space-between; }
+  .slots { width: 230px; border: 2px solid var(--edge); border-radius: 8px; background: var(--paper); overflow: hidden; }
+  .slots > b { display: block; padding: 6px 12px; border-bottom: 2px solid var(--edge); }
+  .slots > div { display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .slots > div:last-child { border-bottom: 0; }
+  .slots > .ten { height: 72px; font-weight: 700; }
+  .slots .clash { background: var(--red-bg); color: var(--red); }
+  .slots .ok { background: var(--green-bg); }
+  .slots .free { color: var(--soft); }
+</style>
+
+<h1>二重予約は、電話で約束してから紙に書くまでの間に起きる</h1>
+
+<h2>今：同じ 10:00 に 2 人が入る。週に 3 件（例）</h2>
+<div class="row stage">
+  <div id="sato-now" pic="woman happy"><strong>佐藤さん</strong>10:00 を頼む</div>
+  <div id="desk1" pic="support"><strong>受付 1</strong>電話に出る</div>
+  <div class="slots" id="paper">
+    <b>紙の予約表</b>
+    <div>9:30<span>鈴木</span></div>
+    <div class="ten clash" id="paper-ten">10:00<span>佐藤<br>田中</span></div>
+    <div class="free">10:30<span>空き</span></div>
+  </div>
+  <div id="desk2" pic="support"><strong>受付 2</strong>別の電話に出る</div>
+  <div id="tanaka-now" pic="man worry"><tb-say>予約したのに</tb-say><strong>田中さん</strong>10:00 を頼む</div>
+</div>
+<tb-link from="sato-now" to="desk1">電話</tb-link>
+<tb-link from="desk1" to="paper">書く</tb-link>
+<tb-link from="tanaka-now" to="desk2">電話</tb-link>
+<tb-link from="desk2" to="paper">書く</tb-link>
+
+<h2>変えたあと：患者が自分で空きを選び、10:00 は 1 人だけ</h2>
+<div class="row stage">
+  <div id="sato-new" pic="woman happy"><strong>佐藤さん</strong>10:00 が取れた</div>
+  <div class="slots" id="screen">
+    <b>画面の予約表</b>
+    <div>9:30<span>鈴木</span></div>
+    <div class="ten ok" id="screen-ten">10:00<span>佐藤</span></div>
+    <div id="screen-half">10:30<span>田中</span></div>
+  </div>
+  <div id="tanaka-new" pic="man happy"><strong>田中さん</strong>空いていた 10:30 に</div>
+</div>
+<tb-link from="sato-new" to="screen">10:00 を選ぶ</tb-link>
+<tb-link from="tanaka-new" to="screen">10:30 を選ぶ</tb-link>
+
+<h2>なぜ起きるか：田中さんの電話のとき、10:00 はまだ空きに見える</h2>
+<div class="group" id="why-now">
+  <h3>今：約束しても、書くまで紙は白いまま</h3>
+  <tb-lanes style="--span: 12">
+    <div><b>佐藤さんの電話</b><span id="s-look" style="--from: 0; --to: 2">見る</span><span id="s-promise" style="--from: 2; --to: 6">約束する</span><span id="s-write" style="--from: 6; --to: 9">書く</span></div>
+    <div><b>紙の 10:00</b><span id="p-free" style="--from: 0; --to: 2">空き</span><span id="gap" data-tone="red" style="--from: 2; --to: 9">約束済みなのに空き</span><span id="p-full" style="--from: 9; --to: 12">佐藤</span></div>
+    <div><b>田中さんの電話</b><span id="t-look" style="--from: 3; --to: 5">見る</span><span id="t-promise" style="--from: 5; --to: 9">約束する</span><span id="t-write" style="--from: 9; --to: 12">書く</span></div>
+  </tb-lanes>
+</div>
+<div class="group" id="why-new">
+  <h3>変えたあと：選んだ瞬間に埋まり、赤い時間が無くなる</h3>
+  <tb-lanes style="--span: 12">
+    <div><b>佐藤さん</b><span id="s-pick" style="--from: 0; --to: 3">選ぶ</span></div>
+    <div><b>画面の 10:00</b><span id="n-free" style="--from: 0; --to: 3">空き</span><span id="n-full" data-tone="green" style="--from: 3; --to: 12">佐藤さんで埋まり</span></div>
+    <div><b>田中さん</b><span id="t-see" style="--from: 3; --to: 5">見る</span><span id="t-pick" style="--from: 5; --to: 9">10:30 を選ぶ</span></div>
+  </tb-lanes>
+</div>
+<p>左から右へ時間が進みます。長さは例で、測った値ではありません。</p>
+
+<div class="row top">
+  <div class="note" id="q-cause"><strong>確かめたいこと</strong><br>電話が重なる場面は想定で描きました。実際の二重予約も、この起き方でしたか？</div>
+  <div class="note" id="q-phone"><strong>決めたいこと</strong><br>電話でしか頼めない患者さんの予約は、受付が同じ画面に入れますか？ 紙を残すと、赤い時間も残ります。</div>
+</div>

@@ -1,0 +1,87 @@
+<title>パスワード再設定: 古いリンクを押したとき</title>
+<style>
+  .time { position: relative; height: 262px; margin: 20px 0 8px; }
+  .time > * { position: absolute; box-sizing: border-box; }
+  .time .when { top: 0; line-height: 1.4; padding-left: 8px; white-space: nowrap; }
+  .time .name { font-weight: 700; padding-left: 8px; white-space: nowrap; }
+  .time .bar { height: 52px; display: flex; align-items: center; padding: 0 10px; white-space: nowrap; font-weight: 700; }
+  .time .ok { background: var(--green-bg); border: 2px solid var(--green); }
+  .time .void { border: 2px dashed var(--red); border-left: 0; color: var(--red); background: repeating-linear-gradient(135deg, transparent 0 9px, var(--red-bg) 9px 14px); }
+  .time .void i { width: 16px; height: 16px; border-radius: 50%; background: var(--red); margin-right: 6px; flex: none; }
+  .time .void span { background: var(--paper); padding: 1px 6px; border-radius: 4px; }
+  .time .cut { left: 25%; top: 0; height: 226px; border-left: 3px solid var(--ink); }
+  .time .tick { top: 232px; color: var(--soft); }
+  .step { width: 236px; max-width: 100%; }
+  .step [pic] { --pic: 76px; margin-bottom: 12px; }
+  .phone { box-sizing: border-box; width: 236px; max-width: 100%; min-height: 318px; margin: 0 auto; border: 3px solid var(--ink); border-radius: 22px; padding: 18px 14px; background: var(--paper); font-size: 14px; line-height: 1.55; text-align: left; }
+  .phone b.head { display: block; font-size: 17px; line-height: 1.4; margin-bottom: 10px; }
+  .phone p { margin: 0 0 12px; }
+  .mail { border: 1.5px solid var(--edge); border-radius: 8px; padding: 9px 10px; margin-bottom: 10px; }
+  .mail div { display: flex; justify-content: space-between; color: var(--soft); font-size: 13px; }
+  .mail.old { border: 2.5px solid var(--red); }
+  .mail.new { border: 2.5px solid var(--green); }
+  .mail em { font-style: normal; font-weight: 700; color: var(--red); }
+  .field { border: 1.5px solid var(--edge); border-radius: 6px; padding: 8px 10px; margin: 4px 0 14px; letter-spacing: 2px; }
+  .btn { background: var(--blue); color: var(--paper); font-weight: 700; text-align: center; border-radius: 8px; padding: 10px; }
+  .phone u { color: var(--blue); }
+</style>
+
+<h1>もう一度頼むと、1 通目のリンクはその場で使えなくなる。押した人には、新しいメールへ戻る画面を見せる</h1>
+
+<p>リンクの期限は 30 分、使えるのは 1 回だけ。アヤさんはメールに気づかず、10 分後にもう一度頼みました。</p>
+
+<div class="time" id="timeline">
+  <div class="when" id="ask-1" style="left: 0; padding-left: 0"><b>10:00</b><br>頼む</div>
+  <div class="when" id="ask-2" style="left: 25%"><b>10:10</b><br>もう一度頼む</div>
+  <div class="name" style="left: 0; top: 54px; padding-left: 0">1 通目</div>
+  <div class="bar ok" id="link-1" style="left: 0; width: 25%; top: 80px">使える</div>
+  <div class="bar void" id="click-old" style="left: 25%; width: 50%; top: 80px"><i></i><span>10:12 に押す</span></div>
+  <div class="name" style="left: 25%; top: 146px">2 通目</div>
+  <div class="bar ok" id="link-2" style="left: 25%; width: 75%; top: 172px">10:40 まで 1 回使える</div>
+  <div class="cut"></div>
+  <div class="tick" style="left: 0">10:00</div>
+  <div class="tick" style="left: 75%; transform: translateX(-50%)">10:30</div>
+  <div class="tick" style="right: 0">10:40</div>
+</div>
+
+<div class="note" id="q-void" data-tone="amber"><strong>決めてほしいこと:</strong> もう一度頼んだ時点で、1 通目を無効にしてよいですか。依頼には書かれていないので、無効にする前提で描きました。無効にしないなら、1 通目も 10:30 まで使え、下の「古いリンク」の画面は 10:12 には出ません。</div>
+
+<h2>アヤさんが 10:12 に見る画面</h2>
+
+<div class="row top" style="gap: 64px; justify-content: center">
+  <div class="step" id="step-inbox">
+    <div id="aya-inbox" pic="woman think"><strong>同じ件名が 2 通</strong>古いほうを押してしまう</div>
+    <div class="phone" id="inbox">
+      <b class="head">受信箱</b>
+      <div class="mail" id="mail-new"><div>サポート<span>10:10</span></div>パスワードの再設定</div>
+      <div class="mail old" id="mail-old"><div>サポート<span>10:00</span></div>パスワードの再設定<br><em>こちらを押した</em></div>
+    </div>
+  </div>
+
+  <div class="step" id="step-old">
+    <div id="aya-old" pic="woman worry"><strong>古いリンクの画面</strong>次に開くメールが分かる</div>
+    <div class="phone" id="screen-old" style="border-color: var(--red)">
+      <b class="head">このリンクは古くなっています</b>
+      <p>10:10 に新しいメールを送りました。そちらのリンクを押してください。</p>
+      <div class="mail new" id="hint-new"><div>サポート<span>10:10</span></div>パスワードの再設定</div>
+      <p>パスワードはまだ変わっていません。</p>
+      <div id="resend">メールが見つからないときは<br><u>もう一度送る</u></div>
+    </div>
+  </div>
+
+  <div class="step" id="step-new">
+    <div id="aya-new" pic="woman happy"><strong>10:10 のメールから</strong>再設定できる</div>
+    <div class="phone" id="screen-new">
+      <b class="head">新しいパスワードを決める</b>
+      新しいパスワード
+      <div class="field">••••••••••</div>
+      もう一度入力
+      <div class="field">••••••••••</div>
+      <div class="btn" id="save">変更する</div>
+      <p style="margin-top: 12px">変更すると、このリンクも使えなくなります。</p>
+    </div>
+  </div>
+</div>
+
+<tb-link from="step-inbox" to="step-old" data-tone="red"></tb-link>
+<tb-link from="step-old" to="step-new" data-tone="green"></tb-link>

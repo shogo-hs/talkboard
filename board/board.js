@@ -301,6 +301,15 @@ function ends(el) {
 /** What stands at an arrow: the thing it carries, and its words. */
 const labelHtml = (link) => (link.hasAttribute('carry') ? drawPic(link.getAttribute('carry')).svg ?? '' : '') + (clean(link.innerHTML) && link.innerHTML)
 
+function labelWidth(link) {
+  const label = root.appendChild(document.createElement('div'))
+  label.className = 'tb-label'
+  label.innerHTML = labelHtml(link)
+  const { offsetWidth } = label
+  label.remove()
+  return offsetWidth
+}
+
 /** The name of a draft stands above its slide; one of two lines needs more room, or it covers the end of the slide before. */
 function makeRoomForNames() {
   for (const slide of root.querySelectorAll('tb-slide[name]')) {
@@ -327,14 +336,148 @@ function makeRoom() {
     let row = a?.closest('.row')
     while (row && !row.contains(b)) row = row.parentElement.closest('.row')
     if (!row || !labelHtml(link) || [...row.children].some((c) => c.contains(a) && c.contains(b))) continue
-    const label = root.appendChild(document.createElement('div'))
-    label.className = 'tb-label'
-    label.innerHTML = labelHtml(link)
-    const need = label.offsetWidth + 44
-    label.remove()
+    const need = labelWidth(link) + 44
     if (need > parseFloat(getComputedStyle(row).columnGap)) row.style.columnGap = `${need}px`
   }
 }
+
+// ---------------------------------------------------------------- what would break is settled; everything else stays as it was written
+
+const at = (el) => el.getBoundingClientRect()
+const seen = (el) => at(el).width > 1 && at(el).height > 1
+const PARTS = '.box, .db, .person, .group, .note'
+
+/** The things of a row that are joined by an arrow, though one of them dropped to the next line: [from, to]. */
+function brokenPair(row) {
+  const css = getComputedStyle(row)
+  if (css.display !== 'flex' || css.flexDirection !== 'row') return
+  const kids = [...row.children].filter(seen), of = (id) => kids.find((k) => k.contains(find(id)))
+  const below = (a, b) => at(b).top >= at(a).bottom
+  return [...root.querySelectorAll('tb-link')].map((l) => [of(l.getAttribute('from')), of(l.getAttribute('to'))]).find(([a, b]) => a && b && (below(a, b) || below(b, a)))
+}
+
+/** What is written one after the other with little or nothing between: [first, second]. */
+function touching() {
+  const found = []
+  for (const a of root.querySelectorAll(PARTS)) {
+    let b = a.nextElementSibling
+    while (b?.matches('tb-link, style')) b = b.nextElementSibling
+    if (!b || !(b.matches(PARTS) || a.matches('.note')) || !seen(a) || !seen(b) || getComputedStyle(a.parentElement).display !== 'block') continue
+    if ([a, b].some((el) => /absolute|fixed/.test(getComputedStyle(el).position))) continue
+    const gap = at(b).top - at(a).bottom
+    if (gap > -1 && gap < 8) found.push([a, b])
+  }
+  return found
+}
+
+const undo = [] // what settle() wrote, so that another width starts from the board as it was written
+function put(el, name, value) {
+  undo.push([el, name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)])
+  el.style.setProperty(name, value)
+}
+function backTo(length) {
+  while (undo.length > length) (([el, ...was]) => el.style.setProperty(...was))(undo.pop())
+}
+
+/** Not those with columns of their own: there the arrangement is on purpose. What was written can only be read, in every browser, while it is not laid out as a grid. */
+const isFree = (cast) => {
+  const now = undo.length
+  put(cast, 'display', 'contents')
+  const free = getComputedStyle(cast).gridTemplateColumns.includes('auto-fit')
+  backTo(now)
+  return free
+}
+/** With room for two (96 + 16 + 96) one column is on purpose as well. */
+const stackedCasts = () => [...root.querySelectorAll('.cast')].filter((cast) => {
+  const kids = [...cast.children].filter(seen)
+  return kids.length > 1 && cast.clientWidth < 208 && kids.every((k, i) => !i || at(k).top >= at(kids[i - 1]).bottom) && isFree(cast)
+})
+
+/** How narrow a thing can be: its longest word stays whole, though one too long for any line may break, and a chart, which is drawn later, can still be read. */
+function narrowest(el) {
+  const now = undo.length
+  for (const part of [el, ...el.querySelectorAll(PARTS)]) put(part, 'overflow-wrap', 'normal')
+  for (const chart of el.querySelectorAll('tb-chart')) put(chart, 'min-width', '280px')
+  // The row it is in must not squeeze it while it is measured.
+  for (const [name, value] of [['width', 'min-content'], ['flex-grow', '0'], ['flex-shrink', '0'], ['flex-basis', 'auto']]) put(el, name, value)
+  const { offsetWidth } = el
+  backTo(now)
+  return offsetWidth
+}
+
+/** Tells whether something in the row, such as a part with a height of its own, holds more than it can since this was asked. */
+function spills(row) {
+  const list = () => [...row.querySelectorAll(':not(svg, svg *)')].filter((el) => el.clientHeight && (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2))
+  const had = new Set(list())
+  return () => list().some((el) => !had.has(el))
+}
+
+/** Where people in a part of a row came out in one column, all the people in that row get as much of it as it can spare. */
+function spreadCasts() {
+  for (const row of root.querySelectorAll('.row')) {
+    const stacked = () => stackedCasts().some((c) => row.contains(c))
+    if (!stacked()) continue
+    const casts = [...row.querySelectorAll('.cast')].filter(isFree), kids = [...row.children].filter(seen), parts = kids.filter((k) => casts.some((c) => k.contains(c)))
+    const lines = () => kids.filter((k, i) => i && at(k).left < at(kids[i - 1]).right - 1).length, had = lines(), spilled = spills(row)
+    // In a row that cannot wrap, as on a slide, the others would pay with their words.
+    const others = kids.filter((k) => !parts.includes(k)).map((k) => [k, Math.min(k.offsetWidth, narrowest(k))])
+    for (let most = 5, from = undo.length; most > 1; most--) {
+      for (const part of parts) {
+        const count = Math.min(most, Math.max(...casts.filter((c) => part.contains(c)).map((c) => c.children.length)))
+        put(part, 'min-width', `min(100%, ${count * 112 + 40}px)`)
+      }
+      if (!stacked() && lines() <= had && row.scrollWidth <= row.clientWidth + 1 && others.every(([k, least]) => k.offsetWidth >= least) && !spilled()) break
+      backTo(from)
+    }
+  }
+}
+
+/** A row that broke between things joined by an arrow becomes one line: gaps as wide as their own arrow needs, narrower words, then smaller pictures. */
+function keepInLine() {
+  for (const row of root.querySelectorAll('.row')) {
+    if (!brokenPair(row)) continue
+    const from = undo.length, kids = [...row.children].filter(seen), natural = kids.map((k) => k.offsetWidth), tall = row.offsetHeight
+    // Words can be narrower; a drawing, or parts that stand beside each other, cannot.
+    const firm = 'tb-chart, tb-lanes, tb-stairs, tb-zoom, tb-brace, .row, .grid, .tb-scroll, .mermaid, img', fixed = kids.map((k) => k.matches(firm) || k.querySelector(firm))
+    const links = [...root.querySelectorAll('tb-link')].map((l) => {
+      const [a, b] = ['from', 'to'].map((end) => kids.findIndex((k) => k.contains(find(l.getAttribute(end)))))
+      return { a: Math.min(a, b), b: Math.max(a, b), need: Math.max(labelHtml(l) ? labelWidth(l) + 44 : 0, l.hasAttribute('does') ? 120 : l.matches('[flow], [carry]') ? 88 : 48) }
+    })
+    const gaps = kids.map((_, i) => Math.max(24, ...links.filter((l) => l.a === i - 1 && l.b === i).map((l) => l.need)))
+    const inside = () => stackedCasts().length + [...row.querySelectorAll('.row')].filter(brokenPair).length, had = inside(), spilled = spills(row)
+    for (const [pic, least] of [[0, 150], [110, 130], [88, 110]]) {
+      if (pic && !(parseFloat(getComputedStyle(row).getPropertyValue('--pic')) <= pic)) put(row, '--pic', `${pic}px`)
+      put(row, 'flex-wrap', 'nowrap')
+      put(row, 'column-gap', '0px')
+      for (const [i, kid] of kids.entries()) {
+        if (i) put(kid, 'margin-left', `${gaps[i]}px`)
+        const word = narrowest(kid)
+        put(kid, 'min-width', `${fixed[i] ? Math.max(natural[i], word) : Math.min(natural[i], Math.max(word, least))}px`)
+        put(kid, 'flex-shrink', '1')
+        put(kid, 'word-break', 'auto-phrase')
+        put(kid, 'text-wrap', 'balance')
+      }
+      if (row.scrollWidth <= row.clientWidth + 1 && row.offsetHeight <= tall && kids.every((k) => k.scrollWidth <= k.clientWidth + 2) && inside() <= had && !spilled()) break
+      backTo(from)
+    }
+  }
+}
+
+function settle() {
+  backTo(0)
+  if (document.documentElement.clientWidth > 640) { // on a phone rows stack on purpose
+    spreadCasts()
+    keepInLine()
+  }
+  // A distance that was written, however small, was meant. On a slide it would push out what stands below.
+  for (const [a, b] of touching()) {
+    if (a.closest('tb-slide') || parseFloat(getComputedStyle(a).marginBottom) || parseFloat(getComputedStyle(b).marginTop)) continue
+    if (getComputedStyle(b).display === 'inline') put(a, 'margin-bottom', '24px')
+    else put(b, 'margin-top', '24px')
+  }
+}
+
+// ---------------------------------------------------------------- the arrows themselves
 
 let wired = [] // the points of every arrow, for the checks
 
@@ -455,47 +598,17 @@ function changedKeys() {
 
 /** Things that came out in another arrangement than they were written for: nothing overlaps, and still it has to be drawn again. */
 function checkLayout(add, screen) {
-  const at = (el) => el.getBoundingClientRect(), seen = (el) => at(el).width > 1 && at(el).height > 1
   if (screen > 640) { // on a phone rows stack on purpose
-    const ends = [...root.querySelectorAll('tb-link')].map((l) => [find(l.getAttribute('from')), find(l.getAttribute('to'))])
     for (const row of root.querySelectorAll('.row')) {
-      if (getComputedStyle(row).display !== 'flex' || getComputedStyle(row).flexDirection !== 'row') continue
-      const kids = [...row.children].filter(seen), of = (el) => kids.find((k) => k.contains(el))
-      const below = (a, b) => at(b).top >= at(a).bottom
-      const pair = ends.map(([a, b]) => [of(a), of(b)]).find(([a, b]) => a && b && (below(a, b) || below(b, a)))
-      if (pair) add('wrap', `The row is too narrow for what is in it: "${labelOf(below(...pair) ? pair[1] : pair[0])}" dropped to the next line, and its arrow runs around the others. Put style="--pic: 88px" on the row if it holds pictures, shorten the words on the arrows, or make two rows`)
+      const [a, b] = brokenPair(row) ?? []
+      if (a) add('wrap', `The row is too narrow for what is in it, even with narrower words and smaller pictures: "${labelOf(at(b).top >= at(a).bottom ? b : a)}" dropped to the next line, and its arrow runs around the others. Make two rows, or shorten the words on the arrows`)
     }
-    const stacked = [...root.querySelectorAll('.cast')].filter((cast) => {
+    for (const cast of stackedCasts()) {
       const kids = [...cast.children].filter(seen)
-      // With room for two (96 + 16 + 96), or with columns of its own, one column is on purpose.
-      return kids.length > 1 && cast.clientWidth < 208 && `${cast.computedStyleMap().get('grid-template-columns')}`.includes('auto-fit') && kids.every((k, i) => !i || at(k).top >= at(kids[i - 1]).bottom)
-    })
-    for (const cast of stacked) {
-      const kids = [...cast.children].filter(seen)
-      let part = cast.closest('.row') && cast // the thing in the row that is too narrow: the cast itself, or the group around it
-      while (part && !part.parentElement.matches('.row')) part = part.parentElement
-      let most = Math.min(kids.length, 5), split = ''
-      const row = part?.parentElement
-      if (row && !row.parentElement.closest('.row')) { // a row inside a row grows with what is in it
-        const all = [...row.children].filter(seen), share = all.filter((k) => stacked.some((c) => k.contains(c)))
-        const taken = all.reduce((sum, k) => sum + (share.includes(k) ? 0 : at(k).width), (all.length - 1) * parseFloat(getComputedStyle(row).columnGap))
-        const fit = Math.floor(((row.clientWidth - taken) / share.length - 40) / 112)
-        if (fit < 2) split = 'Make two rows of the row it is in. Then put'
-        most = Math.max(2, Math.min(most, fit))
-      }
-      const wide = most * 112
-      add('column', `The ${kids.length} things in the .cast with "${labelOf(kids[0])}" stand in one column. ${part ? `${split || 'Put'} style="min-width: min(100%, ${wide + 40}px)" on ${part === cast ? 'the .cast' : `"${labelOf(part)}"`}` : `The place it is in is ${cast.clientWidth}px wide: give it ${wide - 16}px`}`)
+      add('column', `The ${kids.length} things in the .cast with "${labelOf(kids[0])}" stand in one column. ${cast.closest('.row') ? 'Make two rows of the row it is in' : `The place it is in is ${cast.clientWidth}px wide: give it ${Math.min(kids.length, 5) * 112 - 16}px`}`)
     }
   }
-  const PARTS = '.box, .db, .person, .group, .note'
-  for (const a of root.querySelectorAll(PARTS)) {
-    let b = a.nextElementSibling
-    while (b?.matches('tb-link, style')) b = b.nextElementSibling
-    if (!b || !(b.matches(PARTS) || a.matches('.note')) || !seen(a) || !seen(b) || getComputedStyle(a.parentElement).display !== 'block') continue
-    if ([a, b].some((el) => /absolute|fixed/.test(getComputedStyle(el).position))) continue
-    const gap = at(b).top - at(a).bottom
-    if (gap > -1 && gap < 8) add('touch', `"${labelOf(a)}" and "${labelOf(b)}" touch. Put ${getComputedStyle(b).display === 'inline' ? 'style="margin-bottom: 24px" on the first' : 'style="margin-top: 24px" on the second'}`)
-  }
+  for (const [a, b] of touching()) add('touch', `"${labelOf(a)}" and "${labelOf(b)}" touch. Put ${getComputedStyle(b).display === 'inline' ? 'style="margin-bottom: 24px" on the first' : 'style="margin-top: 24px" on the second'}`)
 }
 
 export function check() {
@@ -662,6 +775,7 @@ function listen() {
 }
 
 function layout(first) {
+  settle()
   drawCharts(root, first)
   fitWords()
   drawLinks(first)

@@ -176,7 +176,7 @@ Write boxes in HTML and say only what connects to what. talkboard draws the arro
 
 | Write | Get |
 |---|---|
-| `.row` `.col` `.grid` | things side by side, stacked, or in equal cells. `.row` stacks on a phone. Add `tight` for small gaps, `top` to align tops |
+| `.row` `.col` `.grid` | things side by side, stacked, or in equal cells. `.row` stacks on a phone; on a PC, one that would break between things joined by arrows first narrows its gaps, words and pictures. Add `tight` for small gaps, `top` to align tops |
 | `.box` `.db` `.person` `.note` | a box, a data store, a person or outside party, a remark |
 | `.group` with an `<h3>` | a named area around other things |
 | `data-tone="blue"` | also `green` `amber` `red` `purple` `gray`; on boxes, groups, notes and arrows |
