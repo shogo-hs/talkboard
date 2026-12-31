@@ -300,16 +300,16 @@ async function twoTabs(slug) {
 }
 
 test('comments kept for later in two tabs are all still there, and each is sent once', { timeout: 60000 }, async () => {
-  const { context, one, two, open, write, sendAll, sent } = await twoTabs('later')
+  const { context, one, two, open, write, sent } = await twoTabs('later')
+  const button = (page, count = '') => page.locator('footer button', { hasText: `Send all ${count}` })
   await open(one)
   await open(two)
   await write(one, '#api', 'Does it check the stock?', 'Send later')
+  await button(two, 1).waitFor() // neither tab is opened again: each follows the other
   await write(two, '#db', 'Which database?', 'Send later')
-  await open(one)
-  const button = one.locator('footer button', { hasText: 'Send all' })
-  assert.equal(await button.innerText(), 'Send all 2')
-  await sendAll(two)
-  await sendAll(one)
+  await button(one, 2).waitFor()
+  await button(two, 2).click()
+  await button(one).waitFor({ state: 'detached' })
   assert.deepEqual(sent(), ['Does it check the stock?', 'Which database?'])
   await context.close()
 })

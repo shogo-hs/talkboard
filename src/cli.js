@@ -88,28 +88,27 @@ function startServer() {
   closeSync(out)
 }
 
-/** What the server says about itself. Starts a local one when none is running, and waits for one that is being replaced. A server given by TALKBOARD_URL is never started. */
+/** What the server says about itself. Waits for one that is being replaced, and starts a local one when none is running. A server given by TALKBOARD_URL is never started. */
 async function ready() {
-  let health = await alive()
-  if (health && !health.renewing) return health
   const { base, remote } = target()
-  if (!health) {
-    if (remote) throw new Stop(`No talkboard answers at ${base}`)
-    startServer()
-  }
-  for (let i = 0; i < 50; i++) {
-    await sleep(100)
-    health = await alive()
+  let started = remote
+  for (const end = Date.now() + 5000; Date.now() < end; await sleep(100)) {
+    const health = await alive()
     if (health && !health.renewing) return health
+    if (!health && !started) startServer()
+    started = true
   }
-  throw new Stop(`The server did not start; see ${serverLog()}`)
+  throw new Stop(remote ? `No talkboard answers at ${base}` : `The server did not start; see ${serverLog()}`)
 }
 
 /** A server that somebody started with options of their own goes on as the version it was started from. Up to 0.15.0 it did not say which. */
 function outdated({ version }) {
-  const mine = versionOnDisk()
+  const mine = versionOnDisk(), { base, remote } = target()
   if (version && version.localeCompare(mine, 'en', { numeric: true }) >= 0) return []
-  return [`note: the server at ${target().base} still runs ${version ? `talkboard ${version}` : 'an earlier talkboard'}, and this command is ${mine}. Until that server is restarted, parts of the update are missing. Tell the person: stop it (on Linux and macOS: pkill -f "[t]alkboard.* serve") and start it again with the options it had. If it had none, the next talkboard command starts it`]
+  const stop = 'on Linux and macOS: pkill -f "[t]alkboard.* serve"; on Windows: end the process that listens on its port'
+  return [`note: the server at ${base} still runs ${version ? `talkboard ${version}` : 'an earlier talkboard'}, and this command is ${mine}. Until that server is restarted, parts of the update are missing. Tell the person: ${remote
+    ? `with talkboard updated on the machine where it runs, stop the server there (${stop}) and start it again the way it was started`
+    : `stop it (${stop}) and start it again with the options it had. If it had none, the next talkboard command starts it`}`]
 }
 
 /** Where a board opens: with a server that listens on the network, on this machine and on another device. */
