@@ -143,10 +143,11 @@ async function report(source, name, { dark, optional }) {
   return { errors: problems.filter((p) => p.level === 'error'), keys: keysOf(result) }
 }
 
-/** Open threads whose mark was on the version before and is not on this one, each with what to do about it. Said once: the next version is compared with this one. */
+/** Open threads whose mark was on the version before and is not on this one, each with what to do about it. Not said again once the agent has answered on this version, nor with the next one, which is compared with this one. */
 async function lostMarks(board, keys) {
-  const lost = board.threads.filter((t) => !t.done && t.key && !keys.has(t.key)), before = board.versions.at(-2)
-  if (!lost.length || !before) return []
+  const [before, now] = board.versions.slice(-2)
+  const lost = board.threads.filter((t) => !t.done && t.key && !keys.has(t.key) && !t.messages.some((m) => m.by === 'agent' && m.at > now?.at))
+  if (!lost.length || !now) return []
   let source, had
   try {
     source = await call(`/api/boards/${encodeURIComponent(board.slug)}/source/${before.n}`)
@@ -154,10 +155,12 @@ async function lostMarks(board, keys) {
   } catch {
     return [] // the new version is published by now: an old one that does not open must not fail the command
   }
+  // An id can be given back when somebody wrote it: Mermaid makes up some of its own.
+  const gone = (id) => /^[\p{L}\p{N}_-]+$/u.test(id) && had.has(`#${id}`) && !keys.has(`#${id}`) && new RegExp(`(?<![\\p{L}\\p{N}_])${id}(?![\\p{L}\\p{N}_])`, 'u').test(source)
   return lost.filter((t) => had.has(t.key)).map((t) => {
-    const id = t.key.match(/^#([\p{L}\p{N}_-]+)$/u)?.[1]
-    const written = id && new RegExp(`\\sid\\s*=\\s*(["']?)${id}\\1[\\s/>]`).test(source)
-    return `note: the comment ${board.slug}/${t.id} on "${t.label}" has lost its mark in this version. ${written ? `If something here stands for that now, give it id="${id}" and show again. If nothing does, say` : 'Say'} in the thread where to look instead, unless you did already`
+    const [, id, to, part] = t.key.match(/^#([^>/.]+)(?:>(.+?)(?:@\d+)?|([/.].+))?$/) ?? []
+    const back = Object.entries({ [to ? 'the box it starts at' : part ? 'what it is a part of' : 'it']: id, 'the box it ends at': to }).filter(([, name]) => name && gone(name)).map(([what, name]) => `${what} id="${name}"`)
+    return `note: the comment ${board.slug}/${t.id} on "${t.label}" has lost its mark in this version. ${back.length ? `If something here stands for that now, give ${back.join(' and ')} and show again${source.includes('mermaid') ? ' (in Mermaid, the id is the name the source uses; the words shown can stay as they are)' : ''}. If nothing does, say` : 'Say'} in the thread where to look instead, unless you did already`
   })
 }
 
