@@ -140,12 +140,14 @@ Some pictures to start from. They are plain HTML in per cent and grid columns, s
 Decide the one question the board answers, and put the answer in the `<h1>`. "Orders are saved before payment, so a failed payment can be retried" helps; "Architecture" does not.
 
 - **Show the real thing when looks or content are the question, the structure when relations are.** The real thing is a small mock-up in HTML, a sample record, a before and an after. Put both on the board only when both are being discussed.
+- **Account for every fact before you write HTML.** List what you know as "who gives what to whom". The list is a check, not the layout: the scenes that show something change stay the main thing. Find each line of the list a place in them, as an arrow or something one sees happen, between the two that really do it, with nobody skipped in between. What you leave out on purpose, name in one small line at the bottom.
+- **Draw a thing again when it has changed**, off, then on, then off again, and show the change on it. When nothing about it has changed, hang the next arrow on the one that is already there: a copy makes the board longer and hides that it is one thing.
 - **Follow one concrete example** ("Aya orders two books") through the picture rather than naming abstract parts.
-- **Put words beside what they describe**, a few at a time. No legend, no numbers that point to a list below, no long text under the picture. Words are not the enemy; words far from their picture are.
+- **Put words beside what they describe**, a few at a time. No legend, no numbers that point to a list below, no long text under the picture.
 - **Between 5 and 12 things on a board.** More than that: draw the overview and split the rest into other boards, or sections with an `<h2>`.
 - **Position means something**: time or flow from left to right, detail from top to bottom, things that belong together inside one `.group`.
 - **Colour means something**: one `data-tone` for one idea (new, at risk, outside our control). Leave everything else plain.
-- **When something has to be chosen, show two or three options side by side**, drawn the same way, each with what it gives and what it costs in a few words. Next to alternatives people praise less and judge harder; they do not come up with more improvements by themselves, so say which one you would take and how you would improve it. Once one is chosen, draw only that one.
+- **When something has to be chosen, show two or three options side by side**, drawn the same way, each with what it gives and what it costs in a few words. Say which one you would take and how you would improve it. Once one is chosen, draw only that one.
 - **What is undecided looks undecided**: `data-state="undecided"` on the thing draws it like a sketch, and a `.note` next to it asks the question. That is what the person should comment on. Remove the state when it is decided.
 - **What you have not checked looks unchecked**: `data-state="unchecked"` greys the thing out and writes "not checked" on it. Use it for everything you took from a document, a name or a guess instead of the code, the data or the person. A tidy picture looks right even where it is wrong. Check it and remove the state, or leave it on.
 
