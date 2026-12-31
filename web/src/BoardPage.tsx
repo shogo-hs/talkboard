@@ -22,12 +22,19 @@ function useKept<T>(name: string, first: T) {
   return [value, set] as const
 }
 
+/** `all` less one of each in `gone`. */
+const without = (all: Draft[], gone: Draft[]) => gone.reduce((left, d) => {
+  const i = left.findIndex((x) => JSON.stringify(x) === JSON.stringify(d))
+  return left.filter((_, j) => j !== i)
+}, all)
+
 export function BoardPage({ slug }: { slug: string }) {
   const [board, setBoard] = useState<Board>()
   const [problem, setProblem] = useState('')
   const [chosen, setChosen] = useState<number>() // an older version the person picked; undefined follows the latest
   const [seen, setSeen] = useKept(`talkboard-seen-${slug}`, 0)
-  const [drafts, setDrafts] = useKept<Draft[]>(`talkboard-kept-${slug}`, [])
+  const draftsName = `talkboard-kept-${slug}`
+  const [drafts, setDrafts] = useState(() => kept<Draft[]>(draftsName, []))
   const metName = `talkboard-met-${slug}`
   const [met, setMet] = useState(() => kept<Record<number, number>>(metName, {})) // how many messages of each thread this person had a chance to see
   const [target, setTarget] = useState<Target>()
@@ -43,6 +50,12 @@ export function BoardPage({ slug }: { slug: string }) {
   const load = useCallback(() => getBoard(slug).then((b) => (setBoard(b), setProblem(''), (document.title = `${b.title} — talkboard`)))
     .catch((e) => setProblem(!(e instanceof Failed) ? t.lost : e.status === 401 ? t.key : e.status === 404 ? t.missing : t.lost)), [slug])
   useEffect(() => follow(load, (up) => !up && setProblem(t.lost)), [load])
+
+  useEffect(() => {
+    const sync = (e: StorageEvent) => (e.key === draftsName || e.key === null) && setDrafts(kept(draftsName, []))
+    addEventListener('storage', sync)
+    return () => removeEventListener('storage', sync)
+  }, [draftsName])
 
   const latest = board?.versions.at(-1)?.n
   const shown = chosen ?? latest
@@ -132,7 +145,17 @@ export function BoardPage({ slug }: { slug: string }) {
   }
 
   const noticed = open.some((x) => x.read && x.messages.at(-1)!.by === 'person')
-  const send = async (list: Draft[]) => setBoard(await sendComments(slug, list))
+  /** Starts from what is stored, not from `drafts`: another tab of this board may have kept or sent comments since. */
+  const change = (edit: (all: Draft[]) => Draft[]) => {
+    const all = edit(kept(draftsName, []))
+    localStorage.setItem(draftsName, JSON.stringify(all))
+    setDrafts(all)
+  }
+  const send = async (more: Draft[] = []) => {
+    const list = [...kept<Draft[]>(draftsName, []), ...more]
+    if (list.length) setBoard(await sendComments(slug, list))
+    change((all) => without(all, list))
+  }
   const onTarget = target ? open.filter((x) => x.key === target.key) : []
   const close = () => (setPanel(false), setTarget(undefined))
   const goTo = (x: Target) => (setTarget({ key: x.key, label: x.label }), setPanel(true))
@@ -159,7 +182,7 @@ export function BoardPage({ slug }: { slug: string }) {
         {drawn && drawn.changed.length > 0 && <Button size="lg" variant="ghost" label={t.changed(drawn.changed.length, visit + 1)} aria-pressed={showChanged} className="changed" onClick={nextChange} />}
         {threads.length > 0 && shown! > 1 && <p className="soft">{board.versions.find((v) => v.n === shown)?.note}</p>}
         {drafts.length > 0 && !panel
-          ? <SendKept drafts={drafts} send={send} clear={() => setDrafts([])} />
+          ? <SendKept count={drafts.length} send={send} />
           : <Button size="lg" label={t.talk(open.length)} onClick={() => (panel ? close() : setPanel(true))} aria-expanded={panel} />}
       </footer>
 
@@ -174,16 +197,16 @@ export function BoardPage({ slug }: { slug: string }) {
               <h2>{target.key ? target.label : t.whole}</h2>
               {onTarget.map((x) => <Talk key={x.id} slug={slug} thread={x} setBoard={setBoard} />)}
               <Composer key={`${target.key}`} name={`talkboard-text-${slug}-${target.key}`} label={onTarget.length ? t.reply : t.ask} autoFocus={!onTarget.length}
-                send={(text) => send([...drafts, { ...target, text, version: shown!, thread: onTarget.at(-1)?.id }]).then(() => setDrafts([]))}
-                keep={(text) => (setDrafts([...drafts, { ...target, text, version: shown!, thread: onTarget.at(-1)?.id }]), close())} />
+                send={(text) => send([{ ...target, text, version: shown!, thread: onTarget.at(-1)?.id }])}
+                keep={(text) => (change((all) => [...all, { ...target, text, version: shown!, thread: onTarget.at(-1)?.id }]), close())} />
             </section>
           ) : (
             <>
               {drafts.length > 0 && (
                 <section>
                   <h2>{t.kept}</h2>
-                  <ul className="kept">{drafts.map((d, i) => <li key={i}><b>{d.key ? d.label : t.whole}</b><p>{d.text}</p><Button variant="ghost" label={t.drop} onClick={() => setDrafts(drafts.filter((_, j) => j !== i))} /></li>)}</ul>
-                  <SendKept drafts={drafts} send={send} clear={() => setDrafts([])} />
+                  <ul className="kept">{drafts.map((d, i) => <li key={i}><b>{d.key ? d.label : t.whole}</b><p>{d.text}</p><Button variant="ghost" label={t.drop} onClick={() => change((all) => without(all, [d]))} /></li>)}</ul>
+                  <SendKept count={drafts.length} send={send} />
                 </section>
               )}
               {!open.length && !drafts.length && <p className="soft">{t.hint}</p>}
@@ -209,9 +232,9 @@ export function BoardPage({ slug }: { slug: string }) {
   )
 }
 
-function SendKept({ drafts, send, clear }: { drafts: Draft[]; send: (d: Draft[]) => Promise<void>; clear: () => void }) {
+function SendKept({ count, send }: { count: number; send: () => Promise<void> }) {
   const [failed, setFailed] = useState(false)
-  return <><Button variant="primary" size="lg" label={t.sendAll(drafts.length)} clickAction={() => send(drafts).then(clear, () => setFailed(true))} />{failed && <p className="problem" role="alert">{t.failed}</p>}</>
+  return <><Button variant="primary" size="lg" label={t.sendAll(count)} clickAction={() => send().catch(() => setFailed(true))} />{failed && <p className="problem" role="alert">{t.failed}</p>}</>
 }
 
 function Talk({ slug, thread, setBoard }: { slug: string; thread: Thread; setBoard: (b: Board) => void }) {
