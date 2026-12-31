@@ -183,7 +183,7 @@ const threadText = (t) => {
   return [`${t.board}/${t.id} on ${at}${old}${t.done ? ' — done' : ''}`, ...t.messages.map((m) => `  ${m.by}: ${m.text.replace(/\n/g, '\n    ')}`)].join('\n')
 }
 const when = (at) => new Date(at).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-const NEXT = 'Next: redraw with `talkboard show` if the board should change, answer each thread with `talkboard reply <board>/<thread> "…"` (add --done when it is settled), then run `talkboard wait` again.'
+const NEXT = 'Next: redraw with `talkboard show` if the board should change, answer each thread with `talkboard reply <board>/<thread> "…"` (add --done only when nothing is left to say; otherwise the person closes it), then run `talkboard wait` again.'
 
 // ---------------------------------------------------------------- commands
 

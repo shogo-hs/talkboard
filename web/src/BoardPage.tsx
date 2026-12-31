@@ -26,6 +26,7 @@ export function BoardPage({ slug }: { slug: string }) {
   const [chosen, setChosen] = useState<number>() // an older version the person picked; undefined follows the latest
   const [seen, setSeen] = useKept(`talkboard-seen-${slug}`, 0)
   const [drafts, setDrafts] = useKept<Draft[]>(`talkboard-kept-${slug}`, [])
+  const [met, setMet] = useKept<Record<number, number>>(`talkboard-met-${slug}`, {}) // how many messages of each thread this person had a chance to see
   const [target, setTarget] = useState<Target>()
   const [panel, setPanel] = useState(false)
   const [drawn, setDrawn] = useState<{ keys: string[]; changed: string[] }>()
@@ -82,13 +83,22 @@ export function BoardPage({ slug }: { slug: string }) {
   }, [seen, shown, setSeen, tell])
 
   const threads = board?.threads ?? []
-  const open = threads.filter((x) => !x.done)
+  // An agent can answer and resolve in one go. That answer stays with the open threads until the person has had it in front of them.
+  // Resolving adds no message, so what the person resolves folds away at once, and so does what was over before this browser came.
+  const open = threads.filter((x) => !x.done || (x.messages.at(-1)!.by === 'agent' && x.messages.length > (met[x.id] ?? Infinity)))
+  const meet = (list: Thread[]) => setMet((old) => ({ ...old, ...Object.fromEntries(list.map((x) => [x.id, x.messages.length])) }))
+  useEffect(() => meet(threads.filter((x) => !x.done)), [board]) // eslint-disable-line react-hooks/exhaustive-deps
+  const now = useRef(threads)
+  now.current = threads
+  useEffect(() => {
+    if (target) return () => meet(now.current.filter((x) => x.key === target.key)) // on leaving a conversation, not while it is on the screen
+  }, [target?.key]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!drawn) return
     const marks = [...Map.groupBy([...open.map((x) => ({ key: x.key, answered: x.messages.at(-1)!.by === 'agent' })), ...drafts.filter((d) => !d.thread).map((d) => ({ key: d.key, answered: false }))], (x) => x.key)]
       .filter(([key]) => key).map(([key, list]) => ({ key, count: list.length, answered: list.every((x) => x.answered), title: t.talk(list.length) }))
     tell({ type: 'state', state: { marks, picked: target?.key ?? null, showChanged, pin: Math.max(1, 1 / scale) } })
-  }, [drawn, board, drafts, target, showChanged, scale, tell]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [drawn, board, met, drafts, target, showChanged, scale, tell]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (target?.key && panel) tell({ type: 'reveal', key: target.key })
   }, [target, panel, tell])
@@ -168,7 +178,7 @@ export function BoardPage({ slug }: { slug: string }) {
               {threads.length > open.length && (
                 <details>
                   <summary>{t.settled(threads.length - open.length)}</summary>
-                  {threads.filter((x) => x.done).map((x) => <div key={x.id} className="done"><h3>{x.key ? x.label : t.whole}</h3><Talk slug={slug} thread={x} setBoard={setBoard} /></div>)}
+                  {threads.filter((x) => !open.includes(x)).map((x) => <div key={x.id} className="done"><h3>{x.key ? x.label : t.whole}</h3><Talk slug={slug} thread={x} setBoard={setBoard} /></div>)}
                 </details>
               )}
             </>
