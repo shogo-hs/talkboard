@@ -128,7 +128,7 @@ function placeWork(lanes) {
   const span = number(read(lanes, '--span')) || Infinity, arrows = lanes.hasAttribute('arrows'), within = (x) => Math.min(Math.max(x, 0), span)
   const axis = `but the axis goes from 0 to ${span}. Correct it, or count the axis in the same units with --span on the <tb-lanes>`
   for (const row of lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now)')) {
-    const work = []
+    const work = [], own = []
     for (const el of [...row.children].slice(1)) {
       const css = getComputedStyle(el), [day, start, end] = ['--at', '--from', '--to'].map((name) => read(el, name)), [at, from, to] = [day, start, end].map(number)
       const wrong = (why) => problem('schedule', `"${labelOf(el) || labelOf(row)}" ${why}`)
@@ -141,6 +141,7 @@ function placeWork(lanes) {
       } else if (Number.isNaN(from + to)) {
         if (day) wrong('has --at, which only <tb-lanes arrows> draws. Add arrows, or write --from and --to')
         else if (start || end || css.gridColumnStart === 'auto') wrong('needs --from and --to, as plain numbers')
+        else own.push(wrong)
       } else {
         if (from !== within(from) || to !== within(to)) wrong(`goes from ${from} to ${to}, ${axis}`)
         else if (to <= from) wrong(`goes from ${from} to ${to}. --to must be more than --from${arrows ? '; one day is --at' : ''}`)
@@ -149,6 +150,8 @@ function placeWork(lanes) {
     }
     const points = [...new Set([0, span, ...work.flatMap((w) => w.points)])].sort((a, b) => a - b), whole = span === Infinity || points.every(Number.isInteger)
     const line = (x) => (whole ? x : points.indexOf(x)) + 2
+    // The columns of such a lane are not the units of --span, so a grid-column written by hand lands elsewhere.
+    if (!whole) for (const wrong of own) wrong('has its own grid-column, which does not count the units of --span in a lane with a fraction. Write --from and --to instead')
     if (!whole) row.style.gridTemplateColumns = `var(--name, 4.5em) ${points.slice(1).map((x, i) => `minmax(0, ${x - points[i]}fr)`).join(' ')}`
     for (const { el, day, points: [from, to] } of work) {
       // The middle of a diamond is on the line between two columns.
