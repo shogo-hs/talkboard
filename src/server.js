@@ -147,13 +147,13 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
         for (const s of new Set(threads.map((t) => t.board))) emit(s)
         return
       }
-      // Nothing yet: most agents ask again at once, so the boards stay watched for a moment. If this one does not, open pages have to hear that it left.
-      const between = { slugs, check: () => {} }
+      // Nothing yet: an agent that waits in the foreground asks again after a few seconds of its own, so the boards stay watched that long. If it does not, open pages have to hear that it left.
+      const between = { slugs, between: true, check: () => {} }
       watchers.add(between)
       setTimeout(() => {
         watchers.delete(between)
         if (!covered()) announce()
-      }, 4000).unref()
+      }, 20_000).unref()
     }
     const me = { slugs, check: () => {
       const gone = slugs.find((s) => !store.has(s))
@@ -171,6 +171,7 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       if (watchers.delete(me)) announce()
     })
     const before = covered()
+    for (const w of watchers) if (w.between && String(w.slugs) === String(slugs)) watchers.delete(w) // asked again: from here on only this wait counts
     watchers.add(me)
     if (!before) announce()
     me.check()
