@@ -356,14 +356,6 @@ function brokenPair(row) {
   return [...root.querySelectorAll('tb-link')].map((l) => [of(l.getAttribute('from')), of(l.getAttribute('to'))]).find(([a, b]) => a && b && (below(a, b) || below(b, a)))
 }
 
-/** Not those with columns of their own: there the arrangement is on purpose. */
-const freeCasts = (scope = root) => [...scope.querySelectorAll('.cast')].filter((cast) => `${cast.computedStyleMap().get('grid-template-columns')}`.includes('auto-fit'))
-/** With room for two (96 + 16 + 96) one column is on purpose as well. */
-const stackedCasts = () => freeCasts().filter((cast) => {
-  const kids = [...cast.children].filter(seen)
-  return kids.length > 1 && cast.clientWidth < 208 && kids.every((k, i) => !i || at(k).top >= at(kids[i - 1]).bottom)
-})
-
 /** What is written one after the other with little or nothing between: [first, second]. */
 function touching() {
   const found = []
@@ -387,19 +379,54 @@ function backTo(length) {
   while (undo.length > length) (([el, ...was]) => el.style.setProperty(...was))(undo.pop())
 }
 
+/** Not those with columns of their own: there the arrangement is on purpose. What was written can only be read, in every browser, while it is not laid out as a grid. */
+const isFree = (cast) => {
+  const now = undo.length
+  put(cast, 'display', 'contents')
+  const free = getComputedStyle(cast).gridTemplateColumns.includes('auto-fit')
+  backTo(now)
+  return free
+}
+/** With room for two (96 + 16 + 96) one column is on purpose as well. */
+const stackedCasts = () => [...root.querySelectorAll('.cast')].filter((cast) => {
+  const kids = [...cast.children].filter(seen)
+  return kids.length > 1 && cast.clientWidth < 208 && kids.every((k, i) => !i || at(k).top >= at(kids[i - 1]).bottom) && isFree(cast)
+})
+
+/** How narrow a thing can be: its longest word stays whole, though one too long for any line may break, and a chart, which is drawn later, can still be read. */
+function narrowest(el) {
+  const now = undo.length
+  for (const part of [el, ...el.querySelectorAll(PARTS)]) put(part, 'overflow-wrap', 'normal')
+  for (const chart of el.querySelectorAll('tb-chart')) put(chart, 'min-width', '280px')
+  // The row it is in must not squeeze it while it is measured.
+  for (const [name, value] of [['width', 'min-content'], ['flex-grow', '0'], ['flex-shrink', '0'], ['flex-basis', 'auto']]) put(el, name, value)
+  const { offsetWidth } = el
+  backTo(now)
+  return offsetWidth
+}
+
+/** Tells whether something in the row, such as a part with a height of its own, holds more than it can since this was asked. */
+function spills(row) {
+  const list = () => [...row.querySelectorAll(':not(svg, svg *)')].filter((el) => el.clientHeight && (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2))
+  const had = new Set(list())
+  return () => list().some((el) => !had.has(el))
+}
+
 /** Where people in a part of a row came out in one column, all the people in that row get as much of it as it can spare. */
 function spreadCasts() {
   for (const row of root.querySelectorAll('.row')) {
     const stacked = () => stackedCasts().some((c) => row.contains(c))
     if (!stacked()) continue
-    const casts = freeCasts(row), kids = [...row.children].filter(seen), parts = kids.filter((k) => casts.some((c) => k.contains(c)))
-    const lines = () => kids.filter((k, i) => i && at(k).left < at(kids[i - 1]).right - 1).length, had = lines()
+    const casts = [...row.querySelectorAll('.cast')].filter(isFree), kids = [...row.children].filter(seen), parts = kids.filter((k) => casts.some((c) => k.contains(c)))
+    const lines = () => kids.filter((k, i) => i && at(k).left < at(kids[i - 1]).right - 1).length, had = lines(), spilled = spills(row)
+    // In a row that cannot wrap, as on a slide, the others would pay with their words.
+    const others = kids.filter((k) => !parts.includes(k)).map((k) => [k, Math.min(k.offsetWidth, narrowest(k))])
     for (let most = 5, from = undo.length; most > 1; most--) {
       for (const part of parts) {
         const count = Math.min(most, Math.max(...casts.filter((c) => part.contains(c)).map((c) => c.children.length)))
         put(part, 'min-width', `min(100%, ${count * 112 + 40}px)`)
       }
-      if (!stacked() && lines() <= had && row.scrollWidth <= row.clientWidth + 1) break
+      if (!stacked() && lines() <= had && row.scrollWidth <= row.clientWidth + 1 && others.every(([k, least]) => k.offsetWidth >= least) && !spilled()) break
       backTo(from)
     }
   }
@@ -417,25 +444,20 @@ function keepInLine() {
       return { a: Math.min(a, b), b: Math.max(a, b), need: Math.max(labelHtml(l) ? labelWidth(l) + 44 : 0, l.hasAttribute('does') ? 120 : l.matches('[flow], [carry]') ? 88 : 48) }
     })
     const gaps = kids.map((_, i) => Math.max(24, ...links.filter((l) => l.a === i - 1 && l.b === i).map((l) => l.need)))
-    const inside = () => stackedCasts().length + [...row.querySelectorAll('.row')].filter(brokenPair).length, had = inside()
+    const inside = () => stackedCasts().length + [...row.querySelectorAll('.row')].filter(brokenPair).length, had = inside(), spilled = spills(row)
     for (const [pic, least] of [[0, 150], [110, 130], [88, 110]]) {
       if (pic && !(parseFloat(getComputedStyle(row).getPropertyValue('--pic')) <= pic)) put(row, '--pic', `${pic}px`)
       put(row, 'flex-wrap', 'nowrap')
       put(row, 'column-gap', '0px')
       for (const [i, kid] of kids.entries()) {
         if (i) put(kid, 'margin-left', `${gaps[i]}px`)
-        // Not narrower than its longest word, though it may break one that is too long for any line.
-        const now = undo.length
-        for (const el of [kid, ...kid.querySelectorAll(PARTS)]) put(el, 'overflow-wrap', 'normal')
-        put(kid, 'width', 'min-content')
-        const word = kid.offsetWidth
-        backTo(now)
-        put(kid, 'min-width', `${fixed[i] ? natural[i] : Math.min(natural[i], Math.max(word, least))}px`)
+        const word = narrowest(kid)
+        put(kid, 'min-width', `${fixed[i] ? Math.max(natural[i], word) : Math.min(natural[i], Math.max(word, least))}px`)
         put(kid, 'flex-shrink', '1')
         put(kid, 'word-break', 'auto-phrase')
         put(kid, 'text-wrap', 'balance')
       }
-      if (row.scrollWidth <= row.clientWidth + 1 && row.offsetHeight <= tall && kids.every((k) => k.scrollWidth <= k.clientWidth + 2) && inside() <= had) break
+      if (row.scrollWidth <= row.clientWidth + 1 && row.offsetHeight <= tall && kids.every((k) => k.scrollWidth <= k.clientWidth + 2) && inside() <= had && !spilled()) break
       backTo(from)
     }
   }

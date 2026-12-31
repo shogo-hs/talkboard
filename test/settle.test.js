@@ -24,9 +24,10 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-async function open(slug, source, screen = SCREENS.pc) {
+async function open(slug, source, screen = SCREENS.pc, script) {
   if (source) talkboard.store.show(slug, { source, title: slug })
   const page = await browser.newPage(screen)
+  if (script) await page.addInitScript(script)
   await page.goto(`${base}/frame/${slug}/${talkboard.store.get(slug).versions.length}`)
   await page.waitForSelector('html[data-ready]', { state: 'attached' })
   return page
@@ -83,6 +84,38 @@ test('people in a part of a row stand beside each other, also next to a chart', 
   await page.close()
 })
 
+test('a browser without computedStyleMap draws the whole board, with people beside each other', { timeout: 60000 }, async () => {
+  const own = `<div class="row"><div class="cast" id="own" style="grid-template-columns: 1fr; width: 180px">${people('Lea', 'Max')}</div><div class="box">Door</div></div>`
+  const source = `<h1>Queue</h1><div class="row"><div class="group" id="queue"><h3>Waiting</h3><div class="cast">${people('Finn', 'Gil', 'Hana')}</div></div><div class="box" id="desk">Counter</div></div>${own}<tb-link from="queue" to="desk">a parcel</tb-link>`
+  const page = await open('older', source, SCREENS.pc, () => { delete Element.prototype.computedStyleMap })
+  assert.equal(await page.evaluate(() => typeof Element.prototype.computedStyleMap), 'undefined')
+  assert.equal(await page.locator('#tb-lines .wire').count(), 1)
+  const [finn, hana, lea, max] = await Promise.all(['#Finn', '#Hana', '#Lea', '#Max'].map((q) => box(page, q)))
+  assert.ok(hana.left > finn.right && hana.top === finn.top, 'Hana stands beside Finn')
+  assert.ok(max.top >= lea.bottom, 'a column that was written stays one')
+  await page.close()
+})
+
+test('a chart in a row joined by arrows stays wide enough to read when the row becomes one line', { timeout: 60000 }, async () => {
+  const chart = '<tb-chart type="bars" title="Parcels a day">day, parcels\nMonday, 3\nTuesday, 5\nWednesday, 4</tb-chart>'
+  const part = (id) => `<div class="box" id="${id}"><strong>${id}</strong>checks the address, then the weight of it</div>`
+  const page = await open('chart', `<h1>Parcels</h1><div class="row">${part('Counter')}${part('Shelf')}<div class="group" id="days"><h3>Each day</h3>${chart}</div>${part('Van')}</div>${chain(['Counter', 'Shelf', 'days', 'Van'], 'a heavy parcel')}`)
+  const [days, van, drawn] = await Promise.all(['#days', '#Van', 'tb-chart'].map((q) => box(page, q)))
+  assert.ok(van.left > days.right, 'Van stands beside the chart')
+  assert.ok(drawn.width >= 280, `the chart is ${drawn.width}px wide`)
+  assert.match(await page.locator('tb-chart svg').textContent(), /Wednesday/)
+  await page.close()
+})
+
+test('people on a slide do not take the width that the words beside them need', { timeout: 60000 }, async () => {
+  const names = ['Counter', 'Warehouse', 'Delivery']
+  const page = await open('slide', `<tb-slide><h2>Queue</h2><div class="row"><div class="group" id="queue"><h3>Waiting</h3><div class="cast">${people('Finn', 'Gil', 'Hana')}</div></div>${names.map((n) => `<div class="box" id="${n}"><strong>${n}</strong></div>`).join('')}</div>${chain(['queue', ...names], 'parcel')}</tb-slide>`)
+  const lines = await page.evaluate((names) => names.map((n) => Math.round(document.querySelector(`#${n} strong`).offsetHeight / parseFloat(getComputedStyle(document.querySelector(`#${n} strong`)).lineHeight))), names)
+  assert.deepEqual(lines, [1, 1, 1])
+  assert.match((await problems(page)).join('\n'), /in the \.cast with "Finn" stand in one column/)
+  await page.close()
+})
+
 test('boxes, groups and notes written one after the other keep 24px between them, on a phone as well', { timeout: 60000 }, async () => {
   const source = '<h1>Shop</h1><div class="box" id="a">Shelf</div><div class="group" id="b"><h3>Back room</h3>boxes</div><div class="note" id="c">Open on Sunday?</div><div class="note" id="d" style="margin-top: 6px">A distance that was written stays</div>'
   for (const screen of Object.values(SCREENS)) {
@@ -100,6 +133,14 @@ test('what is not broken is left as it was written, and so is a row that cannot 
   assert.deepEqual([await settled(page), await settled(full)], [[], []])
   assert.match((await problems(full)).join('\n'), /dropped to the next line.*Make two rows/)
   await Promise.all([page.close(), full.close()])
+})
+
+test('a row is not made narrower where the words in it would run over each other', { timeout: 60000 }, async () => {
+  const list = '<div id="list" style="border: 2px solid"><div style="height: 30px">9:30 Finn</div><div style="height: 30px">10:00 Gil, who comes by the counter</div><div style="height: 30px">10:30 free</div></div>'
+  const ids = ['Ana', 'Ben', 'list', 'Cleo', 'Dan']
+  const page = await open('heights', `<h1>Parcels</h1><div class="row">${people('Ana', 'Ben')}${list}${people('Cleo', 'Dan')}</div>${chain(ids, 'a parcel')}`, { viewport: { width: 1100, height: 800 } })
+  assert.deepEqual((await problems(page)).filter((p) => /overlaps/.test(p)), [])
+  await page.close()
 })
 
 test('boards an agent drew in one go, without seeing them, come out whole', { timeout: 180000 }, async () => {
