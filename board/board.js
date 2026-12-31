@@ -356,20 +356,22 @@ function brokenPair(row) {
   return [...root.querySelectorAll('tb-link')].map((l) => [of(l.getAttribute('from')), of(l.getAttribute('to'))]).find(([a, b]) => a && b && (below(a, b) || below(b, a)))
 }
 
-const ROWS = '.row, .col, .grid'
-
 /** What is written one after the other with little or nothing between: [first, second], and the part of each that is seen to touch. */
 function touching() {
   const found = []
-  // A row is not seen itself: what stands in it is.
-  const parts = (el) => (el.matches(PARTS) ? [el] : el.matches(ROWS) ? [...el.children].filter((k) => k.matches(PARTS) && seen(k)) : [])
-  for (const a of root.querySelectorAll(`${PARTS}, ${ROWS}`)) {
+  // These have no distance of their own to what stands over and under them. Where one was written, or there is none inside either, that was meant.
+  const isBare = (el) => el.matches('.group > .row, .col') && !el.style.marginTop && !el.style.marginBottom && parseFloat(getComputedStyle(el).rowGap) > 0
+  // Such a row is not seen itself: the boxes in it are.
+  const parts = (el) => (el.matches(PARTS) ? [el] : [...el.children].flatMap((k) => (k.matches(PARTS) ? [k] : k.matches('.row, .col, .grid') ? parts(k) : [])).filter(seen))
+  const near = ([x, y]) => at(y).top - at(x).bottom > -1 && at(y).top - at(x).bottom < 8
+  for (const a of root.querySelectorAll(`${PARTS}, .group > .row, .col`)) {
     let b = a.nextElementSibling
     while (b?.matches('tb-link, style')) b = b.nextElementSibling
     if (!b || !seen(a) || !seen(b) || getComputedStyle(a.parentElement).display !== 'block') continue
     if ([a, b].some((el) => /absolute|fixed/.test(getComputedStyle(el).position))) continue
-    const under = a.matches('.note') && !b.matches(ROWS) ? [b] : parts(b)
-    const pair = parts(a).flatMap((x) => under.map((y) => [x, y])).find(([x, y]) => at(y).top - at(x).bottom > -1 && at(y).top - at(x).bottom < 8)
+    const whole = a.matches(PARTS) && (b.matches(PARTS) || a.matches('.note')) && near([a, b])
+    if (!whole && ![a, b].every((el) => el.matches(PARTS) || isBare(el))) continue
+    const pair = parts(a).flatMap((x) => parts(b).map((y) => [x, y])).find(near) ?? (whole && [a, b])
     if (pair) found.push([a, b, ...pair])
   }
   return found
@@ -412,11 +414,11 @@ function narrowest(el) {
   return offsetWidth
 }
 
-/** Tells whether something in the row, such as a part with a height of its own, holds more than it can since this was asked. */
+/** Tells what in the row, such as a part with a height of its own, holds more than it can since this was asked. */
 function spills(row) {
   const list = () => [...row.querySelectorAll(':not(svg, svg *)')].filter((el) => el.clientHeight && (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2))
   const had = new Set(list())
-  return () => list().some((el) => !had.has(el))
+  return () => list().filter((el) => !had.has(el))
 }
 
 /** What is only a colour or an outline, a lamp or a bar, and so has no words that would keep it wide. */
@@ -424,6 +426,24 @@ const isShape = (el) => {
   if (el.childElementCount || clean(el.textContent) || el.matches('.tb-icon, br, hr, img, input, iframe, canvas, video, tb-link, style, script')) return false
   const css = getComputedStyle(el)
   return !/^(transparent|rgba\(.*, 0\))$/.test(css.backgroundColor) || css.backgroundImage !== 'none' || !!(parseFloat(css.borderTopWidth) && parseFloat(css.borderLeftWidth))
+}
+/** Its width was written, as a length or as nothing at all, so that it is as narrow as it should be. */
+const isSized = (el) => {
+  const [width, basis, grow] = written(el, 'width', 'flexBasis', 'flexGrow'), row = getComputedStyle(el.parentElement)
+  const inRow = /flex$/.test(row.display) && row.flexDirection.startsWith('row'), size = inRow && basis !== 'auto' ? basis : width
+  return (/^[\d.]+px$/.test(size) || parseFloat(size) === 0) && !(inRow && grow !== '0')
+}
+/** It is narrow because a flex box made its place as narrow as the words in it, not because a table, columns or a width that was written did. */
+const isSqueezed = (el) => {
+  let squeezed = false
+  // 280px is what a chart can be read at.
+  for (let place = el; place !== root && place.offsetWidth < 280; place = place.parentElement) {
+    if (place.matches('td, th') || isSized(place)) return false
+    const row = place.parentElement
+    // One that fills the row, but for its margins, is only as narrow as the row is.
+    if (/flex$/.test(getComputedStyle(row).display) && row.clientWidth - place.offsetWidth > 60) squeezed = true
+  }
+  return squeezed
 }
 const HTML = ':not(svg, svg *, .mermaid *, .tb-plot *, .tb-head *)'
 
@@ -434,7 +454,7 @@ function openUp() {
   const lost = (some) => {
     const now = undo.length
     for (const chart of some) if (chart.matches('tb-chart')) for (const part of chart.children) put(part, 'display', 'none')
-    const found = some.filter((el) => at(el).width < (el.matches('tb-chart') ? 40 : 1))
+    const found = some.filter((el) => el.offsetWidth < (el.matches('tb-chart') ? 40 : 1))
     backTo(now)
     return new Set(found)
   }
@@ -478,7 +498,7 @@ function openUp() {
       const likes = places.filter((p) => [...p.kinds.values()].some((kind) => kinds.has(kind))), widest = Math.max(...likes.map((p) => p.wide))
       for (const least of !upright && back.some((el) => el.matches('tb-chart')) ? [Math.max(widest, 280), widest] : [widest]) {
         const shown = open(likes, least)
-        if (shown.length && (wider || row.scrollWidth <= row.clientWidth + 2) && !(careful && spilled())) {
+        if (shown.length && (wider || row.scrollWidth <= row.clientWidth + 2) && !(careful && spilled().length)) {
           for (const el of shown) gone.delete(el)
           break
         }
@@ -488,7 +508,7 @@ function openUp() {
   }
   // Looking for what spills takes long on a big board: once for all of them, and row by row only if something does.
   openAll(false)
-  if (undo.length > from && spilled()) {
+  if (undo.length > from && spilled().length) {
     backTo(from)
     openAll(true)
   }
@@ -508,7 +528,7 @@ function spreadCasts() {
         const count = Math.min(most, Math.max(...casts.filter((c) => part.contains(c)).map((c) => c.children.length)))
         put(part, 'min-width', `min(100%, ${count * 112 + 40}px)`)
       }
-      if (!stacked() && lines() <= had && row.scrollWidth <= row.clientWidth + 1 && others.every(([k, least]) => k.offsetWidth >= least) && !spilled()) break
+      if (!stacked() && lines() <= had && row.scrollWidth <= row.clientWidth + 1 && others.every(([k, least]) => k.offsetWidth >= least) && !spilled().length) break
       backTo(from)
     }
   }
@@ -539,7 +559,7 @@ function keepInLine() {
         put(kid, 'word-break', 'auto-phrase')
         put(kid, 'text-wrap', 'balance')
       }
-      if (row.scrollWidth <= row.clientWidth + 1 && row.offsetHeight <= tall && kids.every((k) => k.scrollWidth <= k.clientWidth + 2) && inside() <= had && !spilled()) break
+      if (row.scrollWidth <= row.clientWidth + 1 && row.offsetHeight <= tall && kids.every((k) => k.scrollWidth <= k.clientWidth + 2) && inside() <= had && !spilled().length) break
       backTo(from)
     }
   }
@@ -563,14 +583,20 @@ function settle() {
   } else widenPics()
   // A distance that was written, however small, was meant. On a slide it would push out what stands below.
   const pairs = touching().filter(([a, b]) => !a.closest('tb-slide') && !parseFloat(getComputedStyle(a).marginBottom) && !parseFloat(getComputedStyle(b).marginTop))
-  for (const place of new Set(pairs.map(([a]) => a.parentElement))) {
-    const now = undo.length, spilled = spills(root)
-    for (const [a, b] of pairs.filter(([a]) => a.parentElement === place)) {
+  if (!pairs.length) return
+  const from = undo.length, spilled = spills(root)
+  const apart = (some) => {
+    for (const [a, b] of some) {
       if (getComputedStyle(b).display === 'inline') put(a, 'margin-bottom', '24px')
       else put(b, 'margin-top', '24px')
     }
-    if (spilled()) backTo(now) // a height that was written has no room for it
   }
+  apart(pairs)
+  const full = spilled()
+  if (!full.length) return
+  // A height that was written has no room for it.
+  backTo(from)
+  apart(pairs.filter(([a]) => !full.some((el) => el.contains(a))))
 }
 
 // ---------------------------------------------------------------- the arrows themselves
@@ -706,20 +732,20 @@ function checkLayout(add, screen) {
   }
   for (const chart of root.querySelectorAll('tb-chart')) {
     const plot = chart.querySelector(':scope > .tb-plot'), wide = Math.round(at(chart).width)
-    if (chart.checkVisibility() && !chart.querySelector(':scope > .tb-error') && (!plot?.firstChild || plot.clientWidth < 100)) add('empty', `Chart "${labelOf(chart)}" ${plot?.firstChild ? 'is too narrow to read' : 'is not drawn'}: the place it is in is ${wide}px wide. Put style="width: min(100%, 520px)" on that place`)
+    if (chart.checkVisibility() && !chart.querySelector(':scope > .tb-error') && (!plot?.firstChild || (plot.clientWidth < 100 && isSqueezed(chart)))) add('empty', `Chart "${labelOf(chart)}" ${plot?.firstChild ? 'is too narrow to read' : 'is not drawn'}: the place it is in is ${wide}px wide. Put style="width: min(100%, 520px)" on that place`)
   }
   const WIDER = 'Put style="width: min(100%, 520px)" on it, or on what it stands in'
   const nameOf = (place) => (place.id ? `"#${place.id}"` : `A <${place.localName}${place.className ? ` class="${place.className}"` : ''}>`)
-  const shapes = [...root.querySelectorAll(HTML)].filter((el) => at(el).width < 1 && at(el).height >= 8 && isShape(el))
+  const shapes = [...root.querySelectorAll(HTML)].filter((el) => el.offsetWidth < 1 && el.offsetHeight >= 8 && isShape(el))
   for (const place of new Set(shapes.map((el) => el.parentElement))) {
     const all = [...place.children].filter((el) => shapes.includes(el) || isShape(el))
     // A bar of nothing is as wide as it should be.
-    if (all.every((el) => shapes.includes(el) && (at(place).width < 1 || written(el, 'width')[0] === 'auto'))) add('empty', `${nameOf(place)} does not show: the ${all.length} shape${all.length > 1 ? 's' : ''} in it came out 0px wide. ${WIDER}`)
+    if (all.every((el) => shapes.includes(el)) && !all.every(isSized)) add('empty', `${nameOf(place)} does not show: the ${all.length} shape${all.length > 1 ? 's' : ''} in it came out 0px wide. ${WIDER}`)
   }
   // Cells beside each other in a place as narrow as the words over them: too thin to be made out.
-  for (const place of new Set([...root.querySelectorAll(HTML)].filter((el) => at(el).width >= 1 && at(el).width < 5 && at(el).height >= 8 && isShape(el)).map((el) => el.parentElement))) {
+  for (const place of new Set([...root.querySelectorAll(HTML)].filter((el) => el.offsetWidth >= 1 && el.offsetWidth < 5 && el.offsetHeight >= 8 && isShape(el)).map((el) => el.parentElement))) {
     const all = [...place.children]
-    if (all.length > 1 && at(place).width < 200 && !clean(place.textContent) && all.every((el) => at(el).width < 5 && isShape(el) && written(el, 'width')[0] === 'auto')) add('empty', `${nameOf(place)} is too narrow to make out: the ${all.length} shapes in it came out ${Math.round(at(all[0]).width)}px wide. ${WIDER}`)
+    if (all.length > 1 && !clean(place.textContent) && all.every((el) => el.offsetWidth < 5 && isShape(el) && !isSized(el)) && isSqueezed(place)) add('empty', `${nameOf(place)} is too narrow to make out: the ${all.length} shapes in it came out ${all[0].offsetWidth}px wide. ${WIDER}`)
   }
   for (const [, b, x, y] of touching()) add('touch', `"${labelOf(x)}" and "${labelOf(y)}" touch. Put ${getComputedStyle(b).display === 'inline' ? 'style="margin-bottom: 24px" on the first' : `style="margin-top: 24px" on the ${b === y ? 'second' : 'row the second is in'}`}`)
 }

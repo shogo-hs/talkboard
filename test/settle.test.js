@@ -242,6 +242,36 @@ test('what stands under a row in a group does not touch it, unless a height that
   }
 })
 
+test('what stands under a note keeps its 24px, whatever is in it, and parts that were joined on purpose stay joined', { timeout: 60000 }, async () => {
+  const note = '<div class="note">Open on Sunday?</div>', card = '<div class="box">Shelf</div>'
+  const under = {
+    pics: '<div class="row" id="pics"><div pic="person">Ana</div><div pic="person">Ben</div></div>',
+    own: '<div class="row" id="own"><div style="border: 1px solid">Counter</div></div>',
+    boxes: `<div class="col" id="boxes">${card}${card}</div>`,
+    plain: '<div class="col" id="plain"><div style="border: 1px solid">Counter</div></div>',
+    deep: `<div class="row" id="deep"><div class="col">${card}${card}</div></div>`,
+  }
+  const cells = (id) => `<div class="grid" id="${id}" style="margin: 0; gap: 0; grid-template-columns: 1fr 1fr">${card}${card}</div>`
+  const source = `<h1>Shop</h1>${Object.values(under).map((part) => `<div class="group">${note}${part}</div>`).join('')}${note}${under.boxes.replace('boxes', 'outside')}<h2>Shelves</h2>${cells('g1')}${cells('g2')}<div class="group"><div class="row" id="r1" style="gap: 0">${card}</div><div class="row" id="r2" style="gap: 0">${card}</div></div><div class="group">${card}<div class="row" id="r3" style="margin: 0">${card}</div></div>`
+  for (const screen of Object.values(SCREENS)) {
+    const page = await open('under-note', source, screen)
+    const gaps = await page.evaluate((ids) => ids.map((id) => {
+      const el = document.getElementById(id)
+      return Math.round(el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom)
+    }), [...Object.keys(under), 'outside', 'g2', 'r2', 'r3'])
+    assert.deepEqual(gaps, [24, 24, 24, 24, 24, 24, 0, 0, 0])
+    assert.deepEqual((await problems(page)).filter((p) => /touch/.test(p)), [])
+    await page.close()
+  }
+})
+
+test('bars of nothing, bars that grow in and charts that were made small are not reported', { timeout: 60000 }, async () => {
+  const source = `<style>.bar { height: 14px; background: #3f78bd } .in { animation: in 60s linear both } .wide { animation: wide 60s linear both } @keyframes in { from { transform: scaleX(0) } } @keyframes wide { from { width: 0 } } .in, .wide { animation-play-state: paused }</style><h1>Parcels</h1><div><div class="bar in"></div></div><div><div class="bar wide"></div></div><div style="display: flex"><div class="bar" style="flex: 0"></div></div><table><tr><td style="width: 90px">${parcels('cell')}</td><td>Counter</td></tr></table><div class="row"><div style="width: 90px">${parcels('small')}</div><div class="box">Counter</div></div><div style="display: grid; grid-template-columns: repeat(12, 1fr)"><div>${parcels('one')}</div></div>`
+  const page = await open('meant', source)
+  assert.deepEqual((await problems(page)).filter((p) => /px wide/.test(p)), [])
+  await page.close()
+})
+
 test('boards an agent drew in one go, without seeing them, come out whole', { timeout: 180000 }, async () => {
   const from = new URL('./drawn-once/', import.meta.url), found = {}
   for (const file of readdirSync(from)) {
