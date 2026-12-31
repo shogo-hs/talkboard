@@ -448,6 +448,25 @@ test('a server started by hand is left alone after an update, and show says that
   assert.equal(server.exitCode, null)
 })
 
+test('with TALKBOARD_URL, a command waits for a server that is just being replaced', { timeout: 60000 }, async (t) => {
+  const { url, start, talk, servers } = await installed(t)
+  const listing = talk(['list'], { TALKBOARD_URL: url })
+  await new Promise((r) => setTimeout(r, 1000)) // nothing listens on the port, as between the old server and the new one
+  assert.equal(servers().length, 0, 'the command starts none itself')
+  start(['serve', '--port', new URL(url).port])
+  assert.equal(await listing, 'No boards yet.\n')
+})
+
+test('about an older server given by TALKBOARD_URL, show does not promise that a command starts it', { timeout: 60000 }, async (t) => {
+  const { url, start, talk, update } = await installed(t)
+  await once(start(['serve']).stdout, 'data')
+  update()
+  writeFileSync(join(dir, 'shelves.html'), '<h1>Shelves</h1>')
+  const note = async (set) => (await talk(['show', 'shelves.html', '--no-look'], set)).match(/^note: .*/m)?.[0]
+  assert.match(await note(), /the next talkboard command starts it$/)
+  assert.match(await note({ TALKBOARD_URL: url }), /updated on the machine where it runs, stop the server there \(.*\) and start it again the way it was started$/)
+})
+
 test('mistakes are explained in one line', async () => {
   for (const args of [['fly'], ['show'], ['show', 'none.html'], ['reply', 'shop'], ['wait', 'nothing'], ['rename', 'shop'], ['rename', 'nothing', 'x'], ['restore'], ['restore', 'nothing'], ['show', '--bogus']]) {
     const { code, err } = await run(...args)

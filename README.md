@@ -63,7 +63,7 @@ Then ask: "Draw the order flow with talkboard." The agent draws it and gives you
 
 Run the `npm install` command above again. If you installed the skill for Claude Code, write that file again as well: it is a copy, and stays as it was.
 
-A server that `talkboard show` started in the background is replaced by the next command; your boards and comments stay. A server you started yourself, for your phone for example, keeps running the old version until you stop it and start it again. `talkboard show` says so when that is the case. When you come from 0.15.0 or earlier, stop the one in the background yourself, once, with the command under [Open it on your phone](#open-it-on-your-phone).
+A server that `talkboard show` started in the background is replaced by the next command; your boards and comments stay. A server you started yourself, for your phone for example, keeps running the old version until you stop it and start it again. So does the one in the background if you changed the version of Node.js as well, with nvm for example: the update is then in another folder, where that server does not look. Stop it once, and the next command starts the new one. `talkboard show` says so when a server is older. When you come from 0.15.0 or earlier, stop the one in the background yourself, once, with the command under [Open it on your phone](#open-it-on-your-phone).
 
 ## How a conversation goes
 
@@ -164,6 +164,12 @@ By default the server listens on `127.0.0.1` only. To reach it from your phone, 
 
 ```bash
 pkill -f "talkboard.* serve"
+```
+
+That is for Linux and macOS. On Windows, in PowerShell:
+
+```powershell
+Stop-Process -Id (Get-NetTCPConnection -LocalPort 4870 -State Listen).OwningProcess
 ```
 
 Then start it again in one of these two ways, and keep it running. If it stops, the next `talkboard show` starts a local-only server again.
