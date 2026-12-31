@@ -100,8 +100,16 @@ test('a finger that scrolls opens nothing, a long press nothing else, and the mo
   await page.waitForTimeout(400)
   assert.ok((await board.locator('html').evaluate((el) => el.scrollTop)) > 100, 'the board scrolled')
   assert.equal(await about(), null)
-  await board.locator('html').evaluate(() => scrollTo(0, 0))
+  // The board glides on after the finger has left, longer on a busy computer, and would carry something else under the finger.
+  await board.locator('html').evaluate(async () => {
+    for (let still = 0; still < 20; still++) {
+      if (scrollY) still = 0
+      scrollTo(0, 0)
+      await new Promise(requestAnimationFrame)
+    }
+  })
   await page.waitForTimeout(300)
+  assert.equal(await board.locator('html').evaluate((el) => el.scrollTop), 0, 'the board stands still at the top')
   await touch('touchStart', y)
   await page.waitForTimeout(800)
   await touch('touchEnd')

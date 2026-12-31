@@ -244,7 +244,7 @@ test('what is read in one tab is read in the other, and an answer that comes whi
   assert.equal(await count(other), 'Comments 1')
   await read(page, 'Two days.')
   await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await other.waitForTimeout(300)
+  await other.locator('footer button', { hasText: 'Comments 0' }).waitFor().catch(() => {}) // the count below says what is there instead
   const there = await count(other)
   const { id } = store.comment('tabs', [{ ...WHOLE, text: 'Who asks?', version: 1 }]).threads.at(-1)
   await fetch(`${base}/api/boards/tabs/replies/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'The desk.' }) }) // both tabs hear of it and write down what they know
@@ -260,7 +260,7 @@ test('what is read in one tab is read in the other, and an answer that comes whi
   }, state)
   const settle = async (text) => {
     await fetch(`${base}/api/boards/tabs/replies/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, done: true }) })
-    await page.waitForTimeout(500)
+    await page.locator('aside .talk p', { hasText: text }).waitFor()
   }
   await read(page, 'The desk.')
   await settle('Every morning.')
