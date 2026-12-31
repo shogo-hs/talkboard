@@ -427,37 +427,70 @@ const isShape = (el) => {
 }
 const HTML = ':not(svg, svg *, .mermaid *, .tb-plot *, .tb-head *)'
 
-/** A thing in a flex box can be as narrow as its words, and a chart or a shape has none: there it gets the width it would have anywhere else. */
+/** A thing in a flex box can be as narrow as its words, and a chart or a shape has none. Where one vanished, its place gets the width it would have anywhere else; one that shows, however small, stays as it is. */
 function openUp() {
   const drawn = [...root.querySelectorAll(HTML)].filter((el) => el.matches('tb-chart') || isShape(el))
-  const places = new Set()
-  for (const el of drawn) {
+  // Its own drawing, from another width, must not hold a chart open.
+  const lost = (some) => {
+    const now = undo.length
+    for (const chart of some) if (chart.matches('tb-chart')) for (const part of chart.children) put(part, 'display', 'none')
+    const found = some.filter((el) => at(el).width < (el.matches('tb-chart') ? 40 : 1))
+    backTo(now)
+    return new Set(found)
+  }
+  const all = lost(drawn), rows = new Set()
+  if (!all.size) return
+  for (const el of all) {
     for (let place = el; place !== root; place = place.parentElement) {
-      if ((place !== el || el.matches('tb-chart')) && /flex$/.test(getComputedStyle(place.parentElement).display)) places.add(place)
+      if ((place !== el || el.matches('tb-chart')) && /flex$/.test(getComputedStyle(place.parentElement).display)) rows.add(place.parentElement)
     }
   }
-  for (const place of places) {
-    const css = getComputedStyle(place), upright = getComputedStyle(place.parentElement).flexDirection.startsWith('column')
-    const [width, left, right] = written(place, 'width', 'marginLeft', 'marginRight')
-    if (width !== 'auto' || /absolute|fixed/.test(css.position) || (!upright && (css.flexGrow !== '0' || css.flexBasis !== 'auto'))) continue
-    const now = undo.length, inside = drawn.filter((el) => place.contains(el)), charts = inside.filter((el) => el.matches('tb-chart'))
-    // Its own drawing, from another width, must not hold a chart open.
-    const hide = () => charts.forEach((chart) => [...chart.children].forEach((part) => put(part, 'display', 'none')))
-    const wide = () => inside.map((el) => at(el).width)
-    hide()
-    const before = wide(), room = place.parentElement.clientWidth
-    const squeezed = inside.some((el, i) => (el.matches('tb-chart') ? before[i] < 280 : 4 * Math.max(before[i], 2) <= room)), spilled = squeezed && spills(root)
-    backTo(now)
-    if (!squeezed) continue
-    if (upright) put(place, 'width', `calc(100% - ${[left, right].map((m) => (m === 'auto' ? '0px' : m)).join(' - ')})`)
-    else {
-      put(place, 'flex-grow', '1')
-      if (charts.length) put(place, 'min-width', 'min(100%, 280px)')
+  const name = (el) => (el.matches('tb-chart') ? 'tb-chart' : `${el.localName} ${el.className || el.style.cssText}`)
+  const from = undo.length, spilled = spills(root)
+  const openAll = (careful) => {
+    const gone = new Set(all)
+    for (const row of rows) {
+      const upright = getComputedStyle(row).flexDirection.startsWith('column')
+      const places = [...row.children].flatMap((place) => {
+        const inside = drawn.filter((el) => place.contains(el) && (place !== el || el.matches('tb-chart')))
+        if (!inside.length) return []
+        const css = getComputedStyle(place), [width, left, right] = written(place, 'width', 'marginLeft', 'marginRight')
+        if (width !== 'auto' || /absolute|fixed/.test(css.position) || (!upright && (css.flexGrow !== '0' || css.flexBasis !== 'auto'))) return []
+        return [{ place, left, right, wide: place.offsetWidth, kinds: new Map(inside.map((el) => [el, `${name(place)} > ${name(el)}`])) }]
+      })
+      const empty = places.flatMap((p) => [...p.kinds.keys()]).filter((el) => gone.has(el))
+      if (!empty.length) continue
+      const now = undo.length
+      /** Opens these places, and tells what shows by that. A bar at 0% stays as it is, and what has no height is not seen anyway. */
+      const open = (some, least) => {
+        for (const { place, left, right } of some) {
+          if (upright) put(place, 'width', `calc(100% - ${[left, right].map((m) => (m === 'auto' ? '0px' : m)).join(' - ')})`)
+          else for (const [key, value] of [['flex-grow', '1'], ['flex-basis', '0px'], ['min-width', `min(100%, ${least}px)`]]) put(place, key, value)
+        }
+        const still = lost(empty)
+        return empty.filter((el) => !still.has(el) && (el.matches('tb-chart') || at(el).height >= 1))
+      }
+      const back = open(places.filter((p) => empty.some((el) => p.kinds.has(el))), 0)
+      backTo(now)
+      // Its likes in the same row go with it, or they would come out uneven.
+      if (!back.length) continue
+      const wider = row.scrollWidth > row.clientWidth + 2, kinds = new Set(places.flatMap((p) => back.map((el) => p.kinds.get(el)).filter(Boolean)))
+      const likes = places.filter((p) => [...p.kinds.values()].some((kind) => kinds.has(kind))), widest = Math.max(...likes.map((p) => p.wide))
+      for (const least of !upright && back.some((el) => el.matches('tb-chart')) ? [Math.max(widest, 280), widest] : [widest]) {
+        const shown = open(likes, least)
+        if (shown.length && (wider || row.scrollWidth <= row.clientWidth + 2) && !(careful && spilled())) {
+          for (const el of shown) gone.delete(el)
+          break
+        }
+        backTo(now)
+      }
     }
-    const kept = undo.length
-    hide()
-    const grew = wide().some((w, i) => (inside[i].matches('tb-chart') ? before[i] < 280 && w > before[i] + 1 : w >= 4 * Math.max(before[i], 2))) && !spilled()
-    backTo(grew ? kept : now)
+  }
+  // Looking for what spills takes long on a big board: once for all of them, and row by row only if something does.
+  openAll(false)
+  if (undo.length > from && spilled()) {
+    backTo(from)
+    openAll(true)
   }
 }
 
@@ -672,13 +705,21 @@ function checkLayout(add, screen) {
     }
   }
   for (const chart of root.querySelectorAll('tb-chart')) {
-    if (!chart.querySelector(':scope > .tb-plot > *, :scope > .tb-error') && chart.checkVisibility()) add('empty', `Chart "${labelOf(chart)}" is not drawn: the place it is in is ${Math.round(at(chart).width)}px wide. Put style="width: min(100%, 520px)" on that place`)
+    const plot = chart.querySelector(':scope > .tb-plot'), wide = Math.round(at(chart).width)
+    if (chart.checkVisibility() && !chart.querySelector(':scope > .tb-error') && (!plot?.firstChild || plot.clientWidth < 100)) add('empty', `Chart "${labelOf(chart)}" ${plot?.firstChild ? 'is too narrow to read' : 'is not drawn'}: the place it is in is ${wide}px wide. Put style="width: min(100%, 520px)" on that place`)
   }
+  const WIDER = 'Put style="width: min(100%, 520px)" on it, or on what it stands in'
+  const nameOf = (place) => (place.id ? `"#${place.id}"` : `A <${place.localName}${place.className ? ` class="${place.className}"` : ''}>`)
   const shapes = [...root.querySelectorAll(HTML)].filter((el) => at(el).width < 1 && at(el).height >= 8 && isShape(el))
   for (const place of new Set(shapes.map((el) => el.parentElement))) {
     const all = [...place.children].filter((el) => shapes.includes(el) || isShape(el))
     // A bar of nothing is as wide as it should be.
-    if (all.every((el) => shapes.includes(el) && (at(place).width < 1 || written(el, 'width')[0] === 'auto'))) add('empty', `${place.id ? `"#${place.id}"` : `A <${place.localName}${place.className ? ` class="${place.className}"` : ''}>`} does not show: the ${all.length} shape${all.length > 1 ? 's' : ''} in it came out 0px wide. Put style="width: min(100%, 520px)" on it, or on what it stands in`)
+    if (all.every((el) => shapes.includes(el) && (at(place).width < 1 || written(el, 'width')[0] === 'auto'))) add('empty', `${nameOf(place)} does not show: the ${all.length} shape${all.length > 1 ? 's' : ''} in it came out 0px wide. ${WIDER}`)
+  }
+  // Cells beside each other in a place as narrow as the words over them: too thin to be made out.
+  for (const place of new Set([...root.querySelectorAll(HTML)].filter((el) => at(el).width >= 1 && at(el).width < 5 && at(el).height >= 8 && isShape(el)).map((el) => el.parentElement))) {
+    const all = [...place.children]
+    if (all.length > 1 && at(place).width < 200 && !clean(place.textContent) && all.every((el) => at(el).width < 5 && isShape(el) && written(el, 'width')[0] === 'auto')) add('empty', `${nameOf(place)} is too narrow to make out: the ${all.length} shapes in it came out ${Math.round(at(all[0]).width)}px wide. ${WIDER}`)
   }
   for (const [, b, x, y] of touching()) add('touch', `"${labelOf(x)}" and "${labelOf(y)}" touch. Put ${getComputedStyle(b).display === 'inline' ? 'style="margin-bottom: 24px" on the first' : `style="margin-top: 24px" on the ${b === y ? 'second' : 'row the second is in'}`}`)
 }
