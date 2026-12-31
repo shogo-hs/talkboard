@@ -143,6 +143,135 @@ test('a row is not made narrower where the words in it would run over each other
   await page.close()
 })
 
+const LAMPS = '<style>.lamps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px } .lamps i { height: 44px; border-radius: 50%; background: #f5c542 } .mid { max-width: 520px; margin: 12px auto }</style>'
+const lamps = (id) => `<div class="lamps mid" id="${id}">${'<i></i>'.repeat(6)}</div>`
+const parcels = (id) => `<tb-chart id="${id}" type="bars" title="Parcels">day, parcels\nMonday, 3\nTuesday, 5\nWednesday, 4</tb-chart>`
+
+test('a chart or shapes without words do not vanish where a flex box is as narrow as its words', { timeout: 60000 }, async () => {
+  const slides = `${LAMPS}<tb-slide><h2>Lamps</h2>${lamps('a')}</tb-slide><tb-slide><h2>Lamps in a place</h2><div class="mid">${lamps('b')}</div></tb-slide><tb-slide><h2>Parcels</h2><div class="mid">${parcels('c')}</div></tb-slide><tb-slide><h2>Beside a box</h2><div class="row"><div>${parcels('d')}</div><div class="box">Counter</div></div></tb-slide>`
+  const plain = `${LAMPS}<h1>Lamps</h1><div style="display: flex; flex-direction: column; align-items: center">${lamps('a')}<div>${lamps('b')}</div><div>${parcels('c')}</div></div><div class="row"><div class="group">${parcels('d')}</div><div class="box">Counter</div></div>`
+  const got = {}
+  for (const [name, source, screen] of [['slides', slides, { viewport: { width: 1000, height: 800 } }], ['pc', plain, SCREENS.pc], ['phone', plain, SCREENS.phone]]) {
+    const page = await open(`squeezed-${name}`, source, screen)
+    got[name] = await page.evaluate(() => [...['a', 'b'].map((id) => document.querySelector(`#${id} i`).getBoundingClientRect().width > 30), ...['c', 'd'].map((id) => (document.querySelector(`#${id} svg`)?.getBoundingClientRect().width ?? 0) > 230)])
+    assert.deepEqual(await problems(page), [])
+    await page.close()
+  }
+  const all = [true, true, true, true]
+  assert.deepEqual(got, { slides: all, pc: all, phone: all })
+})
+
+test('things of one form in a row come out equally wide where one of them would have vanished', { timeout: 60000 }, async () => {
+  const day = (name) => `<div class="day">${name && `<b>${name}</b>`}<div class="bar"></div></div>`
+  const row = `<style>.bar { height: 14px; background: #3f78bd }</style><div class="row">${['Mon', '', 'Wednesday'].map(day).join('')}</div>`
+  const charts = `<div class="row">${['a', 'b', 'c'].map((id) => `<div>${parcels(id)}</div>`).join('')}</div>`
+  for (const [name, source, screen] of [['even-pc', `<h1>Week</h1>${row}${charts}`, SCREENS.pc], ['even-slides', `<tb-slide><h2>Week</h2>${row}</tb-slide><tb-slide><h2>Parcels</h2>${charts}</tb-slide>`, { viewport: { width: 1000, height: 800 } }]]) {
+    const page = await open(name, source, screen)
+    const got = await page.evaluate(() => ['.bar', 'tb-chart'].map((q) => [...document.querySelectorAll(`#tb-board ${q}`)].map((el) => Math.round((el.querySelector('.tb-plot > svg') ?? el).getBoundingClientRect().width))))
+    assert.deepEqual(got.map((all) => [all.length, Math.max(...all) - Math.min(...all) < 2, all[0] > 200]), [[3, true, true], [3, true, true]], `${name}: ${JSON.stringify(got)}`)
+    assert.deepEqual(await problems(page), [])
+    await page.close()
+  }
+})
+
+test('shapes that show stay as wide as the words over them, alone or many beside each other', { timeout: 60000 }, async () => {
+  const days = (n) => `<div class="days">${Array.from({ length: n }, (_, i) => `<div><b>Day ${i + 1}</b><div class="bar"></div></div>`).join('')}</div>`
+  const things = `<div class="mid"><b>42%</b><div class="bar"></div></div><div class="mid"><b>December</b><div class="cells">${'<span>12</span>'.repeat(7)}${'<i></i>'.repeat(7)}</div></div>`
+  const source = `<style>.bar { height: 14px; background: #3f78bd } .days { display: flex; gap: 12px; justify-content: center } .mid { margin: auto } .cells { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px } .cells i { height: 16px; background: #7a9 } .center { display: flex; flex-direction: column; align-items: center }</style>`
+  const slides = `${source}<tb-slide><h2>Days</h2>${days(10)}</tb-slide><tb-slide><h2>Share</h2>${things}</tb-slide>`
+  const plain = `${source}<h1>Days</h1><div class="row">${days(6)}<div class="group"><h3>Stock</h3><div class="bar"></div></div><div class="box">Counter</div></div><div class="center">${things}</div>`
+  for (const [name, board, screen] of [['shown-slides', slides, { viewport: { width: 1000, height: 800 } }], ['shown-pc', plain, SCREENS.pc]]) {
+    const page = await open(name, board, screen)
+    const wide = await page.evaluate(() => [...document.querySelectorAll('#tb-board :is(.bar, .cells)')].map((el) => Math.round(el.getBoundingClientRect().width)))
+    assert.equal(wide.length, name === 'shown-pc' ? 9 : 12)
+    assert.deepEqual(wide.filter((w) => w > 200 || w < 20), [])
+    assert.deepEqual(await settled(page), [])
+    await page.close()
+  }
+})
+
+test('a width that was written, and what is narrow on purpose, stay', { timeout: 60000 }, async () => {
+  const source = `${LAMPS}<tb-slide><h2>Lamps</h2><div class="lamps" id="own" style="width: 120px; margin: auto">${'<i></i>'.repeat(6)}</div><div class="box" id="card" style="margin: auto"><strong>Counter</strong><div style="height: 2px; background: red"></div>open until six</div></tb-slide><div class="row"><div id="line" style="height: 60px; border-left: 2px solid"></div><div class="box">Shelf</div></div><div id="track" style="height: 12px; background: #ddd"><div style="width: 0%; height: 12px; background: red"></div></div><style>.bar { height: 12px; background: red }</style><div class="row"><div class="card"><b>Ana</b><div class="bar" style="width: 0%"></div></div><div class="card"><b>Ben</b><div class="bar" style="width: 40%"></div></div><div>${lamps('beside')}</div></div>`
+  const page = await open('on-purpose', source, { viewport: { width: 1000, height: 800 } })
+  assert.deepEqual([(await box(page, '#own')).width, (await box(page, '#card')).width < 200, (await box(page, '#line')).width], [120, true, 2])
+  // Bars at 0% and 40% are as they were meant, though lamps in the same row had to be opened up.
+  assert.deepEqual(await page.evaluate(() => [...[...document.querySelectorAll('.card')].map((el) => el.offsetWidth < 60), document.querySelector('#beside').offsetWidth > 200]), [true, true, true])
+  assert.deepEqual(await problems(page), [])
+  await page.close()
+})
+
+test('a drawing that still came out 0px wide is reported, and what the report says helps', { timeout: 60000 }, async () => {
+  const at = (style) => `${LAMPS}<h1>Lamps</h1><div style="display: grid; justify-items: center"><div class="lamps" id="lamps" style="${style}">${'<i></i>'.repeat(6)}</div><div style="${style}">${parcels('chart')}</div></div>`
+  const said = []
+  for (const style of ['', 'width: min(100%, 520px)']) {
+    const page = await open('empty', at(style))
+    said.push((await problems(page)).map((p) => p.replace(/: .*/, '')))
+    await page.close()
+  }
+  assert.deepEqual(said, [['Chart "Parcels" is not drawn', '"#lamps" does not show'], []])
+})
+
+test('a drawing squeezed to a sliver by the words over it is reported, and what the report says helps', { timeout: 60000 }, async () => {
+  const said = []
+  for (const style of ['', 'width: min(100%, 520px)']) {
+    const page = await open('sliver', `${LAMPS}<h1>Lamps</h1><div class="row"><div style="${style}"><b>Six lamps</b><div class="lamps" id="lamps">${'<i></i>'.repeat(6)}</div></div></div><div class="row"><div class="group" style="${style}"><h3>North</h3>${parcels('chart')}</div></div>`)
+    said.push((await problems(page)).map((p) => p.replace(/: .*/, '')))
+    await page.close()
+  }
+  assert.deepEqual(said, [['Chart "Parcels" is too narrow to read', '"#lamps" is too narrow to make out'], []])
+})
+
+test('on a phone words stay beside their picture, in a row that starts at the top as well', { timeout: 60000 }, async () => {
+  const row = (how) => `<div class="row${how}"><div pic="person worry"><strong>患者</strong>予約を変えたい</div><div class="box" pic="support"><strong>Reception</strong>looks for a free time</div></div>`
+  const page = await open('beside', `<h1>Desk</h1>${row(' top')}${row('')}`, SCREENS.phone)
+  const tall = await page.evaluate(() => [...document.querySelectorAll('#tb-board .row > [pic]')].map((el) => Math.round(el.offsetHeight)))
+  assert.deepEqual(tall.slice(0, 2), tall.slice(2))
+  await page.close()
+})
+
+test('what stands under a row in a group does not touch it, unless a height that was written has no room', { timeout: 60000 }, async () => {
+  const boxes = (...ids) => ids.map((id) => `<div class="box" id="${id}" style="height: 50px">${id}</div>`).join('')
+  const source = `<h1>Shop</h1><div class="group"><h3>Back room</h3><div class="row">${boxes('a', 'b')}</div><div class="note" id="n">Open on Sunday?</div><div class="row">${boxes('c')}</div><div class="row">${boxes('d')}</div></div><div style="height: 230px">${boxes('e', 'f', 'g', 'h')}</div>`
+  for (const screen of Object.values(SCREENS)) {
+    const page = await open('under', source, screen)
+    const r = Object.fromEntries(await Promise.all([...'abncdefgh'].map(async (id) => [id, await box(page, `#${id}`)])))
+    const gaps = ['bn', 'nc', 'cd', 'ef', 'fg', 'gh'].map(([x, y]) => Math.round(r[y].top - r[x].bottom))
+    assert.deepEqual(gaps, [24, 24, 24, 0, 0, 0])
+    assert.equal((await problems(page)).filter((p) => /touch/.test(p)).length, 3)
+    await page.close()
+  }
+})
+
+test('what stands under a note keeps its 24px, whatever is in it, and parts that were joined on purpose stay joined', { timeout: 60000 }, async () => {
+  const note = '<div class="note">Open on Sunday?</div>', card = '<div class="box">Shelf</div>'
+  const under = {
+    pics: '<div class="row" id="pics"><div pic="person">Ana</div><div pic="person">Ben</div></div>',
+    own: '<div class="row" id="own"><div style="border: 1px solid">Counter</div></div>',
+    boxes: `<div class="col" id="boxes">${card}${card}</div>`,
+    plain: '<div class="col" id="plain"><div style="border: 1px solid">Counter</div></div>',
+    deep: `<div class="row" id="deep"><div class="col">${card}${card}</div></div>`,
+  }
+  const cells = (id) => `<div class="grid" id="${id}" style="margin: 0; gap: 0; grid-template-columns: 1fr 1fr">${card}${card}</div>`
+  const source = `<h1>Shop</h1>${Object.values(under).map((part) => `<div class="group">${note}${part}</div>`).join('')}${note}${under.boxes.replace('boxes', 'outside')}<h2>Shelves</h2>${cells('g1')}${cells('g2')}<div class="group"><div class="row" id="r1" style="gap: 0">${card}</div><div class="row" id="r2" style="gap: 0">${card}</div></div><div class="group">${card}<div class="row" id="r3" style="margin: 0">${card}</div></div>`
+  for (const screen of Object.values(SCREENS)) {
+    const page = await open('under-note', source, screen)
+    const gaps = await page.evaluate((ids) => ids.map((id) => {
+      const el = document.getElementById(id)
+      return Math.round(el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom)
+    }), [...Object.keys(under), 'outside', 'g2', 'r2', 'r3'])
+    assert.deepEqual(gaps, [24, 24, 24, 24, 24, 24, 0, 0, 0])
+    assert.deepEqual((await problems(page)).filter((p) => /touch/.test(p)), [])
+    await page.close()
+  }
+})
+
+test('bars of nothing, bars that grow in and charts that were made small are not reported', { timeout: 60000 }, async () => {
+  const source = `<style>.bar { height: 14px; background: #3f78bd } .in { animation: in 60s linear both } .wide { animation: wide 60s linear both } @keyframes in { from { transform: scaleX(0) } } @keyframes wide { from { width: 0 } } .in, .wide { animation-play-state: paused }</style><h1>Parcels</h1><div><div class="bar in"></div></div><div><div class="bar wide"></div></div><div style="display: flex"><div class="bar" style="flex: 0"></div></div><table><tr><td style="width: 90px">${parcels('cell')}</td><td>Counter</td></tr></table><div class="row"><div style="width: 90px">${parcels('small')}</div><div class="box">Counter</div></div><div style="display: grid; grid-template-columns: repeat(12, 1fr)"><div>${parcels('one')}</div></div>`
+  const page = await open('meant', source)
+  assert.deepEqual((await problems(page)).filter((p) => /px wide/.test(p)), [])
+  await page.close()
+})
+
 test('boards an agent drew in one go, without seeing them, come out whole', { timeout: 180000 }, async () => {
   const from = new URL('./drawn-once/', import.meta.url), found = {}
   for (const file of readdirSync(from)) {
