@@ -406,6 +406,47 @@ for (const [name, width] of [['a pc', 1280], ['a phone', 390]]) test(`words that
   await page.close()
 })
 
+test('words that left a dark bar can be read where they stand, also those with a colour of their own', { timeout: 60000 }, async () => {
+  const dark = (from, words) => `<span style="--from: ${from}; --to: ${from + 1}; background: #14315c">${words}</span>`
+  const source = `<h1>One order</h1><tb-lanes style="--span: 12"><div><b>Shop</b>${dark(0, '<b id="white" style="color: #fff">cancelled</b>')}${dark(3, '<span id="badge" style="background: #14315c; color: #fff">cancelled</span>')}${work(6, 7, 'money <span id="red" style="color: #a3322a">refunded</span>')}</div></tb-lanes>`
+  const page = await open('dark-bars', source, { viewport: { width: 390, height: 800 } })
+  const colour = (q) => page.locator(q).evaluate((el) => getComputedStyle(el).color)
+  assert.equal(await page.locator('.tb-under').count(), 3)
+  assert.equal(await colour('#white'), await colour('h1'))
+  assert.equal(await colour('#badge'), 'rgb(255, 255, 255)', 'it brings its own ground')
+  assert.equal(await colour('#red'), 'rgb(163, 50, 42)', 'it can be read here as well')
+  await page.close()
+
+  // Back in the bar, the words have the colour that was written.
+  const outer = await browser.newPage({ viewport: { width: 390, height: 800 } })
+  await outer.goto(`${base}/dark-bars`)
+  const frame = await (await outer.waitForSelector('iframe')).contentFrame()
+  await frame.waitForSelector('.tb-under #white')
+  await outer.setViewportSize({ width: 1280, height: 800 })
+  await frame.waitForFunction(() => !document.querySelector('.tb-under'), null, { timeout: 5000 })
+  assert.equal(await frame.locator('#white').evaluate((el) => getComputedStyle(el).color), 'rgb(255, 255, 255)')
+  await outer.close()
+})
+
+test('words stay in their bar where they would push a slide over its source line', { timeout: 60000 }, async () => {
+  const slide = (height) => `<tb-slide><h2>One order</h2><div class="box" style="flex: none; height: ${height}px">Shelf</div><tb-lanes style="--span: 12"><div><b>Shop</b>${work(0, 1, 'cancelled')}${work(1, 6, 'packs')}</div><div><b>Van</b>${work(0, 1, 'unchangeable')}${work(1, 6, 'drives')}</div></tb-lanes><small>An example</small></tb-slide>`
+  const under = {}
+  for (const height of [130, 226, 238]) {
+    const page = await open(`full-slide-${height}`, slide(height), { viewport: { width: 1040, height: 700 } })
+    assert.deepEqual(await problems(page), [], `${height}px`)
+    under[height] = await page.locator('.tb-under').count()
+    await page.close()
+  }
+  assert.deepEqual(under, { 130: 2, 226: 0, 238: 0 })
+})
+
+test('a bar that was written from top to bottom keeps its words', { timeout: 60000 }, async () => {
+  const page = await open('upright', '<h1>注文</h1><tb-lanes style="--span: 12"><div><b>店</b><span style="--from: 0; --to: 1; writing-mode: vertical-rl">注文を取り消して倉庫に戻す</span></div></tb-lanes>', { viewport: { width: 390, height: 800 } })
+  assert.equal(await page.locator('.tb-under').count(), 0)
+  assert.ok((await box(page, 'tb-lanes span')).height > 150)
+  await page.close()
+})
+
 test('words go back into their bar when there is room, and lanes that fit or that the board laid out itself stay as they are', { timeout: 60000 }, async () => {
   const lanes = (...rows) => `<h1>One order</h1><tb-lanes style="--span: 12">${rows.map((row) => `<div><b>Shop</b>${row}</div>`).join('')}</tb-lanes>`
   const under = (page) => page.evaluate(() => [...document.querySelectorAll('.tb-under, .tb-low, tb-lanes [style*="grid-row"]')].map((el) => el.id || el.textContent))
@@ -429,7 +470,7 @@ test('words go back into their bar when there is room, and lanes that fit or tha
     return page
   }
   const places = (page) => page.frameLocator('iframe').locator('body').evaluate(async () => {
-    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+    for (let i = 0; i < 6; i++) await (i === 3 ? document.fonts.ready : new Promise((r) => requestAnimationFrame(r)))
     return [...document.querySelectorAll('tb-lanes b, tb-lanes [style*="--from"], .tb-words')].map((el) => [el.textContent, el.className, ...Object.values(el.getBoundingClientRect().toJSON()).slice(0, 4).map(Math.round)].join(' '))
   })
   const page = await visit(390), fresh = await visit(1280)
@@ -461,6 +502,30 @@ test('words of a diamond too long for either side break into lines, and are one 
   await page.close()
 })
 
+test('words that were measured before their typeface came are measured again', { timeout: 60000 }, async () => {
+  const words = 'bring back what was not used'
+  const first = await open('late-letters', `<h1>Move</h1><tb-lanes arrows ticks="Apr May Jun"><div><b>Shop</b>${work(2, 3, words)}</div></tb-lanes>`, { viewport: { width: 420, height: 800 } })
+  const at = (page) => page.locator('tb-lanes .tb-words').evaluate((el) => Math.round(el.getBoundingClientRect().left))
+  const right = await at(first)
+  await first.close()
+  // A browser asks for the typeface only when the words are laid out, and a frame can open before it has a place on the page.
+  const page = await browser.newPage({ viewport: { width: 800, height: 800 } })
+  await page.goto(`${base}/late-letters`)
+  await page.evaluate(() => {
+    const late = Object.assign(document.createElement('iframe'), { id: 'late', src: '/frame/late-letters/1' })
+    late.setAttribute('sandbox', 'allow-scripts')
+    late.style.cssText = 'position: fixed; inset: 0 auto auto 0; border: 0; display: none'
+    document.body.append(late)
+  })
+  const frame = await (await page.waitForSelector('#late', { state: 'attached' })).contentFrame()
+  await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+  await page.evaluate(() => Object.assign(document.querySelector('#late').style, { display: 'block', width: '420px', height: '800px' }))
+  await frame.waitForFunction(() => innerWidth === 420 && [...document.fonts].some((f) => f.status === 'loaded'))
+  await frame.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)) })
+  assert.equal(await at(frame), right)
+  await page.close()
+})
+
 test('a schedule looks the same after the window was narrower as it does when it is opened', { timeout: 60000 }, async () => {
 const words = ['take it all back', 'bring back the rest', 'bring back what is left', 'bring back what was not used']
   const source = `<h1>Move</h1><tb-lanes arrows ticks="Apr May Jun">${words.map((w) => `<div><b>Shop</b>${work(2, 3, w)}</div>`).join('')}</tb-lanes>`
@@ -472,7 +537,7 @@ const words = ['take it all back', 'bring back the rest', 'bring back what is le
     return page
   }
   const places = (page) => page.frameLocator('iframe').locator('body').evaluate(async () => {
-    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+    for (let i = 0; i < 6; i++) await (i === 3 ? document.fonts.ready : new Promise((r) => requestAnimationFrame(r)))
     return [...document.querySelectorAll('tb-lanes b, tb-lanes .tb-words')].map((el) => {
       const r = el.getBoundingClientRect()
       return [el.textContent, el.parentElement.className, ...[r.left, r.top, r.width, r.height].map(Math.round)].join(' ')
