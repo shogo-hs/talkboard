@@ -119,6 +119,38 @@ test('a board drawn over that of another project is told so, with what to do, an
   assert.equal(talkboard.store.get('architecture').title, 'How an order is paid')
 })
 
+test('a board of other work that is drawn over is named as the list named it, also when this work had the name before', { timeout: 60000 }, async () => {
+  const shop = (more = '') => `<h1>How an order is paid</h1><p>The cart asks the payment service, which holds the money until the stock room has packed every parcel.${more}</p>`
+  const library = (more = '') => `<h1>Who brings a book back</h1><p>A reader drops novels at the front desk; later somebody sorts them onto shelves, or repairs torn pages.${more}</p>`
+  const draw = async (source, ...flags) => {
+    writeFileSync(join(dir, 'plan.html'), source)
+    return (await run('show', 'plan.html', '--no-look', ...flags)).out.match(/(?<=^note: .* showed )".*?" \(v\d\)/gm)
+  }
+  await draw(shop(), '--title', 'Payments')
+  assert.deepEqual(await draw(library()), ['"Payments" (v1)'], 'a name given with --title')
+  assert.deepEqual(await draw(shop(' Refunds take three days.')), ['"Who brings a book back" (v2)'], 'the first work draws on, over the other')
+  assert.equal(await draw(shop(' Refunds take a week.')), null, 'and once it was told, no more')
+  assert.equal(await draw(library()), null, 'the very drawing that was here before is put back')
+  await run('rename', 'plan', 'Lending desk')
+  assert.deepEqual(await draw(shop(' Refunds take a month.')), ['"Lending desk" (v5)'], 'a name the person gave')
+})
+
+test('a board drawn again in another language still says which comments lost their mark', { timeout: 120000 }, async () => {
+  const draw = async (source) => (writeFileSync(join(dir, 'returns.html'), source), (await run('show', 'returns.html')).out.match(/may have replaced another board|returns\/\d+ on ".*?" has lost its mark/g))
+  await draw('<h1>Who brings a book back</h1><div class="box" id="desk">Front desk</div><p>A reader drops novels here; later somebody sorts them onto shelves, or repairs torn pages.</p>')
+  talkboard.store.comment('returns', [{ key: '#desk', label: 'Front desk', text: 'Who is there?' }])
+  assert.deepEqual(await draw('<h1>本の返却</h1><div class="box" id="counter">窓口</div><p>読者がここへ小説を返したら、司書は破れたページを直し、夕方までに棚へ戻しておく。</p>'), ['may have replaced another board', 'returns/1 on "Front desk" has lost its mark'])
+})
+
+test('a file in UTF-16, as > in Windows PowerShell writes it, is not published as broken letters', { timeout: 60000 }, async () => {
+  writeFileSync(join(dir, 'wide.html'), '\uFEFF<h1>Front desk</h1>', 'utf16le')
+  const { code, out, err } = await run('show', 'wide.html', '--no-look')
+  assert.deepEqual([code, out, talkboard.store.has('wide')], [1, '', false])
+  assert.match(err, /wide\.html is not UTF-8\. .*Command Prompt/)
+  writeFileSync(join(dir, 'wide.html'), '\uFEFF<h1>Front desk</h1>')
+  assert.equal((await run('show', 'wide.html', '--no-look')).code, 0, 'the mark that Windows puts before UTF-8 does no harm')
+})
+
 test('two boards are told apart in a language without spaces, and not when there are too few words to tell', { timeout: 60000 }, async () => {
   const notes = async (board, source) => (writeFileSync(join(dir, 'x.html'), source), (await run('show', 'x.html', '--board', board, '--no-look')).out.match(/^note:/gm)?.length ?? 0)
   const order = '<h1>注文の流れ</h1><p>客が商品をカートに入れると、決済の画面が開き、倉庫の係が箱に詰めて配達員に渡す。</p>'
