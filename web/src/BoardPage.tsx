@@ -3,6 +3,7 @@ import { Selector } from '@astryxdesign/core/Selector'
 import { TextArea } from '@astryxdesign/core/TextArea'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Failed, follow, getBoard, kept, openedName, sendComments, settle, shownBefore, type Board, type Draft, type Thread } from './api.ts'
+import { BoardId } from './BoardId.tsx'
 import { Export } from './Export.tsx'
 import { t } from './words.ts'
 
@@ -190,6 +191,7 @@ export function BoardPage({ slug }: { slug: string }) {
       <header>
         <a className="back" href="/">‹ {t.boards}</a>
         <h1>{board.title}</h1>
+        <BoardId slug={slug} />
         {board.versions.length > 1 && (
           <Selector label="version" isLabelHidden variant="ghost" value={String(shown)} onChange={(v) => (setChosen(Number(v) === latest ? undefined : Number(v)), setTarget(undefined))}
             options={[...board.versions].reverse().map((v) => ({ value: String(v.n), label: `${t.version(v.n)}${v.n === latest ? t.latest : ''}`, description: v.note || undefined }))} />

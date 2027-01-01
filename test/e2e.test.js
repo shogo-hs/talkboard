@@ -599,6 +599,27 @@ test('a person renames a board from the list, and locks it with a star', { timeo
   await context.close()
 })
 
+test('a person copies the ID of a board, also where the browser has no clipboard to offer, and a command takes it', { timeout: 60000 }, async () => {
+  talkboard.store.show('在庫-2', { source: '<h1>Stock</h1>', title: 'Stock room' })
+  for (const plain of [false, true]) { // plain: as over HTTP on the same Wi-Fi
+    const context = await browser.newContext({ ...SCREENS.phone, permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage()
+    page.setDefaultTimeout(5000)
+    for (const path of ['', '/在庫-2']) {
+      await page.goto(base + path)
+      await page.evaluate(() => navigator.clipboard.writeText('something else'))
+      if (plain) await page.evaluate(() => (window.real = navigator.clipboard, Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })))
+      const button = page.getByRole('button', { name: 'Copy ID: 在庫-2' })
+      await button.click()
+      await page.getByRole('status').filter({ hasText: /^Copied$/ }).waitFor()
+      assert.ok(await button.evaluate((el) => el === document.activeElement), 'the keyboard stays where it was')
+      const copied = await page.evaluate(() => (window.real ?? navigator.clipboard).readText())
+      assert.equal(copied, '在庫-2')
+      assert.equal((await fetch(`${base}/api/boards/${encodeURIComponent(copied)}/source`)).status, 200)
+    }
+    await context.close()
+  }
+})
+
 test('a person deletes a board from the list, and one with the same name starts clean', { timeout: 60000 }, async () => {
   const draw = (text) => talkboard.store.show('wiped', { source: `<div class="box" id="a">${text}</div>`, title: 'Wiped board' })
   draw('one'), draw('two')
