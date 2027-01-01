@@ -286,3 +286,73 @@ test('boards an agent drew in one go, without seeing them, come out whole', { ti
   }
   assert.deepEqual(found, {})
 })
+
+const work = (from, to, words) => `<span style="--from: ${from}; --to: ${to}">${words}</span>`
+/** For each lane, how far its name runs on under the work, and where the work starts and ends on the axis. */
+const lanes = (page, id, span) => page.evaluate(([id, span]) => {
+  const all = document.getElementById(id), { left, right } = all.getBoundingClientRect()
+  return [...all.querySelectorAll(':scope > :not(.tb-ticks, .tb-now)')].map(({ children: [name, ...work] }) => {
+    const start = name.getBoundingClientRect().left + name.clientWidth, unit = (right - start) / span
+    return { name: name.textContent, under: name.scrollWidth - name.clientWidth, column: Math.round(start - left), at: work.map((el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().right].map((x) => Math.round((x - start) / unit * 10) / 10)) }
+  })
+}, [id, span])
+
+test('a long word in the name of a lane is not covered by the work, which stays on its days', { timeout: 60000 }, async () => {
+  const rows = `<div><b>Staff training, 3 afternoons</b>${work(0, 2, 'learn the till')}</div><div><b>Transportation</b>${work(0, 4, 'two vans')}${work(4, 6, 'one van')}</div><div><b>Shop</b>${work(3, 6, 'open')}</div>`
+  const source = `<h1>Move</h1><tb-lanes id="plain" style="--span: 6">${rows}</tb-lanes><div class="group"><tb-lanes id="dates" arrows ticks="Apr(1w 2w) May(1w 2w) Jun(1w 2w)" now="1.5 today">${rows}</tb-lanes></div>`
+  for (const [screen, width] of [['wide', 1280], ['half', 800], ['phone', 390]]) {
+    const page = await open(`names-${screen}`, source, { viewport: { width, height: 800 } })
+    for (const id of ['plain', 'dates']) {
+      const found = await lanes(page, id, 6)
+      assert.deepEqual(found.map(({ name, under, at }) => [name, under, at]), [['Staff training, 3 afternoons', 0, [[0, 2]]], ['Transportation', 0, [[0, 4], [4, 6]]], ['Shop', 0, [[3, 6]]]], `${id} at ${width}px`)
+    }
+    assert.deepEqual(await problems(page), [])
+    await page.close()
+  }
+})
+
+test('two schedules under each other keep one axis when a name in one of them is long', { timeout: 60000 }, async () => {
+  const plan = (id, name) => `<tb-lanes id="${id}" arrows ticks="Apr May Jun"><div><b>${name}</b>${work(0, 2, 'by van')}</div></tb-lanes>`
+  const page = await open('one-axis', `<h1>Move</h1><h2>Now</h2>${plan('now', 'Packing')}<h2>Later</h2>${plan('later', 'Transportation')}`)
+  const [[now], [later]] = [await lanes(page, 'now', 3), await lanes(page, 'later', 3)]
+  assert.equal(later.under, 0)
+  assert.equal(now.column, later.column)
+})
+
+test('names of lanes take no room where they fit, where a width was written, or where months would run into each other', { timeout: 60000 }, async () => {
+  const plan = (name, ticks, style = '') => `<h1>Move</h1><tb-lanes id="a" arrows ticks="${ticks}" style="${style}"><div><b>${name}</b>${work(0, 2, 'by van')}</div></tb-lanes>`
+  for (const [slug, source, column] of [['fits', plan('The shop in town', 'Apr May Jun'), 72], ['written', plan('Transportation', 'Apr May Jun', '--name: 5em'), 80], ['months', plan('Transportation', 'August October November'), 72]]) {
+    const page = await open(`room-${slug}`, source, SCREENS.phone)
+    assert.equal((await lanes(page, 'a', 3))[0].column, column, slug)
+    await page.close()
+  }
+})
+
+test('a schedule looks the same after the window was narrower as it does when it is opened', { timeout: 60000 }, async () => {
+const words = ['take it all back', 'bring back the rest', 'bring back what is left', 'bring back what was not used']
+  const source = `<h1>Move</h1><tb-lanes arrows ticks="Apr May Jun">${words.map((w) => `<div><b>Shop</b>${work(2, 3, w)}</div>`).join('')}</tb-lanes>`
+  talkboard.store.show('resized', { source, title: 'resized' })
+  const visit = async (width) => {
+    const page = await browser.newPage({ viewport: { width, height: 800 } })
+    await page.goto(`${base}/resized`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+    return page
+  }
+  const places = (page) => page.frameLocator('iframe').locator('body').evaluate(async () => {
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+    return [...document.querySelectorAll('tb-lanes b, tb-lanes .tb-words')].map((el) => {
+      const r = el.getBoundingClientRect()
+      return [el.textContent, el.parentElement.className, ...[r.left, r.top, r.width, r.height].map(Math.round)].join(' ')
+    })
+  })
+  const page = await visit(390)
+  for (const width of [420, 460, 520, 800]) {
+    const fresh = await visit(width)
+    await page.setViewportSize({ width: 390, height: 800 })
+    await places(page)
+    await page.setViewportSize({ width, height: 800 })
+    await page.waitForFunction((width) => document.querySelector('iframe').clientWidth === width, await fresh.evaluate(() => document.querySelector('iframe').clientWidth))
+    assert.deepEqual(await places(page), await places(fresh), `${width}px`)
+    await fresh.close()
+  }
+})
