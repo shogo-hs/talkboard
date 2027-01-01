@@ -28,6 +28,8 @@ export const restoreBoard = (id: string) => call<Board>(`/api/trash/${encodeURIC
 export const getBoard = (slug: string) => call<Board>(at(slug))
 export const sendComments = (slug: string, comments: Draft[]) => call<Board>(`${at(slug)}/comments`, { comments })
 export const settle = (slug: string, id: number, done: boolean) => call<Board>(`${at(slug)}/done/${id}`, { done })
+/** One HTML file of a version. `still` is the drawing as the frame of this page gives it; `kept` counts the pictures that could not be cleaned. */
+export const exportBoard = (slug: string, n: number, still: string) => call<{ html: string; kept: number }>(`${at(slug)}/export/${n}`, { still })
 export const renameBoard = (slug: string, title: string) => call<Board>(`${at(slug)}/title`, { title }, 'PUT')
 export const setFavorite = (slug: string, favorite: boolean) => call<Board>(`${at(slug)}/favorite`, { favorite }, 'PUT')
 /** Also forgets what this browser kept for the board, so that a new one with the same name starts clean. */

@@ -75,7 +75,7 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   const { threads } = await waiting
   assert.deepEqual(threads.map((x) => [x.key, x.label, x.messages[0].text]), [['#api', 'Order API', 'Does it check the stock?'], ['#db', 'Orders', 'Which database?']])
-  await page.getByText('Read', { exact: false }).first().waitFor()
+  await page.locator('aside').getByText('Read', { exact: false }).first().waitFor()
 
   const json = (path, method, body) => fetch(`${base}/api/boards/${slug}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   await json('/replies/2', 'POST', { text: 'PostgreSQL, the one we already run.' })

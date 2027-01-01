@@ -29,20 +29,39 @@ const whyNot = (log) => {
   return (said.find((line) => line.includes('FATAL')) ?? said[0] ?? log.split('\n')[0].replace('browserType.launch: ', '') + (ended ? ` (${ended})` : '')).slice(0, 300)
 }
 
-/** `url` must show a board document at the top level. Returns { pc: { files, problems, objects }, phone: … }, or for slides one entry with a 1920×1080 file for each. */
-export async function look(url, out, { dark = false, slides = false } = {}) {
+async function launch() {
   const executablePath = findBrowser()
   if (!executablePath) throw Object.assign(new Error('No Chrome or Chromium found (set TALKBOARD_BROWSER to its path)'), { code: 'NO_BROWSER' })
   const { chromium } = await import('playwright-core')
   // Without a display Chromium first tries the GPU, fails and switches; a screenshot taken at that moment is refused.
-  const browser = await chromium.launch({ executablePath, args: ['--disable-gpu'] }).catch((e) => {
+  return chromium.launch({ executablePath, args: ['--disable-gpu'] }).catch((e) => {
     throw Object.assign(new Error(`${executablePath} did not start: ${whyNot(e.message)}. If a sandbox is around this command, run talkboard look outside it to have the board checked`), { code: 'NO_BROWSER' })
   })
+}
+
+const drawn = (page) => page.waitForSelector('html[data-ready]', { state: 'attached', timeout: 20000 })
+
+/** The drawing at the width of a phone, or of a slide, as HTML that needs no scripts. */
+export async function takeStill(url, slides) {
+  const browser = await launch()
+  try {
+    const page = await browser.newPage(slides ? SLIDES.slides : SCREENS.phone)
+    await page.goto(url)
+    await drawn(page)
+    return await page.evaluate(() => globalThis.talkboardStill())
+  } finally {
+    await browser.close()
+  }
+}
+
+/** `url` must show a board document at the top level. Returns { pc: { files, problems, objects }, phone: … }, or for slides one entry with a 1920×1080 file for each. */
+export async function look(url, out, { dark = false, slides = false } = {}) {
+  const browser = await launch()
   try {
     const entries = await Promise.all(Object.entries(slides ? SLIDES : SCREENS).map(async ([name, screen]) => {
       const page = await browser.newPage({ ...screen, colorScheme: dark ? 'dark' : 'light' })
       await page.goto(url)
-      await page.waitForSelector('html[data-ready]', { state: 'attached', timeout: 20000 })
+      await drawn(page)
       const height = await page.evaluate(() => document.documentElement.scrollHeight)
       await page.setViewportSize({ width: screen.viewport.width, height: Math.min(Math.max(height, 200), 8000) })
       const report = await page.evaluate(() => globalThis.talkboardCheck())

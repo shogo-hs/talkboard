@@ -41,9 +41,11 @@ body { margin: 0; font-family: var(--font-family-body); font-size: 16px; line-he
 .page.with-panel { grid-template-columns: minmax(0, 1fr) 380px; }
 header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 6px 16px; min-height: 52px; background: var(--color-background-muted); }
 header h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header > button { flex: none; }
 .back { display: grid; place-items: center; min-height: 44px; color: inherit; text-decoration: none; white-space: nowrap; }
 .stage { position: relative; grid-column: 1; }
 .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; transform-origin: 0 0; }
+.still { position: fixed; inset: 0 auto auto 0; height: 844px; border: 0; opacity: 0; pointer-events: none; z-index: -1; }
 .floating { position: absolute; left: 16px; bottom: 8px; margin-right: 16px; }
 footer { grid-column: 1; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--color-border); }
 .changed { color: var(--ai); }
@@ -73,6 +75,7 @@ aside h3 { font-size: 16px; margin: 12px 0 4px; }
 summary { cursor: pointer; padding: 10px 0; color: var(--color-text-secondary); }
 
 @media (max-width: 760px) {
+  header { gap: 0; padding-right: 4px; }
   header h1 { visibility: hidden; } /* the board says it in large letters just below */
   .page.with-panel { grid-template: auto minmax(0, 1fr) minmax(0, auto) / minmax(0, 1fr); }
   footer:has(button ~ button) { flex-wrap: wrap; }
