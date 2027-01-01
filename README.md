@@ -205,12 +205,18 @@ An agent on another machine can use the same server with `TALKBOARD_URL='https:/
 
 ## Give it to somebody without talkboard
 
-Press "Export" at the top right of a board, or have your agent run `talkboard export checkout`. You get one HTML file, mostly of 1 to 7 MB. It opens in a browser without talkboard and without a network, on a PC or a phone, and looks as it does on your screen. Words can be selected; comments cannot be left.
+Press "Export" at the top right of a board and choose between a PDF and a web page, or ask your agent for either.
 
-- **Whoever has the file can read everything on the board**, so look at the board once more before you hand it on. Words that are in its source but not in the picture can be read as well: those hidden with CSS, and notes in CSS (`/* … */`) and Mermaid (`%% …`). HTML comments are taken out. Ask your agent to look for the rest.
+**PDF** (`talkboard export checkout checkout.pdf`): each slide is a page of 13.33 × 7.5 inches, and a board without slides is one long page, drawn as on a PC. It looks as it does on your screen; words can be selected, and lines stay sharp when you zoom in. Names of drafts and anything outside the slides are left out. The machine where talkboard runs needs Chrome or Chromium for it.
+
+**Web page** (`talkboard export checkout`): you get one HTML file, mostly of 1 to 7 MB. It opens in a browser without talkboard and without a network, on a PC or a phone, and looks as it does on your screen. Words can be selected; comments cannot be left.
+
+Before you hand it on:
+
+- **Whoever has the file can read everything on the board**, so look at the board once more before you hand it on. In the web page, words that are in its source but not in the picture can be read as well: those hidden with CSS, and notes in CSS (`/* … */`) and Mermaid (`%% …`). HTML comments are taken out. Ask your agent to look for the rest.
 - Comments, answers, older versions, your key and your addresses are not in it. Scripts that came with the board do not run.
 - From JPEG, PNG, WebP and GIF pictures it takes out what cameras and editors write into them, such as the place and the time of a photo. Where it cannot, as with AVIF, it says so before you save.
-- Some mail and chat apps preview a file without running scripts. They show the board as drawn for a phone. To make that picture, `talkboard export` needs Chrome or Chromium and tells you when it is missing; the button does not need it. It has not been tried on a real iPhone yet.
+- Some mail and chat apps preview a web page without running scripts. They show the board as drawn for a phone. To make that picture, `talkboard export` needs Chrome or Chromium and tells you when it is missing; the button does not need it. It has not been tried on a real iPhone yet.
 
 ## What runs, and where your data stays
 

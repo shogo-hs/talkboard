@@ -29,7 +29,7 @@ const whyNot = (log) => {
   return (said.find((line) => line.includes('FATAL')) ?? said[0] ?? log.split('\n')[0].replace('browserType.launch: ', '') + (ended ? ` (${ended})` : '')).slice(0, 300)
 }
 
-async function launch() {
+export async function launch() {
   const executablePath = findBrowser()
   if (!executablePath) throw Object.assign(new Error('No Chrome or Chromium found (set TALKBOARD_BROWSER to its path)'), { code: 'NO_BROWSER' })
   const { chromium } = await import('playwright-core')
@@ -39,7 +39,7 @@ async function launch() {
   })
 }
 
-const drawn = (page) => page.waitForSelector('html[data-ready]', { state: 'attached', timeout: 20000 })
+export const drawn = (page) => page.waitForSelector('html[data-ready]', { state: 'attached', timeout: 20000 })
 
 /** The drawing at the width of a phone, or of a slide, as HTML that needs no scripts. */
 export async function takeStill(url, slides) {
