@@ -210,3 +210,17 @@ test('a record that is damaged while agents wait ends only the wait for that boa
   assert.match(ended.json().error ?? 'no error', /"library" cannot be read/)
   assert.deepEqual(heard.json().threads.map((x) => x.messages[0].text), ['When does it leave?'])
 })
+
+test('a record with a message that has no words hides no other board', async (t) => {
+  const { store, call } = await start(t)
+  for (const slug of ['orders', 'library']) store.show(slug, { source: `<p>${slug}</p>` })
+  store.comment('library', [{ text: 'Which shelf?' }])
+  const file = join(store.dir, 'library', 'board.json'), whole = JSON.parse(readFileSync(file, 'utf8'))
+  for (const message of [null, { by: 'person' }]) {
+    writeFileSync(file, JSON.stringify({ ...whole, threads: [{ ...whole.threads[0], messages: [message] }] }))
+    const list = await call('/api/boards')
+    assert.equal(list.status, 200)
+    assert.deepEqual(list.json().map((b) => b.slug), ['orders'])
+    assert.match((await call('/api/health')).json().damaged.join(), /"library" cannot be read/)
+  }
+})

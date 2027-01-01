@@ -48,7 +48,7 @@ export function BoardPage({ slug }: { slug: string }) {
   const [scale, setScale] = useState(1)
 
   const load = useCallback(() => getBoard(slug).then((b) => (setBoard(b), setProblem(''), (document.title = `${b.title} — talkboard`)))
-    .catch((e) => setProblem(!(e instanceof Failed) ? t.lost : e.status === 401 ? t.key : e.status === 404 ? t.missing : t.lost)), [slug])
+    .catch((e) => setProblem(!(e instanceof Failed) ? t.lost : e.status === 401 ? t.key : e.status === 404 ? t.missing : e.status === 500 ? t.damaged : t.lost)), [slug])
   useEffect(() => follow(load, (up) => !up && setProblem(t.lost)), [load])
 
   useEffect(() => {

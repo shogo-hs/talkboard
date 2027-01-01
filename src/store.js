@@ -1,7 +1,7 @@
 // Boards on disk: <home>/boards/<slug>/{board.json,v1.html,v2.html,…}. One server process owns the folder.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { isSlides } from './frame.js'
 
 export const home = () => process.env.TALKBOARD_HOME ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'talkboard')
@@ -25,7 +25,7 @@ const text = (value, name, max) => {
 /** Whether a record has all the parts that the rest of the code takes for granted. */
 const isWhole = (b) => [b?.slug, b?.title, b?.updated].every((x) => typeof x === 'string')
   && Array.isArray(b.versions) && b.versions.length > 0 && b.versions.every((v) => Number.isInteger(v?.n))
-  && Array.isArray(b.threads) && b.threads.every((t) => Array.isArray(t?.messages) && t.messages.length > 0)
+  && Array.isArray(b.threads) && b.threads.every((t) => Array.isArray(t?.messages) && t.messages.length > 0 && t.messages.every((m) => typeof m?.text === 'string'))
 
 export class Store {
   constructor(dir) {
@@ -55,13 +55,15 @@ export class Store {
 
   get(slug) {
     if (!this.has(slug)) throw new Refused(404, `There is no board named "${slug}"`)
-    let board, why = 'it is empty, cut off or lacks a part'
+    const folder = resolve(this.#path(slug)), file = join(folder, 'board.json')
+    let board
     try {
-      board = JSON.parse(readFileSync(this.#path(slug, 'board.json'), 'utf8'))
+      board = JSON.parse(readFileSync(file, 'utf8'))
     } catch (e) {
-      why = e.code ?? why
+      // The system refused, which says nothing about what is in the file.
+      if (e.code) throw new Refused(500, `The record of the board "${slug}" cannot be read (${e.code}): on the machine where the server runs, it could not open ${file}. What is in the file may be whole, so do not replace it: first let the server open it, for example by giving its user the permission`)
     }
-    if (!isWhole(board)) throw new Refused(500, `The record of the board "${slug}" cannot be read (${why}): boards/${slug}/board.json in talkboard's data folder, usually ~/.local/share/talkboard. The file was left as it is. A copy of that file from a backup brings the board back with its comments; its versions are beside it as v1.html and so on`)
+    if (!isWhole(board)) throw new Refused(500, `The record of the board "${slug}" cannot be read: on the machine where the server runs, ${file} is empty, cut off or lacks a part. It was left as it is. With a copy of that file from a backup, the board comes back with its comments. Without one, move the folder ${folder} somewhere else, out of boards: that frees the name, and the drawings stay in the folder as v1.html and so on`)
     return board
   }
 

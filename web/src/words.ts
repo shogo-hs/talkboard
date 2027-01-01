@@ -11,5 +11,5 @@ export const t = {
   talk: (n: number) => `Comments ${n}`, hint: 'Tap anything in the picture to comment on it.', whole: 'Whole board', wholeAsk: 'Comment on the whole board',
   ask: 'Comment', placeholder: 'e.g. I don’t get this. Why two of them?', reply: 'Reply', send: 'Send', keep: 'Send later', sendAll: (n: number) => `Send all ${n}`, kept: 'Not sent yet', drop: 'Delete',
   close: 'Close', you: 'You', agent: 'Agent', unread: 'Sent', read: 'Read', settle: 'Resolve', reopen: 'Reopen', settled: (n: number) => `Resolved ${n}`,
-  gone: (n: number) => `No longer on the board (from version ${n})`, failed: 'Not sent. Your text is still here', lost: 'Connection lost. Reconnecting', missing: 'This board was deleted or does not exist yet', key: 'This needs a key. Open the address that talkboard url prints',
+  gone: (n: number) => `No longer on the board (from version ${n})`, failed: 'Not sent. Your text is still here', lost: 'Connection lost. Reconnecting', missing: 'This board was deleted or does not exist yet', damaged: 'The server cannot read the record of this board. Ask your agent to run talkboard list, which says how to mend it', key: 'This needs a key. Open the address that talkboard url prints',
 }

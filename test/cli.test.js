@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -504,4 +504,40 @@ test('one damaged record hides no other board, is named with its place, and is l
   const mended = await ask('list')
   assert.match(mended.out, /^library {2}v1/m)
   assert.doesNotMatch(mended.out, /cannot be read/)
+})
+
+/** A server of its own with one board, `library`, and commands that talk to it from another data folder. */
+async function library(t) {
+  const home = mkdtempSync(join(tmpdir(), 'talkboard-mend-')), own = createTalkboard({ dir: join(home, 'data') })
+  await new Promise((r) => own.server.listen(0, '127.0.0.1', r))
+  t.after(() => (own.server.close(), own.server.closeAllConnections(), rmSync(home, { recursive: true, force: true })))
+  own.store.show('library', { source: '<p>shelves</p>' })
+  const ask = (...args) => new Promise((done) => execFile(process.execPath, [BIN, ...args], { cwd: home, env: { ...env, TALKBOARD_HOME: join(home, 'elsewhere'), TALKBOARD_URL: `http://127.0.0.1:${own.server.address().port}` } }, (e, out, err) => done({ code: e?.code ?? 0, out, err })))
+  return { home, ask, folder: join(own.store.dir, 'library'), file: join(own.store.dir, 'library', 'board.json') }
+}
+
+test('without a backup, what is said about a damaged record frees the name and keeps the drawings', { timeout: 60000 }, async (t) => {
+  const { home, ask, folder, file } = await library(t)
+  writeFileSync(file, '')
+  const said = (await ask('list')).out
+  assert.ok(said.includes(file), `the place on the server, in full: ${said}`)
+  assert.equal(said.match(/Without one, move the folder (.+?) somewhere else/)?.[1], folder)
+
+  renameSync(folder, join(home, 'aside'))
+  assert.equal((await ask('list')).out, 'No boards yet.\n')
+  assert.equal(readFileSync(join(home, 'aside', 'v1.html'), 'utf8'), '<p>shelves</p>')
+  writeFileSync(join(home, 'library.html'), '<p>drawn again</p>')
+  assert.equal((await ask('show', 'library.html', '--no-look')).code, 0)
+  assert.match((await ask('list')).out, /^library {2}v1/)
+})
+
+test('a record that the server may not open is not to be replaced', { timeout: 60000, skip: process.getuid?.() === 0 && 'root may open everything' }, async (t) => {
+  const { ask, file } = await library(t)
+  chmodSync(file, 0)
+  const said = (await ask('list')).out
+  assert.match(said, /"library" cannot be read \(EACCES\)/)
+  assert.doesNotMatch(said, /backup/)
+  assert.match(said, /do not replace it/)
+  chmodSync(file, 0o600)
+  assert.match((await ask('list')).out, /^library {2}v1/)
 })
