@@ -188,13 +188,13 @@ function fitWords() {
       } else {
         const css = getComputedStyle(el)
         el.classList.remove('tb-short')
+        Object.assign(words.style, { maxWidth: '', whiteSpace: '' })
         el.style.whiteSpace = 'nowrap'
         const room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), wide = width(words)
         el.style.whiteSpace = ''
         const short = wide > room && !(room >= 48 && wide <= room * 1.8)
         el.classList.toggle('tb-short', short)
         // Past the edge, words break into two lines if that is enough, or else move left.
-        Object.assign(words.style, { maxWidth: '', whiteSpace: '' })
         const past = short && width(words) > edge - left
         if (past && edge - left >= 56 && width(words) <= (edge - left) * 1.8) Object.assign(words.style, { maxWidth: `${edge - left}px`, whiteSpace: 'normal' })
         const need = width(words), back = short ? Math.min(0, edge - left - need) : 0
@@ -207,6 +207,31 @@ function fitWords() {
       ;(rows[row] ??= []).push([from, to])
       el.style.gridRow = row + 1
     }
+  }
+}
+
+/** A name with a word too long for its column ran on under the work. The column becomes as wide as that word, up to 40% of the lanes, and the same for all lanes in one place, so that their axes stay in line. */
+function fitNames() {
+  const free = [...root.querySelectorAll('tb-lanes')].filter((lanes) => seen(lanes) && !getComputedStyle(lanes).getPropertyValue('--name'))
+  for (const place of new Set(free.map((lanes) => lanes.parentElement))) {
+    const all = free.filter((lanes) => lanes.parentElement === place), names = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now) > :first-child')])
+    const long = names.filter((el) => el.scrollWidth > el.clientWidth + 2).map((el) => el.scrollWidth + 8)
+    if (!long.length) continue
+    const from = undo.length, spilled = spills(root), most = Math.min(...all.map((lanes) => lanes.clientWidth)) * 0.4
+    const cells = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-now) > :not(:first-child, .tb-fine)')])
+    // How far each goes past its own edge or, where its words stand under or beside it, over the name of its lane.
+    const past = () => [document.documentElement.scrollWidth, ...cells.map((el) => {
+      if (!el.matches('.tb-short, .tb-mark')) return Math.max(0, el.scrollWidth - el.clientWidth)
+      const name = el.parentElement.firstElementChild, words = at(el.querySelector(':scope > .tb-words'))
+      return words.width && at(name).bottom > words.top ? Math.max(0, at(name).left + name.scrollWidth - words.left) : 0
+    })]
+    const before = past()
+    for (const lanes of all) put(lanes, '--name', `${Math.min(Math.max(...long), most)}px`)
+    fitWords()
+    // Not at the cost of the work, the months or what stands around the lanes.
+    if (past().every((x, i) => x <= before[i] + 0.5) && !spilled().some((el) => !el.closest('tb-lanes'))) continue
+    backTo(from)
+    fitWords()
   }
 }
 
@@ -413,7 +438,7 @@ function touching() {
   return found
 }
 
-const undo = [] // what settle() wrote, so that another width starts from the board as it was written
+const undo = [] // what settle() and fitNames() wrote, so that another width starts from the board as it was written
 function put(el, name, value) {
   undo.push([el, name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)])
   el.style.setProperty(name, value)
@@ -989,6 +1014,7 @@ function layout(first) {
   settle()
   drawCharts(root, first)
   fitWords()
+  fitNames()
   drawLinks(first)
   for (const [key, el] of objects(root)) {
     el.dataset.tb = key
