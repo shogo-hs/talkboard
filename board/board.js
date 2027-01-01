@@ -209,8 +209,82 @@ function placeWork(lanes) {
   }
 }
 
+/** Is a bar too narrow for its words? They pile up in four lines or more, a word is cut in two, or they stick out at the side. */
+function crushed(el) {
+  const css = getComputedStyle(el), room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+  const range = document.createRange(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let lines = 0, last, cut = false
+  const count = () => {
+    for (const r of range.getClientRects()) if (r.width > 0) {
+      const middle = (r.top + r.bottom) / 2
+      if (!(Math.abs(middle - last) < r.height / 2)) lines++
+      last = middle
+    }
+    return lines
+  }
+  while (walk.nextNode()) for (const m of walk.currentNode.data.matchAll(/[\p{Script=Latin}\p{M}\d]{2,}/gu)) {
+    range.setStart(walk.currentNode, m.index)
+    range.setEnd(walk.currentNode, m.index + m[0].length)
+    lines = 0
+    last = NaN
+    cut ||= count() > 1
+  }
+  lines = 0
+  last = NaN
+  walk.currentNode = el
+  while (walk.nextNode()) {
+    range.selectNodeContents(walk.currentNode)
+    count()
+  }
+  return cut || (lines >= 4 && room < 96) || (lines > 0 && el.scrollWidth > el.clientWidth + 2)
+}
+
+/** The bars without room for their words, but not where the board laid out the lane itself, nor where the words would be in the way under the bar. */
+function crushedBars(lanes) {
+  const joined = new Set([...root.querySelectorAll('tb-link')].flatMap((l) => [l.getAttribute('from'), l.getAttribute('to')]))
+  return [...lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now)')].flatMap((row) => {
+    const own = (el) => { const css = getComputedStyle(el); return /absolute|fixed/.test(css.position) || (css.gridRowStart !== 'auto' && !row.querySelector(':scope > .tb-mark')) }
+    const bars = [...row.children].slice(1).filter((el) => !el.matches('.tb-mark'))
+    if (getComputedStyle(row).display !== 'grid' || bars.some(own)) return []
+    return bars.filter((el) => getComputedStyle(el).overflow === 'visible' && !el.querySelector('svg, img, canvas, tb-chart') && !joined.has(el.id) && crushed(el))
+  })
+}
+
+/** Puts words back into their bars. */
+function wordsBack() {
+  for (const bar of root.querySelectorAll('tb-lanes .tb-under')) {
+    bar.classList.remove('tb-under')
+    bar.firstElementChild.replaceWith(...bar.firstElementChild.childNodes)
+  }
+  for (const row of root.querySelectorAll('tb-lanes > .tb-low')) {
+    row.classList.remove('tb-low')
+    for (const el of [...row.children].slice(1)) el.style.gridRow = ''
+  }
+}
+
+/** Puts the words of crushed bars under them; gives a function that finds the lanes which then no longer fit where they stand. */
+function wordsUnder(stay) {
+  const found = [...root.querySelectorAll('tb-lanes:not([arrows])')].filter((lanes) => !stay.includes(lanes)).map((lanes) => [lanes, crushedBars(lanes)]).filter(([, bars]) => bars.length)
+  const over = ([lanes]) => {
+    const place = lanes.closest('tb-slide') ?? root
+    return [place, ...place.querySelectorAll(HTML)].map((el) => (el.clientHeight && !el.closest('tb-lanes') ? Math.max(0, el.scrollHeight - el.clientHeight) : 0))
+  }
+  const before = found.map(over)
+  for (const [, bars] of found) for (const el of bars) {
+    const words = document.createElement('span'), { color } = getComputedStyle(el.parentElement)
+    words.className = 'tb-words'
+    if (getComputedStyle(el).color !== color) words.style.color = color // white on a dark bar
+    words.append(...el.childNodes)
+    el.append(words)
+    el.classList.add('tb-under')
+    el.parentElement.classList.add('tb-low')
+  }
+  return () => found.filter((one, i) => over(one).some((x, j) => x > before[i][j] + 2)).map(([lanes]) => lanes)
+}
+
 /** The words of a chevron that is too short for them stand under it, never past the edge; what would touch goes one row down. */
-function fitWords() {
+function fitWords(stay = []) {
+  wordsBack()
   const width = (el) => el.getBoundingClientRect().width
   for (const row of root.querySelectorAll('.tb-ticks')) {
     // Weeks too narrow for "1w" show "1", or nothing.
@@ -224,6 +298,7 @@ function fitWords() {
     const lane = name.closest('tb-lanes').getBoundingClientRect(), x = name.parentElement.getBoundingClientRect().left, w = width(name)
     name.style.setProperty('--back', `${Math.min(Math.max(-w / 2, lane.left - x), lane.right - x - w)}px`)
   }
+  const tooHigh = wordsUnder(stay)
   for (const lane of root.querySelectorAll('tb-lanes > :has(> * > .tb-words)')) {
     const { left: start, right: edge } = lane.getBoundingClientRect(), rows = [], name = document.createRange()
     name.selectNodeContents(lane.firstElementChild)
@@ -251,6 +326,22 @@ function fitWords() {
           stand(before > after)
           el.style.minHeight = `${Math.max(32, words.getBoundingClientRect().height)}px`
         }
+      } else if (el.matches('.tb-under')) {
+        const axis = lane.firstElementChild.getBoundingClientRect().right, after = edge - left - el.clientLeft
+        Object.assign(words.style, { maxWidth: '', whiteSpace: 'nowrap' })
+        words.style.setProperty('--back', '0px')
+        // Past the edge, words break between two of them if two lines are enough, or else move left, but never over the name of the lane.
+        const line = width(words), breakAt = (most) => { Object.assign(words.style, { maxWidth: `${most}px`, whiteSpace: 'normal' }); return words.scrollWidth <= words.clientWidth + 1 }
+        words.style.overflowWrap = 'normal'
+        if (line > after && !(after >= 56 && line <= after * 1.8 && breakAt(after))) {
+          words.style.overflowWrap = ''
+          breakAt(edge - axis)
+        }
+        const back = Math.min(0, after - width(words))
+        words.style.setProperty('--back', `${back}px`)
+        el.style.setProperty('--below', `${Math.ceil(words.getBoundingClientRect().height) + 4}px`)
+        from += back
+        to = Math.max(right, from + width(words) + 4)
       } else if (words) {
         const css = getComputedStyle(el)
         el.classList.remove('tb-short')
@@ -273,6 +364,8 @@ function fitWords() {
       el.style.gridRow = row + 1
     }
   }
+  const high = tooHigh()
+  if (high.length) fitWords([...stay, ...high])
 }
 
 /** A name with a word too long for its column ran on under the work. The column becomes as wide as that word, up to 40% of the lanes, and the same for all lanes in one place, so that their axes stay in line. */
@@ -286,6 +379,7 @@ function fitNames() {
     const cells = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-now) > :not(:first-child, .tb-fine)')])
     // How far each goes past its own edge or, where its words stand under or beside it, over the name of its lane.
     const past = () => [document.documentElement.scrollWidth, ...cells.map((el) => {
+      if (el.matches('.tb-under')) return Math.max(0, el.firstElementChild.offsetHeight - 24) // one line under it is as good as in it
       if (!el.matches('.tb-short, .tb-mark')) return Math.max(0, el.scrollWidth - el.clientWidth)
       const name = el.parentElement.firstElementChild, words = at(el.querySelector(':scope > .tb-words'))
       const over = words.width && at(name).bottom > words.top ? Math.max(0, at(name).left + name.scrollWidth - words.left) : 0

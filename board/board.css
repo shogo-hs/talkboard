@@ -47,7 +47,7 @@ img, svg { max-width: 100%; }
 .box, .db, .person { max-width: 300px; }
 .grid > * { max-width: none; }
 .box > strong:first-child, .db > strong:first-child, .person > strong:first-child { display: block; }
-.group { border-style: solid; border-color: transparent; background: var(--tb, var(--ground)); border-radius: 14px; padding: 16px 20px 20px; }
+.group { --under: var(--tb, var(--ground)); border-style: solid; border-color: transparent; background: var(--tb, var(--ground)); border-radius: 14px; padding: 16px 20px 20px; }
 .group > h3 { color: var(--t, var(--soft)); }
 .group > .row { margin: 0; }
 .note { border-width: 0 0 0 4px; border-radius: 0; background: none; padding: 4px 0 4px 14px; max-width: 42em; }
@@ -158,6 +158,12 @@ tb-lanes > * > .tb-mark.tb-mark:not(:first-child)::before { content: ""; positio
 .tb-mark > .tb-words { position: absolute; top: 50%; left: calc(100% + 2px); translate: 0 -50%; background: var(--paper); text-align: left; }
 tb-lanes:not([arrows], [ticks], [now]) .tb-mark > .tb-words { background: none; } /* no line to cover */
 .tb-mark.tb-left > .tb-words { right: calc(100% + 2px); left: auto; text-align: right; }
+/* A bar too narrow for its words keeps its look and the height of one line; the words stand under it. */
+tb-lanes > .tb-low > :not(:first-child) { align-self: start; }
+tb-lanes > * > .tb-under.tb-under:not(:first-child) { position: relative; margin-bottom: var(--below); }
+.tb-under::before { content: "\200b"; }
+.tb-under > .tb-words { position: absolute; top: calc(100% + 4px); left: var(--back, 0); width: max-content; background: var(--under, var(--paper)); font-size: 14px; text-align: left; overflow-wrap: anywhere; }
+tb-lanes:not([ticks], [now]) .tb-under > .tb-words { background: none; }
 .tb-short > .tb-words { display: inline-block; background: var(--paper); margin-left: var(--back, 0); }
 /* Each one stands higher than the one before; its words are on the step. */
 tb-stairs { display: flex; align-items: flex-end; margin: 24px 0; }
