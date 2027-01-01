@@ -4,6 +4,7 @@ import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useEffect, useState } from 'react'
 import { countNew, deleteBoard, Failed, follow, listBoards, listTrash, renameBoard, restoreBoard, setFavorite, type Listed, type Trashed } from './api.ts'
+import { BoardId } from './BoardId.tsx'
 import { t } from './words.ts'
 
 /** A list that follows the server. */
@@ -72,6 +73,7 @@ export function Home() {
               <Name>{b.title}</Name>
             </a>
             <Button className="star" variant="ghost" size="lg" isIconOnly icon={<Star />} label={`${t.favorite}: ${b.title}`} aria-pressed={!!b.favorite} clickAction={() => star(b)} />
+            <BoardId slug={b.slug} />
             <div className="about">
               <span className="soft">
                 <span>{t.version(b.versions.length)}</span>

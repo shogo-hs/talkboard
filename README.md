@@ -217,7 +217,8 @@ Press "Export" at the top right of a board, or have your agent run `talkboard ex
 - Scripts on a board do not run. Boards are shown in a sandboxed frame that cannot reach the network.
 - Requests from anywhere but this machine need the key. Other sites cannot call the API, neither to write nor to read.
 - Boards and comments are plain files in `~/.local/share/talkboard` (change it with `TALKBOARD_HOME`). Nothing is sent anywhere.
-- To give a board another name, press "Rename" in the list or run `talkboard rename <board> "new name"`. The name stays when the agent draws the board again, and the address does not change.
+- To tell an agent which board you mean, press its ID, in the list or at the top of the board, and paste it into your message. Every board has its own, and the agent finds the board by it without looking through the others.
+- To give a board another name, press "Rename" in the list or run `talkboard rename <board> "new name"`. The name stays when the agent draws the board again, and the address and the ID do not change.
 - The star on a board in the list makes it a favorite. A favorite cannot be deleted, by you or by an agent, until you take the star off.
 - When you are done with a board, press "Delete" in the list or run `talkboard delete <board>`. It goes to the trash with its comments. "Trash" at the top of the list, or `talkboard restore <board>`, brings it back. After 3 days in the trash its files are deleted for good.
 

@@ -37,11 +37,25 @@ body { margin: 0; font-family: var(--font-family-body); font-size: 16px; line-he
 .home li strong { font-size: 16px; line-height: 1.45; text-wrap: balance; word-break: auto-phrase; }
 .home li b { margin-left: 12px; }
 
+.board-id { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 6px; min-height: 44px; min-width: 0; position: relative; font-size: 14px; line-height: 1.4; color: var(--color-text-secondary); }
+.board-id > * { flex: none; }
+.board-id > :last-child { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.board-id:hover { color: var(--color-text-primary); }
+.board-id:focus-visible { outline: 2px solid var(--shu); outline-offset: 2px; }
+.board-id[data-said] span { visibility: hidden; } /* keep their width, so that nothing beside them moves */
+.board-id[data-said] svg { visibility: visible; }
+.board-id[data-said]::after { content: attr(data-said); position: absolute; left: 22px; font-weight: 700; color: var(--color-text-primary); white-space: nowrap; }
+.home .board-id { width: fit-content; min-width: 128px; max-width: 100%; margin: 6px 0 8px; padding: 2px 12px; border: 1px solid var(--color-border); border-radius: 8px; }
+.home .board-id[data-said]::after { left: 34px; }
+.heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 .page { display: grid; height: 100dvh; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
 .page.with-panel { grid-template-columns: minmax(0, 1fr) 380px; }
 header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 6px 16px; min-height: 52px; background: var(--color-background-muted); }
 header h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 header > button { flex: none; }
+header > .board-id { flex: 0 1 auto; min-width: 100px; max-width: 280px; }
+header > .board-id > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .back { display: grid; place-items: center; min-height: 44px; color: inherit; text-decoration: none; white-space: nowrap; }
 .stage { position: relative; grid-column: 1; }
 .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; transform-origin: 0 0; }
@@ -76,7 +90,11 @@ summary { cursor: pointer; padding: 10px 0; color: var(--color-text-secondary); 
 
 @media (max-width: 760px) {
   header { gap: 0; padding-right: 4px; }
-  header h1 { visibility: hidden; } /* the board says it in large letters just below */
+  header h1 { display: none; } /* the board says it in large letters just below */
+  header > .board-id { flex: 1; margin-left: 12px; }
+  /* Beside the versions there is only room for "ID". */
+  header > .board-id { min-width: 42px; }
+  header > .board-id[data-said]::after { content: attr(data-said) ' ' attr(data-id); top: 100%; left: 0; max-width: 70vw; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; z-index: 1; padding: 4px 12px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-background-body); }
   .page.with-panel { grid-template: auto minmax(0, 1fr) minmax(0, auto) / minmax(0, 1fr); }
   footer:has(button ~ button) { flex-wrap: wrap; }
   footer:has(button ~ button) p { order: -1; flex-basis: 100%; }
