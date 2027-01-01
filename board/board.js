@@ -81,7 +81,7 @@ function many(svg, count) {
   return `<span class="tb-count" role="img" aria-label="${some}/${all}" style="--n:${all <= 5 ? all : all <= 10 ? Math.ceil(all / 2) : 10}">${Array.from({ length: all }, (_, i) => (i < some ? svg : svg.replace('class="tb-pic"', 'class="tb-pic faint"'))).join('')}</span>`
 }
 
-/** A schedule: ticks="Apr(1w 2w) May(1w 2w)" stands over the lanes, now="3 today" is a line down, arrows makes chevrons of the work and a diamond of what has only --at. */
+/** A schedule: ticks="Apr(1w 2w) May(1w 2w)" stands over the lanes, now="3 today" is a line down, arrows makes chevrons of the work. What has --at is a diamond, with or without arrows. */
 function drawSchedule() {
   const add = (parent, name, text, css = {}) => {
     const el = parent.appendChild(document.createElement('span'))
@@ -114,7 +114,7 @@ function drawSchedule() {
     el.append(line)
   }
   for (const lanes of root.querySelectorAll('tb-lanes')) placeWork(lanes)
-  for (const el of root.querySelectorAll('tb-lanes[arrows] > :not(.tb-ticks, .tb-now) > :not(:first-child)')) {
+  for (const el of root.querySelectorAll('tb-lanes[arrows] > :not(.tb-ticks, .tb-now) > :not(:first-child), tb-lanes > * > .tb-mark')) {
     const words = document.createElement('span')
     words.className = 'tb-words'
     words.append(...el.childNodes)
@@ -133,18 +133,19 @@ function placeWork(lanes) {
       const css = getComputedStyle(el), [day, start, end] = ['--at', '--from', '--to'].map((name) => read(el, name)), [at, from, to] = [day, start, end].map(number)
       const wrong = (why) => problem('schedule', `"${labelOf(el) || labelOf(row)}" ${why}`)
       if (css.display === 'none') continue
-      if (day && arrows) {
+      // Without arrows, a --at next to --from and --to, or one in other units, belongs to the CSS of the board.
+      if (day && (arrows || (Number.isNaN(from + to) && !Number.isNaN(at)))) {
         if (Number.isNaN(at)) wrong(`has --at: ${day}. Write a plain number, counted from the left edge`)
         else if (at !== within(at)) wrong(`is at ${at}, ${axis}`)
         el.classList.add('tb-mark')
         work.push({ el, day: true, points: [within(at || 0)] })
       } else if (Number.isNaN(from + to)) {
-        if (day) wrong('has --at, which only <tb-lanes arrows> draws. Add arrows, or write --from and --to')
+        if (day) wrong(`has --at: ${day}. Write a plain number, counted from the left edge`)
         else if (start || end || css.gridColumnStart === 'auto') wrong('needs --from and --to, as plain numbers')
         else own.push(wrong)
       } else {
         if (from !== within(from) || to !== within(to)) wrong(`goes from ${from} to ${to}, ${axis}`)
-        else if (to <= from) wrong(`goes from ${from} to ${to}. --to must be more than --from${arrows ? '; one day is --at' : ''}`)
+        else if (to <= from) wrong(`goes from ${from} to ${to}. --to must be more than --from; one moment is --at`)
         work.push({ el, points: [from, to].map(within).sort((a, b) => a - b) })
       }
     }
@@ -176,16 +177,34 @@ function fitWords() {
     const lane = name.closest('tb-lanes').getBoundingClientRect(), x = name.parentElement.getBoundingClientRect().left, w = width(name)
     name.style.setProperty('--back', `${Math.min(Math.max(-w / 2, lane.left - x), lane.right - x - w)}px`)
   }
-  for (const lane of root.querySelectorAll('tb-lanes[arrows] > :has(> * > .tb-words)')) {
-    const edge = lane.getBoundingClientRect().right, rows = []
-    for (const el of lane.querySelectorAll(':scope > :has(> .tb-words)')) {
-      const words = el.firstElementChild, { left, right } = el.getBoundingClientRect()
+  for (const lane of root.querySelectorAll('tb-lanes > :has(> * > .tb-words)')) {
+    const { left: start, right: edge } = lane.getBoundingClientRect(), rows = [], name = document.createRange()
+    name.selectNodeContents(lane.firstElementChild)
+    const beside = lane.firstElementChild.querySelector(':scope > .tb-pic') ? 3 : 1 // the rows its name takes
+    for (const el of lane.querySelectorAll(':scope > :not(:first-child)')) {
+      const words = el.querySelector(':scope > .tb-words'), { left, right } = el.getBoundingClientRect()
       let from = left, to = right
+      // Never above something earlier that it touches: read downwards, the order stays.
+      const below = () => rows.findLastIndex((taken) => taken.some(([a, b]) => to > a + 1 && from < b - 1)) + 1
       if (el.classList.contains('tb-mark')) {
-        const need = words.textContent ? width(words) + 6 : 0, back = right + need > edge
-        el.classList.toggle('tb-left', back)
-        if (back) from -= need; else to += need
-      } else {
+        const stand = (back) => {
+          const need = words.textContent ? width(words) + 6 : 0
+          el.classList.toggle('tb-left', back)
+          ;[from, to] = back ? [left - need, right] : [left, right + need]
+        }
+        Object.assign(words.style, { width: '', maxWidth: '', whiteSpace: '' })
+        el.style.minHeight = ''
+        stand(false)
+        if (to > edge) stand(true)
+        // Words too long for either side would cover the name of the lane: they break into lines on the wider side.
+        const end = name.getBoundingClientRect().right
+        if (from + 4 < (below() < beside ? end : start)) {
+          const before = left - end, after = edge - right
+          Object.assign(words.style, { width: 'max-content', maxWidth: `${Math.max(before, after) - 6}px`, whiteSpace: 'normal' })
+          stand(before > after)
+          el.style.minHeight = `${Math.max(32, words.getBoundingClientRect().height)}px`
+        }
+      } else if (words) {
         const css = getComputedStyle(el)
         el.classList.remove('tb-short')
         Object.assign(words.style, { maxWidth: '', whiteSpace: '' })
@@ -202,8 +221,7 @@ function fitWords() {
         from += back
         if (short) to = Math.max(right, from + need + 8)
       }
-      // Never above something earlier that it touches: read downwards, the order stays.
-      const row = rows.findLastIndex((taken) => taken.some(([a, b]) => to > a + 1 && from < b - 1)) + 1
+      const row = below()
       ;(rows[row] ??= []).push([from, to])
       el.style.gridRow = row + 1
     }
@@ -223,7 +241,8 @@ function fitNames() {
     const past = () => [document.documentElement.scrollWidth, ...cells.map((el) => {
       if (!el.matches('.tb-short, .tb-mark')) return Math.max(0, el.scrollWidth - el.clientWidth)
       const name = el.parentElement.firstElementChild, words = at(el.querySelector(':scope > .tb-words'))
-      return words.width && at(name).bottom > words.top ? Math.max(0, at(name).left + name.scrollWidth - words.left) : 0
+      const over = words.width && at(name).bottom > words.top ? Math.max(0, at(name).left + name.scrollWidth - words.left) : 0
+      return over + (el.matches('.tb-mark') ? words.height : 0) // more lines than before are worse too
     })]
     const before = past()
     for (const lanes of all) put(lanes, '--name', `${Math.min(Math.max(...long), most)}px`)

@@ -548,9 +548,10 @@ test('the check names work that cannot be drawn where its numbers say, and is qu
     [lanes('style="--span: 12"', '--from: 8; --to: 3'), /"new till" goes from 8 to 3\. --to must be more than --from/, lanes('style="--span: 12"', '--from: 3; --to: 8')],
     [lanes('style="--span: 12"', '--from: 8; --to: 16'), /"new till" goes from 8 to 16, but the axis goes from 0 to 12/, lanes('style="--span: 16"', '--from: 8; --to: 16')],
     [lanes('arrows ticks="Apr May Jun"', '--at: 7'), /"new till" is at 7, but the axis goes from 0 to 3.* with --span/, lanes('arrows ticks="Apr May Jun" style="--span: 12"', '--at: 7')],
-    [lanes('style="--span: 12"', '--at: 6'), /"new till" has --at, which only <tb-lanes arrows> draws/, lanes('arrows style="--span: 12"', '--at: 6')],
+    [lanes('style="--span: 12"', '--at: 16'), /"new till" is at 16, but the axis goes from 0 to 12/, lanes('style="--span: 16"', '--at: 16')],
     [lanes('style="--span: 12"', '--from: 2w; --to: 4w'), /"new till" needs --from and --to, as plain numbers/, lanes('style="--span: 12"', '--from: 2; --to: 4')],
     [lanes('style="--span: 12"', '--from: calc(1 + 1.5); --to: 4'), /"new till" needs --from and --to, as plain numbers/, lanes('style="--span: 12"', '--from: 2.5; --to: 4')],
+    [lanes('style="--span: 12"', '--at: 2w'), /"new till" has --at: 2w\. Write a plain number/, lanes('style="--span: 12"', '--at: 2')],
     [lanes('arrows style="--span: 12"', '--at: 2w'), /"new till" has --at: 2w\. Write a plain number/, lanes('arrows style="--span: 12"', '--at: 2')],
   ]
   const page = await browser.newPage({ ...SCREENS.pc })

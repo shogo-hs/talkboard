@@ -328,6 +328,55 @@ test('names of lanes take no room where they fit, where a width was written, or 
   }
 })
 
+test('one moment on a plain time axis is a diamond at its time, its words beside it and on nothing else', { timeout: 60000 }, async () => {
+  const lane = (name, ...work) => `<div><b>${name}</b>${work.join('')}</div>`, bar = (from, to, words) => `<span style="--from: ${from}; --to: ${to}">${words}</span>`, moment = (at, words) => `<span class="moment" data-at="${at}" style="--at: ${at}">${words}</span>`
+  const rows = lane('Orders', `<span style="--from: 0; --to: 4; --at: 2">taken</span>`, bar(4, 9, 'refused'), moment(9, 'taken again')) + lane('Shop', moment(6.5, 'stops the van until somebody has looked at it'), moment(8, 'starts it again')) + lane('Driver', moment(0, 'leaves'), moment(12, 'home'))
+  const source = `<h1>One night</h1><tb-lanes style="--span: 12">${rows}</tb-lanes><div class="group"><tb-lanes style="--span: 12">${rows}</tb-lanes></div>`
+  for (const width of [1280, 700, 390]) {
+    const page = await open(`moments-${width}`, source, { viewport: { width, height: 900 } })
+    const found = await page.evaluate(() => [...document.querySelectorAll('tb-lanes')].flatMap((lanes) => {
+      const axis = lanes.getBoundingClientRect(), name = parseFloat(getComputedStyle(lanes).getPropertyValue('--name')) || 72 // 4.5em
+      const words = [...lanes.querySelectorAll('b, span')].filter((el) => !el.querySelector('span')).map((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return { text: el.textContent, r: range.getBoundingClientRect() }
+      })
+      return [
+        ...[...lanes.querySelectorAll('.moment')].flatMap((el) => {
+          const r = el.getBoundingClientRect(), x = axis.left + name + ((axis.width - name) * el.dataset.at) / 12
+          return Math.abs((r.left + r.right) / 2 - x) > 1 ? [`"${el.textContent}" is ${Math.round((r.left + r.right) / 2 - x)}px off`] : []
+        }),
+        ...words.flatMap((a, i) => words.slice(i + 1).filter((b) => a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1).map((b) => `"${a.text}" lies on "${b.text}"`)),
+        ...words.filter((a) => a.r.left < axis.left - 1 || a.r.right > axis.right + 1).map((a) => `"${a.text}" leaves the axis`),
+      ]
+    }))
+    assert.deepEqual(found, [], `at ${width}px`)
+    assert.ok((await box(page, 'tb-lanes span >> nth=0')).width > 60, 'work with --from and --to stays a bar')
+    assert.deepEqual(await problems(page), [], `at ${width}px`)
+    await page.close()
+  }
+})
+
+test('words of a diamond too long for either side break into lines, and are one line again when there is room', { timeout: 60000 }, async () => {
+  const source = '<h1>Move</h1><tb-lanes arrows ticks="Mon Tue Wed Thu"><div><b>Warehouse</b><span id="day" style="--at: 2">back on the road with a new driver</span></div><div><b>Shop</b><span style="--from: 0; --to: 4">open</span></div></tb-lanes>'
+  const phone = await open('long-moment', source, { viewport: { width: 390, height: 900 } })
+  const [name, words] = [await box(phone, 'tb-lanes b >> nth=0'), await box(phone, '#day .tb-words')]
+  assert.ok(words.left >= name.left, `the words start ${name.left - words.left}px before the lane`)
+  assert.ok(words.left >= name.right || words.top >= name.bottom || words.bottom <= name.top, 'the name of the lane stays free')
+  assert.deepEqual(await problems(phone), [])
+  await phone.close()
+
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 } })
+  await page.goto(`${base}/long-moment`)
+  const frame = await (await page.waitForSelector('iframe')).contentFrame()
+  await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+  const lines = (many) => frame.waitForFunction((many) => document.querySelector('#day .tb-words').getBoundingClientRect().height > 30 === many, many, { timeout: 5000 })
+  await lines(true)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await lines(false)
+  await page.close()
+})
+
 test('a schedule looks the same after the window was narrower as it does when it is opened', { timeout: 60000 }, async () => {
 const words = ['take it all back', 'bring back the rest', 'bring back what is left', 'bring back what was not used']
   const source = `<h1>Move</h1><tb-lanes arrows ticks="Apr May Jun">${words.map((w) => `<div><b>Shop</b>${work(2, 3, w)}</div>`).join('')}</tb-lanes>`
