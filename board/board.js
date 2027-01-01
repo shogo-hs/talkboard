@@ -886,13 +886,56 @@ function widenPics() {
   }
 }
 
+/** The words after a picture at the left, block by block: whether some stand beside it, whether some stand under it, and where they end. */
+function wordsAround(pic) {
+  const { right } = at(pic), walker = document.createTreeWalker(pic.parentElement, NodeFilter.SHOW_TEXT), range = document.createRange(), runs = []
+  let block
+  for (let node; (node = walker.nextNode()); ) {
+    if (!clean(node.data) || node.parentElement.closest('svg')) continue
+    let own = node.parentElement
+    while (/^(inline|contents)/.test(getComputedStyle(own).display)) own = own.parentElement
+    if (own !== block) runs.push({ beside: false, under: false, bottom: -Infinity })
+    block = own
+    range.selectNodeContents(node)
+    const run = runs.at(-1)
+    for (const r of range.getClientRects()) {
+      if (r.width < 1) continue
+      run[r.left >= right - 1 ? 'beside' : 'under'] = true
+      run.bottom = Math.max(run.bottom, r.bottom)
+    }
+  }
+  return runs
+}
+
+/** On a phone a picture floats at the left of its words. A sentence that begins beside it ends there too, instead of going on under it. */
+function keepBeside() {
+  for (const pic of root.querySelectorAll(':is(.row, .col) > [pic] > .tb-pic')) {
+    // In a narrow place a few letters would stand on each line.
+    if (getComputedStyle(pic).float !== 'left' || at(pic.parentElement).right - at(pic).right < 90) continue
+    const split = wordsAround(pic).findIndex((run) => run.beside && run.under)
+    if (split < 0) continue
+    const now = undo.length, { parentElement: host } = pic, spilled = spills(root), { bottom } = at(pic)
+    put(host, 'overflow-wrap', 'normal') // a word too long for the place beside the picture goes under it, not in two
+    put(pic, 'margin-bottom', '9999px') // no end to the picture, to see where the sentence ends beside it
+    const beside = wordsAround(pic)[split], more = Math.ceil(beside.bottom - bottom)
+    backTo(now)
+    // More than six lines read better at the full width.
+    if (beside.under || more > 144) continue
+    put(pic, 'margin-bottom', `${more}px`)
+    if (spilled().length) backTo(now) // a height that was written has no room
+  }
+}
+
 function settle() {
   backTo(0)
   openUp()
   if (document.documentElement.clientWidth > 640) { // on a phone rows stack on purpose
     spreadCasts()
     keepInLine()
-  } else widenPics()
+  } else {
+    widenPics()
+    keepBeside()
+  }
   // A distance that was written, however small, was meant. On a slide it would push out what stands below.
   const pairs = touching().filter(([a, b]) => !a.closest('tb-slide') && !parseFloat(getComputedStyle(a).marginBottom) && !parseFloat(getComputedStyle(b).marginTop))
   if (!pairs.length) return
