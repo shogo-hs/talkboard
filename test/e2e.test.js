@@ -322,17 +322,19 @@ test('what is read in one tab is read in the other, and an answer that comes whi
     Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
     document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
   }, state)
-  const settle = async (text) => {
+  const settle = async (text, later = 0) => {
     await fetch(`${base}/api/boards/tabs/replies/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, done: true }) })
+    await page.clock.runFor(later)
     await page.locator('aside .talk p', { hasText: text }).waitFor()
   }
+  await page.clock.install()
   await read(page, 'The desk.')
   await settle('Every morning.')
   await turn('hidden')
   await turn('visible')
   assert.deepEqual(await talk(page), ['Who asks?', 'The desk.', 'Every morning.'])
   await turn('hidden')
-  await settle('And on Sunday.')
+  await settle('And on Sunday.', 30000) // a hidden page asks only now and then
   await page.evaluate(() => addEventListener('visibilitychange', (e) => e.stopImmediatePropagation(), true)) // a page that is hidden already is not told again when it goes
   await open(page)
   assert.equal(await count(page), 'New replies 1')
@@ -531,6 +533,52 @@ async function twoTabs(slug) {
   const [one, two] = [await context.newPage(), await context.newPage()]
   return { context, one, two, open, write, sendAll, sent: () => talkboard.store.get(slug).threads.map((x) => x.messages[0].text) }
 }
+
+test('with eight boards open in tabs the last one is still drawn, a comment is still sent, and a tab catches up when it is shown', { timeout: 60000 }, async () => {
+  const context = await browser.newContext({ ...SCREENS.pc, locale: 'en-US' })
+  context.setDefaultTimeout(5000)
+  // Without a window every tab counts as shown, so the test says which one is.
+  await context.addInitScript(() => {
+    let state = 'visible'
+    Object.defineProperty(document, 'visibilityState', { get: () => state })
+    globalThis.turn = (to) => (state = to, document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+  })
+  const drawn = (page) => page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' }).then(() => true, () => false)
+  const seen = [], pages = []
+  for (let n = 1; n <= 8 && !seen.includes(false); n++) {
+    talkboard.store.show(`tab-${n}`, { source: V1, title: `Tab ${n}` })
+    await pages.at(-1)?.evaluate(() => globalThis.turn('hidden'))
+    const page = await context.newPage()
+    pages.push(page)
+    seen.push(await page.goto(`${base}/tab-${n}`).then(() => drawn(page), () => false))
+  }
+  assert.deepEqual(seen, Array(8).fill(true))
+  await pages[7].frameLocator('iframe').locator('[data-tb="#api"]').click()
+  await pages[7].getByLabel('Comment').last().fill('Does it check the stock?')
+  await pages[7].getByRole('button', { name: 'Send', exact: true }).click()
+  await pages[7].locator('aside .talk').waitFor()
+  assert.equal(talkboard.store.get('tab-8').threads.length, 1)
+
+  // What is drawn while a tab is away is there when the person comes back to it, and so is what is drawn after that.
+  const draw = (n, title) => fetch(`${base}/api/boards/tab-${n}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: V2, title }) })
+  await draw(1, 'Drawn while away')
+  await pages[7].evaluate(() => globalThis.turn('hidden'))
+  await pages[0].evaluate(() => globalThis.turn('visible'))
+  await pages[0].waitForFunction(() => document.title.startsWith('Drawn while away'))
+  await draw(1, 'Drawn while shown')
+  await pages[0].waitForFunction(() => document.title.startsWith('Drawn while shown'))
+  await context.close()
+})
+
+test('a board opened in a tab behind this one is drawn and named before somebody looks at it', { timeout: 60000 }, async () => {
+  talkboard.store.show('behind', { source: V1, title: 'Behind' })
+  const context = await browser.newContext({ ...SCREENS.pc, locale: 'en-US' }), page = await context.newPage()
+  await page.addInitScript(() => Object.defineProperty(document, 'visibilityState', { value: 'hidden' }))
+  await page.goto(`${base}/behind`)
+  await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+  assert.match(await page.title(), /^Behind/)
+  await context.close()
+})
 
 test('comments kept for later in two tabs are all still there, and each is sent once', { timeout: 60000 }, async () => {
   const { context, one, two, open, write, sent } = await twoTabs('later')
