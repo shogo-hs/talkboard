@@ -624,7 +624,7 @@ function labelWidth(link) {
 function makeRoomForNames() {
   for (const slide of root.querySelectorAll('tb-slide[name]')) {
     const high = parseFloat(getComputedStyle(slide, '::before').height)
-    if (high > 40) slide.style.marginTop = `${high + 28}px`
+    if (high > 40) put(slide, 'margin-top', `${high + 28}px`)
   }
 }
 
@@ -638,8 +638,8 @@ function makeRoom() {
     const css = getComputedStyle(around)
     const [wide, high] = link.hasAttribute('does') ? [120, 88] : [88, 84]
     // A gap in CSS may be "normal".
-    if (!(parseFloat(css.columnGap) >= wide)) around.style.columnGap = `${wide}px`
-    if (!(parseFloat(css.rowGap) >= high)) around.style.rowGap = `${high}px`
+    if (!(parseFloat(css.columnGap) >= wide)) put(around, 'column-gap', `${wide}px`)
+    if (!(parseFloat(css.rowGap) >= high)) put(around, 'row-gap', `${high}px`)
   }
   for (const link of root.querySelectorAll('tb-link')) {
     const [a, b] = [find(link.getAttribute('from')), find(link.getAttribute('to'))]
@@ -647,7 +647,7 @@ function makeRoom() {
     while (row && !row.contains(b)) row = row.parentElement.closest('.row')
     if (!row || !labelHtml(link) || [...row.children].some((c) => c.contains(a) && c.contains(b))) continue
     const need = labelWidth(link) + 44
-    if (need > parseFloat(getComputedStyle(row).columnGap)) row.style.columnGap = `${need}px`
+    if (need > parseFloat(getComputedStyle(row).columnGap)) put(row, 'column-gap', `${need}px`)
   }
 }
 
@@ -945,6 +945,8 @@ function keepBeside() {
 
 function settle() {
   backTo(0)
+  makeRoomForNames()
+  makeRoom()
   openUp()
   if (document.documentElement.clientWidth > 640) { // on a phone rows stack on purpose
     spreadCasts()
@@ -1320,12 +1322,15 @@ function listen() {
     paint()
   })
   addEventListener('scroll', () => tell({ type: 'scroll', y: scrollY }), { passive: true })
-  let width = root.clientWidth
-  new ResizeObserver(() => {
-    if (root.clientWidth === width) return
-    width = root.clientWidth
+  // Both widths: a board of slides is always as wide, but its rows stack by the width of the frame, which has no size at all until the page around it gives it a place.
+  const size = () => `${root.clientWidth} ${document.documentElement.clientWidth}`
+  let drawn = size()
+  const watch = new ResizeObserver(() => {
+    if (size() === drawn) return
+    drawn = size()
     layout(false)
-  }).observe(root)
+  })
+  for (const el of [root, document.documentElement]) watch.observe(el)
   // A frame can open before it has a place on the page. Its words ask for their typeface when it gets one, and were measured in another.
   document.fonts.addEventListener('loadingdone', () => layout(false))
 }
@@ -1351,8 +1356,6 @@ await fontsFor([...root.querySelectorAll('tb-chart, tb-link')]) // arrows measur
 keepReadable()
 void root.offsetWidth // words ask for their fonts when they are laid out
 await document.fonts.ready
-makeRoomForNames()
-makeRoom()
 layout(true)
 if (document.fonts.status === 'loading') { // charts add words of their own
   await document.fonts.ready
