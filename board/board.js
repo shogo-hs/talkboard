@@ -81,7 +81,7 @@ function many(svg, count) {
   return `<span class="tb-count" role="img" aria-label="${some}/${all}" style="--n:${all <= 5 ? all : all <= 10 ? Math.ceil(all / 2) : 10}">${Array.from({ length: all }, (_, i) => (i < some ? svg : svg.replace('class="tb-pic"', 'class="tb-pic faint"'))).join('')}</span>`
 }
 
-/** A schedule: ticks="Apr(1w 2w) May(1w 2w)" stands over the lanes, now="3 today" is a line down, arrows makes chevrons of the work and a diamond of what has only --at. */
+/** A schedule: ticks="Apr(1w 2w) May(1w 2w)" stands over the lanes, now="3 today" is a line down, arrows makes chevrons of the work. What has --at is a diamond, with or without arrows. */
 function drawSchedule() {
   const add = (parent, name, text, css = {}) => {
     const el = parent.appendChild(document.createElement('span'))
@@ -113,15 +113,54 @@ function drawSchedule() {
     add(line, '', name || 'today')
     el.append(line)
   }
-  for (const el of root.querySelectorAll('tb-lanes[arrows] > :not(.tb-ticks, .tb-now) > :not(:first-child)')) {
-    const words = document.createElement('span'), at = el.style.getPropertyValue('--at')
+  for (const lanes of root.querySelectorAll('tb-lanes')) placeWork(lanes)
+  for (const el of root.querySelectorAll('tb-lanes[arrows] > :not(.tb-ticks, .tb-now) > :not(:first-child), tb-lanes > * > .tb-mark')) {
+    const words = document.createElement('span')
     words.className = 'tb-words'
     words.append(...el.childNodes)
     el.append(words)
-    if (!at) continue
-    // The middle of the diamond is on the line between two columns.
-    el.classList.add('tb-mark')
-    Object.assign(el.style, at > 0 ? { gridColumn: `${Number(at) + 1}`, justifySelf: 'end', marginRight: '-10px' } : { gridColumn: '2', justifySelf: 'start', marginLeft: '-10px' })
+  }
+}
+
+/** Puts all work where its numbers say, and reports the numbers that cannot be drawn. A grid has only whole columns, so a lane with a fraction gets one column for each stretch between two of its points. A --span that is not a plain number keeps the whole columns. */
+function placeWork(lanes) {
+  const read = (el, name) => getComputedStyle(el).getPropertyValue(name).trim(), number = (text) => (text ? Number(text) : NaN)
+  const span = number(read(lanes, '--span')) || Infinity, arrows = lanes.hasAttribute('arrows'), within = (x) => Math.min(Math.max(x, 0), span)
+  const axis = `but the axis goes from 0 to ${span}. Correct it, or count the axis in the same units with --span on the <tb-lanes>`
+  for (const row of lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now)')) {
+    const work = [], own = []
+    for (const el of [...row.children].slice(1)) {
+      const css = getComputedStyle(el), [day, start, end] = ['--at', '--from', '--to'].map((name) => read(el, name)), [at, from, to] = [day, start, end].map(number)
+      const wrong = (why) => problem('schedule', `"${labelOf(el) || labelOf(row)}" ${why}`)
+      if (css.display === 'none') continue
+      // Without arrows, a --at next to --from and --to, in other units or on what the board puts somewhere itself belongs to the CSS of the board.
+      const placed = css.gridColumnStart !== 'auto' || css.position === 'absolute'
+      if (day && (arrows || (Number.isNaN(from + to) && !Number.isNaN(at) && !placed))) {
+        if (Number.isNaN(at)) wrong(`has --at: ${day}. Write a plain number, counted from the left edge`)
+        else if (at !== within(at)) wrong(`is at ${at}, ${axis}`)
+        el.classList.add('tb-mark')
+        work.push({ el, day: true, points: [within(at || 0)] })
+      } else if (Number.isNaN(from + to)) {
+        if (day && placed) wrong(`has --at: ${day}, but stands where its own grid-column or position puts it. Remove that to get a diamond at its time, or remove --at`)
+        else if (day) wrong(`has --at: ${day}. Write a plain number, counted from the left edge`)
+        else if (start || end || css.gridColumnStart === 'auto') wrong('needs --from and --to, as plain numbers')
+        else own.push(wrong)
+      } else {
+        if (from !== within(from) || to !== within(to)) wrong(`goes from ${from} to ${to}, ${axis}`)
+        else if (to <= from) wrong(`goes from ${from} to ${to}. --to must be more than --from; one moment is --at`)
+        work.push({ el, points: [from, to].map(within).sort((a, b) => a - b) })
+      }
+    }
+    const points = [...new Set([0, span, ...work.flatMap((w) => w.points)])].sort((a, b) => a - b), whole = span === Infinity || points.every(Number.isInteger)
+    const line = (x) => (whole ? x : points.indexOf(x)) + 2
+    // The columns of such a lane are not the units of --span, so a grid-column written by hand lands elsewhere.
+    if (!whole) for (const wrong of own) wrong('has its own grid-column, which does not count the units of --span in a lane with a fraction. Write --from and --to instead')
+    if (!whole) row.style.gridTemplateColumns = `var(--name, 4.5em) ${points.slice(1).map((x, i) => `minmax(0, ${x - points[i]}fr)`).join(' ')}`
+    for (const { el, day, points: [from, to] } of work) {
+      // The middle of a diamond is on the line between two columns.
+      if (day) Object.assign(el.style, from > 0 ? { gridColumn: `${line(from) - 1}`, justifySelf: 'end', marginRight: '-10px' } : { gridColumn: '2', justifySelf: 'start', marginLeft: '-10px' })
+      else if (!whole) el.style.gridColumn = `${line(from)} / ${line(to)}`
+    }
   }
 }
 
@@ -140,25 +179,43 @@ function fitWords() {
     const lane = name.closest('tb-lanes').getBoundingClientRect(), x = name.parentElement.getBoundingClientRect().left, w = width(name)
     name.style.setProperty('--back', `${Math.min(Math.max(-w / 2, lane.left - x), lane.right - x - w)}px`)
   }
-  for (const lane of root.querySelectorAll('tb-lanes[arrows] > :has(> * > .tb-words)')) {
-    const edge = lane.getBoundingClientRect().right, rows = []
-    for (const el of lane.querySelectorAll(':scope > :has(> .tb-words)')) {
-      const words = el.firstElementChild, { left, right } = el.getBoundingClientRect()
+  for (const lane of root.querySelectorAll('tb-lanes > :has(> * > .tb-words)')) {
+    const { left: start, right: edge } = lane.getBoundingClientRect(), rows = [], name = document.createRange()
+    name.selectNodeContents(lane.firstElementChild)
+    const beside = lane.firstElementChild.querySelector(':scope > .tb-pic') ? 3 : 1 // the rows its name takes
+    for (const el of lane.querySelectorAll(':scope > :not(:first-child)')) {
+      const words = el.querySelector(':scope > .tb-words'), { left, right } = el.getBoundingClientRect()
       let from = left, to = right
+      // Never above something earlier that it touches: read downwards, the order stays.
+      const below = () => rows.findLastIndex((taken) => taken.some(([a, b]) => to > a + 1 && from < b - 1)) + 1
       if (el.classList.contains('tb-mark')) {
-        const need = words.textContent ? width(words) + 6 : 0, back = right + need > edge
-        el.classList.toggle('tb-left', back)
-        if (back) from -= need; else to += need
-      } else {
+        const stand = (back) => {
+          const need = words.textContent ? width(words) + 6 : 0
+          el.classList.toggle('tb-left', back)
+          ;[from, to] = back ? [left - need, right] : [left, right + need]
+        }
+        Object.assign(words.style, { width: '', maxWidth: '', whiteSpace: '' })
+        el.style.minHeight = ''
+        stand(false)
+        if (to > edge) stand(true)
+        // Words too long for either side would cover the name of the lane: they break into lines on the wider side.
+        const end = name.getBoundingClientRect().right
+        if (from + 4 < (below() < beside ? end : start)) {
+          const before = left - end, after = edge - right
+          Object.assign(words.style, { width: 'max-content', maxWidth: `${Math.max(before, after) - 6}px`, whiteSpace: 'normal' })
+          stand(before > after)
+          el.style.minHeight = `${Math.max(32, words.getBoundingClientRect().height)}px`
+        }
+      } else if (words) {
         const css = getComputedStyle(el)
         el.classList.remove('tb-short')
+        Object.assign(words.style, { maxWidth: '', whiteSpace: '' })
         el.style.whiteSpace = 'nowrap'
         const room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), wide = width(words)
         el.style.whiteSpace = ''
         const short = wide > room && !(room >= 48 && wide <= room * 1.8)
         el.classList.toggle('tb-short', short)
         // Past the edge, words break into two lines if that is enough, or else move left.
-        Object.assign(words.style, { maxWidth: '', whiteSpace: '' })
         const past = short && width(words) > edge - left
         if (past && edge - left >= 56 && width(words) <= (edge - left) * 1.8) Object.assign(words.style, { maxWidth: `${edge - left}px`, whiteSpace: 'normal' })
         const need = width(words), back = short ? Math.min(0, edge - left - need) : 0
@@ -166,11 +223,36 @@ function fitWords() {
         from += back
         if (short) to = Math.max(right, from + need + 8)
       }
-      // Never above something earlier that it touches: read downwards, the order stays.
-      const row = rows.findLastIndex((taken) => taken.some(([a, b]) => to > a + 1 && from < b - 1)) + 1
+      const row = below()
       ;(rows[row] ??= []).push([from, to])
       el.style.gridRow = row + 1
     }
+  }
+}
+
+/** A name with a word too long for its column ran on under the work. The column becomes as wide as that word, up to 40% of the lanes, and the same for all lanes in one place, so that their axes stay in line. */
+function fitNames() {
+  const free = [...root.querySelectorAll('tb-lanes')].filter((lanes) => seen(lanes) && !getComputedStyle(lanes).getPropertyValue('--name'))
+  for (const place of new Set(free.map((lanes) => lanes.parentElement))) {
+    const all = free.filter((lanes) => lanes.parentElement === place), names = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now) > :first-child')])
+    const long = names.filter((el) => el.scrollWidth > el.clientWidth + 2).map((el) => el.scrollWidth + 8)
+    if (!long.length) continue
+    const from = undo.length, spilled = spills(root), most = Math.min(...all.map((lanes) => lanes.clientWidth)) * 0.4
+    const cells = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-now) > :not(:first-child, .tb-fine)')])
+    // How far each goes past its own edge or, where its words stand under or beside it, over the name of its lane.
+    const past = () => [document.documentElement.scrollWidth, ...cells.map((el) => {
+      if (!el.matches('.tb-short, .tb-mark')) return Math.max(0, el.scrollWidth - el.clientWidth)
+      const name = el.parentElement.firstElementChild, words = at(el.querySelector(':scope > .tb-words'))
+      const over = words.width && at(name).bottom > words.top ? Math.max(0, at(name).left + name.scrollWidth - words.left) : 0
+      return over + (el.matches('.tb-mark') ? words.height : 0) // more lines than before are worse too
+    })]
+    const before = past()
+    for (const lanes of all) put(lanes, '--name', `${Math.min(Math.max(...long), most)}px`)
+    fitWords()
+    // Not at the cost of the work, the months or what stands around the lanes.
+    if (past().every((x, i) => x <= before[i] + 0.5) && !spilled().some((el) => !el.closest('tb-lanes'))) continue
+    backTo(from)
+    fitWords()
   }
 }
 
@@ -301,6 +383,23 @@ function ends(el) {
 /** What stands at an arrow: the thing it carries, and its words. */
 const labelHtml = (link) => (link.hasAttribute('carry') ? drawPic(link.getAttribute('carry')).svg ?? '' : '') + (clean(link.innerHTML) && link.innerHTML)
 
+function labelWidth(link) {
+  const label = root.appendChild(document.createElement('div'))
+  label.className = 'tb-label'
+  label.innerHTML = labelHtml(link)
+  const { offsetWidth } = label
+  label.remove()
+  return offsetWidth
+}
+
+/** The name of a draft stands above its slide; one of two lines needs more room, or it covers the end of the slide before. */
+function makeRoomForNames() {
+  for (const slide of root.querySelectorAll('tb-slide[name]')) {
+    const high = parseFloat(getComputedStyle(slide, '::before').height)
+    if (high > 40) slide.style.marginTop = `${high + 28}px`
+  }
+}
+
 /** Widens the gaps of a row until the labels of its arrows fit between the boxes, and what happens on the way can be seen. */
 function makeRoom() {
   for (const link of root.querySelectorAll('tb-link:is([does], [flow], [carry])')) {
@@ -319,14 +418,270 @@ function makeRoom() {
     let row = a?.closest('.row')
     while (row && !row.contains(b)) row = row.parentElement.closest('.row')
     if (!row || !labelHtml(link) || [...row.children].some((c) => c.contains(a) && c.contains(b))) continue
-    const label = root.appendChild(document.createElement('div'))
-    label.className = 'tb-label'
-    label.innerHTML = labelHtml(link)
-    const need = label.offsetWidth + 44
-    label.remove()
+    const need = labelWidth(link) + 44
     if (need > parseFloat(getComputedStyle(row).columnGap)) row.style.columnGap = `${need}px`
   }
 }
+
+// ---------------------------------------------------------------- what would break is settled; everything else stays as it was written
+
+const at = (el) => el.getBoundingClientRect()
+const seen = (el) => at(el).width > 1 && at(el).height > 1
+const PARTS = '.box, .db, .person, .group, .note'
+
+/** The things of a row that are joined by an arrow, though one of them dropped to the next line: [from, to]. */
+function brokenPair(row) {
+  const css = getComputedStyle(row)
+  if (css.display !== 'flex' || css.flexDirection !== 'row') return
+  const kids = [...row.children].filter(seen), of = (id) => kids.find((k) => k.contains(find(id)))
+  const below = (a, b) => at(b).top >= at(a).bottom
+  return [...root.querySelectorAll('tb-link')].map((l) => [of(l.getAttribute('from')), of(l.getAttribute('to'))]).find(([a, b]) => a && b && (below(a, b) || below(b, a)))
+}
+
+/** What is written one after the other with little or nothing between: [first, second], and the part of each that is seen to touch. */
+function touching() {
+  const found = []
+  // These have no distance of their own to what stands over and under them. Where one was written, or there is none inside either, that was meant.
+  const isBare = (el) => el.matches('.group > .row, .col') && !el.style.marginTop && !el.style.marginBottom && parseFloat(getComputedStyle(el).rowGap) > 0
+  // Such a row is not seen itself: the boxes in it are.
+  const parts = (el) => (el.matches(PARTS) ? [el] : [...el.children].flatMap((k) => (k.matches(PARTS) ? [k] : k.matches('.row, .col, .grid') ? parts(k) : [])).filter(seen))
+  const near = ([x, y]) => at(y).top - at(x).bottom > -1 && at(y).top - at(x).bottom < 8
+  for (const a of root.querySelectorAll(`${PARTS}, .group > .row, .col`)) {
+    let b = a.nextElementSibling
+    while (b?.matches('tb-link, style')) b = b.nextElementSibling
+    if (!b || !seen(a) || !seen(b) || getComputedStyle(a.parentElement).display !== 'block') continue
+    if ([a, b].some((el) => /absolute|fixed/.test(getComputedStyle(el).position))) continue
+    const whole = a.matches(PARTS) && (b.matches(PARTS) || a.matches('.note')) && near([a, b])
+    if (!whole && ![a, b].every((el) => el.matches(PARTS) || isBare(el))) continue
+    const pair = parts(a).flatMap((x) => parts(b).map((y) => [x, y])).find(near) ?? (whole && [a, b])
+    if (pair) found.push([a, b, ...pair])
+  }
+  return found
+}
+
+const undo = [] // what settle() and fitNames() wrote, so that another width starts from the board as it was written
+function put(el, name, value) {
+  undo.push([el, name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)])
+  el.style.setProperty(name, value)
+}
+function backTo(length) {
+  while (undo.length > length) (([el, ...was]) => el.style.setProperty(...was))(undo.pop())
+}
+
+/** What was written, not what came out of it: in every browser that can only be read while the thing has no box of its own. */
+const written = (el, ...names) => {
+  const now = undo.length
+  put(el, 'display', 'contents')
+  const css = getComputedStyle(el), values = names.map((name) => css[name])
+  backTo(now)
+  return values
+}
+/** Not those with columns of their own: there the arrangement is on purpose. */
+const isFree = (cast) => written(cast, 'gridTemplateColumns')[0].includes('auto-fit')
+/** With room for two (96 + 16 + 96) one column is on purpose as well. */
+const stackedCasts = () => [...root.querySelectorAll('.cast')].filter((cast) => {
+  const kids = [...cast.children].filter(seen)
+  return kids.length > 1 && cast.clientWidth < 208 && kids.every((k, i) => !i || at(k).top >= at(kids[i - 1]).bottom) && isFree(cast)
+})
+
+/** How narrow a thing can be: its longest word stays whole, though one too long for any line may break, and a chart, which is drawn later, can still be read. */
+function narrowest(el) {
+  const now = undo.length
+  for (const part of [el, ...el.querySelectorAll(PARTS)]) put(part, 'overflow-wrap', 'normal')
+  for (const chart of el.querySelectorAll('tb-chart')) put(chart, 'min-width', '280px')
+  // The row it is in must not squeeze it while it is measured.
+  for (const [name, value] of [['width', 'min-content'], ['flex-grow', '0'], ['flex-shrink', '0'], ['flex-basis', 'auto']]) put(el, name, value)
+  const { offsetWidth } = el
+  backTo(now)
+  return offsetWidth
+}
+
+/** Tells what in the row, such as a part with a height of its own, holds more than it can since this was asked. */
+function spills(row) {
+  const list = () => [...row.querySelectorAll(':not(svg, svg *)')].filter((el) => el.clientHeight && (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2))
+  const had = new Set(list())
+  return () => list().filter((el) => !had.has(el))
+}
+
+/** What is only a colour or an outline, a lamp or a bar, and so has no words that would keep it wide. */
+const isShape = (el) => {
+  if (el.childElementCount || clean(el.textContent) || el.matches('.tb-icon, br, hr, img, input, iframe, canvas, video, tb-link, style, script')) return false
+  const css = getComputedStyle(el)
+  return !/^(transparent|rgba\(.*, 0\))$/.test(css.backgroundColor) || css.backgroundImage !== 'none' || !!(parseFloat(css.borderTopWidth) && parseFloat(css.borderLeftWidth))
+}
+/** Its width was written, as a length or as nothing at all, so that it is as narrow as it should be. */
+const isSized = (el) => {
+  const [width, basis, grow] = written(el, 'width', 'flexBasis', 'flexGrow'), row = getComputedStyle(el.parentElement)
+  const inRow = /flex$/.test(row.display) && row.flexDirection.startsWith('row'), size = inRow && basis !== 'auto' ? basis : width
+  return (/^[\d.]+px$/.test(size) || parseFloat(size) === 0) && !(inRow && grow !== '0')
+}
+/** It is narrow because a flex box made its place as narrow as the words in it, not because a table, columns or a width that was written did. */
+const isSqueezed = (el) => {
+  let squeezed = false
+  // 280px is what a chart can be read at.
+  for (let place = el; place !== root && place.offsetWidth < 280; place = place.parentElement) {
+    if (place.matches('td, th') || isSized(place)) return false
+    const row = place.parentElement
+    // One that fills the row, but for its margins, is only as narrow as the row is.
+    if (/flex$/.test(getComputedStyle(row).display) && row.clientWidth - place.offsetWidth > 60) squeezed = true
+  }
+  return squeezed
+}
+const HTML = ':not(svg, svg *, .mermaid *, .tb-plot *, .tb-head *)'
+
+/** A thing in a flex box can be as narrow as its words, and a chart or a shape has none. Where one vanished, its place gets the width it would have anywhere else; one that shows, however small, stays as it is. */
+function openUp() {
+  const drawn = [...root.querySelectorAll(HTML)].filter((el) => el.matches('tb-chart') || isShape(el))
+  // Its own drawing, from another width, must not hold a chart open.
+  const lost = (some) => {
+    const now = undo.length
+    for (const chart of some) if (chart.matches('tb-chart')) for (const part of chart.children) put(part, 'display', 'none')
+    const found = some.filter((el) => el.offsetWidth < (el.matches('tb-chart') ? 40 : 1))
+    backTo(now)
+    return new Set(found)
+  }
+  const all = lost(drawn), rows = new Set()
+  if (!all.size) return
+  for (const el of all) {
+    for (let place = el; place !== root; place = place.parentElement) {
+      if ((place !== el || el.matches('tb-chart')) && /flex$/.test(getComputedStyle(place.parentElement).display)) rows.add(place.parentElement)
+    }
+  }
+  const name = (el) => (el.matches('tb-chart') ? 'tb-chart' : `${el.localName} ${el.className || el.style.cssText}`)
+  const from = undo.length, spilled = spills(root)
+  const openAll = (careful) => {
+    const gone = new Set(all)
+    for (const row of rows) {
+      const upright = getComputedStyle(row).flexDirection.startsWith('column')
+      const places = [...row.children].flatMap((place) => {
+        const inside = drawn.filter((el) => place.contains(el) && (place !== el || el.matches('tb-chart')))
+        if (!inside.length) return []
+        const css = getComputedStyle(place), [width, left, right] = written(place, 'width', 'marginLeft', 'marginRight')
+        if (width !== 'auto' || /absolute|fixed/.test(css.position) || (!upright && (css.flexGrow !== '0' || css.flexBasis !== 'auto'))) return []
+        return [{ place, left, right, wide: place.offsetWidth, kinds: new Map(inside.map((el) => [el, `${name(place)} > ${name(el)}`])) }]
+      })
+      const empty = places.flatMap((p) => [...p.kinds.keys()]).filter((el) => gone.has(el))
+      if (!empty.length) continue
+      const now = undo.length
+      /** Opens these places, and tells what shows by that. A bar at 0% stays as it is, and what has no height is not seen anyway. */
+      const open = (some, least) => {
+        for (const { place, left, right } of some) {
+          if (upright) put(place, 'width', `calc(100% - ${[left, right].map((m) => (m === 'auto' ? '0px' : m)).join(' - ')})`)
+          else for (const [key, value] of [['flex-grow', '1'], ['flex-basis', '0px'], ['min-width', `min(100%, ${least}px)`]]) put(place, key, value)
+        }
+        const still = lost(empty)
+        return empty.filter((el) => !still.has(el) && (el.matches('tb-chart') || at(el).height >= 1))
+      }
+      const back = open(places.filter((p) => empty.some((el) => p.kinds.has(el))), 0)
+      backTo(now)
+      // Its likes in the same row go with it, or they would come out uneven.
+      if (!back.length) continue
+      const wider = row.scrollWidth > row.clientWidth + 2, kinds = new Set(places.flatMap((p) => back.map((el) => p.kinds.get(el)).filter(Boolean)))
+      const likes = places.filter((p) => [...p.kinds.values()].some((kind) => kinds.has(kind))), widest = Math.max(...likes.map((p) => p.wide))
+      for (const least of !upright && back.some((el) => el.matches('tb-chart')) ? [Math.max(widest, 280), widest] : [widest]) {
+        const shown = open(likes, least)
+        if (shown.length && (wider || row.scrollWidth <= row.clientWidth + 2) && !(careful && spilled().length)) {
+          for (const el of shown) gone.delete(el)
+          break
+        }
+        backTo(now)
+      }
+    }
+  }
+  // Looking for what spills takes long on a big board: once for all of them, and row by row only if something does.
+  openAll(false)
+  if (undo.length > from && spilled().length) {
+    backTo(from)
+    openAll(true)
+  }
+}
+
+/** Where people in a part of a row came out in one column, all the people in that row get as much of it as it can spare. */
+function spreadCasts() {
+  for (const row of root.querySelectorAll('.row')) {
+    const stacked = () => stackedCasts().some((c) => row.contains(c))
+    if (!stacked()) continue
+    const casts = [...row.querySelectorAll('.cast')].filter(isFree), kids = [...row.children].filter(seen), parts = kids.filter((k) => casts.some((c) => k.contains(c)))
+    const lines = () => kids.filter((k, i) => i && at(k).left < at(kids[i - 1]).right - 1).length, had = lines(), spilled = spills(row)
+    // In a row that cannot wrap, as on a slide, the others would pay with their words.
+    const others = kids.filter((k) => !parts.includes(k)).map((k) => [k, Math.min(k.offsetWidth, narrowest(k))])
+    for (let most = 5, from = undo.length; most > 1; most--) {
+      for (const part of parts) {
+        const count = Math.min(most, Math.max(...casts.filter((c) => part.contains(c)).map((c) => c.children.length)))
+        put(part, 'min-width', `min(100%, ${count * 112 + 40}px)`)
+      }
+      if (!stacked() && lines() <= had && row.scrollWidth <= row.clientWidth + 1 && others.every(([k, least]) => k.offsetWidth >= least) && !spilled().length) break
+      backTo(from)
+    }
+  }
+}
+
+/** A row that broke between things joined by an arrow becomes one line: gaps as wide as their own arrow needs, narrower words, then smaller pictures. */
+function keepInLine() {
+  for (const row of root.querySelectorAll('.row')) {
+    if (!brokenPair(row)) continue
+    const from = undo.length, kids = [...row.children].filter(seen), natural = kids.map((k) => k.offsetWidth), tall = row.offsetHeight
+    // Words can be narrower; a drawing, or parts that stand beside each other, cannot.
+    const firm = 'tb-chart, tb-lanes, tb-stairs, tb-zoom, tb-brace, .row, .grid, .tb-scroll, .mermaid, img', fixed = kids.map((k) => k.matches(firm) || k.querySelector(firm))
+    const links = [...root.querySelectorAll('tb-link')].map((l) => {
+      const [a, b] = ['from', 'to'].map((end) => kids.findIndex((k) => k.contains(find(l.getAttribute(end)))))
+      return { a: Math.min(a, b), b: Math.max(a, b), need: Math.max(labelHtml(l) ? labelWidth(l) + 44 : 0, l.hasAttribute('does') ? 120 : l.matches('[flow], [carry]') ? 88 : 48) }
+    })
+    const gaps = kids.map((_, i) => Math.max(24, ...links.filter((l) => l.a === i - 1 && l.b === i).map((l) => l.need)))
+    const inside = () => stackedCasts().length + [...row.querySelectorAll('.row')].filter(brokenPair).length, had = inside(), spilled = spills(row)
+    for (const [pic, least] of [[0, 150], [110, 130], [88, 110]]) {
+      if (pic && !(parseFloat(getComputedStyle(row).getPropertyValue('--pic')) <= pic)) put(row, '--pic', `${pic}px`)
+      put(row, 'flex-wrap', 'nowrap')
+      put(row, 'column-gap', '0px')
+      for (const [i, kid] of kids.entries()) {
+        if (i) put(kid, 'margin-left', `${gaps[i]}px`)
+        const word = narrowest(kid)
+        put(kid, 'min-width', `${fixed[i] ? Math.max(natural[i], word) : Math.min(natural[i], Math.max(word, least))}px`)
+        put(kid, 'flex-shrink', '1')
+        put(kid, 'word-break', 'auto-phrase')
+        put(kid, 'text-wrap', 'balance')
+      }
+      if (row.scrollWidth <= row.clientWidth + 1 && row.offsetHeight <= tall && kids.every((k) => k.scrollWidth <= k.clientWidth + 2) && inside() <= had && !spilled().length) break
+      backTo(from)
+    }
+  }
+}
+
+/** On a phone words stand beside their picture. In a place as narrow as the words alone they broke, or ran on under it. */
+function widenPics() {
+  for (const el of root.querySelectorAll(':is(.row, .col) > [pic]')) {
+    const now = undo.length, tall = el.offsetHeight
+    put(el, 'align-self', 'stretch')
+    if (el.offsetHeight >= tall) backTo(now)
+  }
+}
+
+function settle() {
+  backTo(0)
+  openUp()
+  if (document.documentElement.clientWidth > 640) { // on a phone rows stack on purpose
+    spreadCasts()
+    keepInLine()
+  } else widenPics()
+  // A distance that was written, however small, was meant. On a slide it would push out what stands below.
+  const pairs = touching().filter(([a, b]) => !a.closest('tb-slide') && !parseFloat(getComputedStyle(a).marginBottom) && !parseFloat(getComputedStyle(b).marginTop))
+  if (!pairs.length) return
+  const from = undo.length, spilled = spills(root)
+  const apart = (some) => {
+    for (const [a, b] of some) {
+      if (getComputedStyle(b).display === 'inline') put(a, 'margin-bottom', '24px')
+      else put(b, 'margin-top', '24px')
+    }
+  }
+  apart(pairs)
+  const full = spilled()
+  if (!full.length) return
+  // A height that was written has no room for it.
+  backTo(from)
+  apart(pairs.filter(([a]) => !full.some((el) => el.contains(a))))
+}
+
+// ---------------------------------------------------------------- the arrows themselves
 
 let wired = [] // the points of every arrow, for the checks
 
@@ -445,9 +800,43 @@ function changedKeys() {
 
 // ---------------------------------------------------------------- checks an agent cannot do by eye
 
+/** Things that came out in another arrangement than they were written for: nothing overlaps, and still it has to be drawn again. */
+function checkLayout(add, screen) {
+  if (screen > 640) { // on a phone rows stack on purpose
+    for (const row of root.querySelectorAll('.row')) {
+      const [a, b] = brokenPair(row) ?? []
+      if (a) add('wrap', `The row is too narrow for what is in it, even with narrower words and smaller pictures: "${labelOf(at(b).top >= at(a).bottom ? b : a)}" dropped to the next line, and its arrow runs around the others. Make two rows, or shorten the words on the arrows`)
+    }
+    for (const cast of stackedCasts()) {
+      const kids = [...cast.children].filter(seen)
+      add('column', `The ${kids.length} things in the .cast with "${labelOf(kids[0])}" stand in one column. ${cast.closest('.row') ? 'Make two rows of the row it is in' : `The place it is in is ${cast.clientWidth}px wide: give it ${Math.min(kids.length, 5) * 112 - 16}px`}`)
+    }
+  }
+  for (const chart of root.querySelectorAll('tb-chart')) {
+    const plot = chart.querySelector(':scope > .tb-plot'), wide = Math.round(at(chart).width)
+    if (chart.checkVisibility() && !chart.querySelector(':scope > .tb-error') && (!plot?.firstChild || (plot.clientWidth < 100 && isSqueezed(chart)))) add('empty', `Chart "${labelOf(chart)}" ${plot?.firstChild ? 'is too narrow to read' : 'is not drawn'}: the place it is in is ${wide}px wide. Put style="width: min(100%, 520px)" on that place`)
+  }
+  const WIDER = 'Put style="width: min(100%, 520px)" on it, or on what it stands in'
+  const nameOf = (place) => (place.id ? `"#${place.id}"` : `A <${place.localName}${place.className ? ` class="${place.className}"` : ''}>`)
+  const shapes = [...root.querySelectorAll(HTML)].filter((el) => el.offsetWidth < 1 && el.offsetHeight >= 8 && isShape(el))
+  for (const place of new Set(shapes.map((el) => el.parentElement))) {
+    const all = [...place.children].filter((el) => shapes.includes(el) || isShape(el))
+    // A bar of nothing is as wide as it should be.
+    if (all.every((el) => shapes.includes(el)) && !all.every(isSized)) add('empty', `${nameOf(place)} does not show: the ${all.length} shape${all.length > 1 ? 's' : ''} in it came out 0px wide. ${WIDER}`)
+  }
+  // Cells beside each other in a place as narrow as the words over them: too thin to be made out.
+  for (const place of new Set([...root.querySelectorAll(HTML)].filter((el) => el.offsetWidth >= 1 && el.offsetWidth < 5 && el.offsetHeight >= 8 && isShape(el)).map((el) => el.parentElement))) {
+    const all = [...place.children]
+    if (all.length > 1 && !clean(place.textContent) && all.every((el) => el.offsetWidth < 5 && isShape(el) && !isSized(el)) && isSqueezed(place)) add('empty', `${nameOf(place)} is too narrow to make out: the ${all.length} shapes in it came out ${all[0].offsetWidth}px wide. ${WIDER}`)
+  }
+  for (const [, b, x, y] of touching()) add('touch', `"${labelOf(x)}" and "${labelOf(y)}" touch. Put ${getComputedStyle(b).display === 'inline' ? 'style="margin-bottom: 24px" on the first' : `style="margin-top: 24px" on the ${b === y ? 'second' : 'row the second is in'}`}`)
+}
+
 export function check() {
   const found = [...problems]
   const add = (kind, message) => found.push({ kind, level: 'warn', message })
+  // Not innerWidth: on a phone that grows with what sticks out.
+  const screen = document.documentElement.clientWidth
   const origin = root.getBoundingClientRect()
   const texts = []
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -461,7 +850,7 @@ export function check() {
     const svg = el.closest('svg')
     const scale = svg ? Math.abs(el.getScreenCTM?.()?.d ?? svg.getScreenCTM()?.d ?? 1) : 1
     const size = parseFloat(getComputedStyle(el).fontSize) * scale
-    if (rects.length && size < (el.closest('tb-slide') ? 12 : 11)) add('small', `"${short(clean(node.data), 30)}" is only ${size.toFixed(1)}px on a ${el.closest('tb-slide') ? 'slide' : `${innerWidth}px screen`}`)
+    if (rects.length && size < (el.closest('tb-slide') ? 12 : 11)) add('small', `"${short(clean(node.data), 30)}" is only ${size.toFixed(1)}px on a ${el.closest('tb-slide') ? 'slide' : `${screen}px screen`}`)
   }
   const told = new Set()
   for (const [i, a] of texts.entries()) for (const b of texts.slice(i + 1)) {
@@ -485,6 +874,7 @@ export function check() {
     if (source && [...slide.children].some((el) => el !== source && !el.matches('tb-band[side]') && el.getBoundingClientRect().bottom > top + 2)) add('slide', `The source line of slide "${labelOf(slide)}" is covered. Say less above it`)
     if (out > 1) add('slide', `The content of slide "${labelOf(slide)}" goes ${out}px past its edge. Say less, or make two slides`)
   }
+  checkLayout(add, screen)
   const solids = [...root.querySelectorAll('.box, .db, .person')]
   for (const label of root.querySelectorAll('.tb-label')) {
     const l = label.getBoundingClientRect()
@@ -521,12 +911,18 @@ export function check() {
       }
     }
   }
-  if (document.documentElement.scrollWidth > innerWidth + 2) add('wide', `The board is ${document.documentElement.scrollWidth}px wide on a ${innerWidth}px screen, so the whole page scrolls sideways`)
+  if (document.documentElement.scrollWidth > screen + 2) {
+    const loose = (el) => !el.closest('.tb-scroll, .mermaid, #tb-lines')
+    const past = [...root.querySelectorAll('*')].find((el) => el.getBoundingClientRect().right > screen + 2 && labelOf(el) && loose(el))
+    // Words can stick out of a thing that is not too wide itself.
+    const words = !past && texts.find(({ el, r }) => r.right > screen + 2 && loose(el))
+    add('wide', `The board is ${document.documentElement.scrollWidth}px wide on a ${screen}px screen, so the whole page scrolls sideways${past ? `. "${labelOf(past)}" sticks out: look for a fixed width, which max-width: 100% would hold back, or for words that cannot break` : words ? `. The words "${words.text}" stick out of their line. Put style="${/^(pre|nowrap)$/.test(getComputedStyle(words.el).whiteSpace) ? 'white-space: pre-wrap; ' : ''}overflow-wrap: anywhere" on them` : ''}`)
+  }
   for (const el of root.querySelectorAll('.tb-scroll, div.mermaid')) {
-    if (el.scrollWidth > el.clientWidth * 1.15) add('sideways', `Only the left ${Math.round((el.clientWidth / el.scrollWidth) * 100)}% of a drawing shows on a ${innerWidth}px screen. Boxes with <tb-link> stack to fit; a drawing does not`)
+    if (el.scrollWidth > el.clientWidth * 1.15) add('sideways', `Only the left ${Math.round((el.clientWidth / el.scrollWidth) * 100)}% of a drawing shows on a ${screen}px screen. Boxes with <tb-link> stack to fit; a drawing does not`)
   }
   for (const t of texts) {
-    if (!t.el.closest('.tb-scroll, .mermaid, #tb-lines') && (t.r.left < -1 || t.r.right > Math.max(innerWidth, document.documentElement.scrollWidth) + 1)) add('cut', `"${t.text}" is cut off at the edge of the screen`)
+    if (!t.el.closest('.tb-scroll, .mermaid, #tb-lines') && (t.r.left < -1 || t.r.right > Math.max(screen, document.documentElement.scrollWidth) + 1)) add('cut', `"${t.text}" is cut off at the edge of the screen`)
   }
   const ids = [...root.querySelectorAll('[id]')].filter((el) => !el.closest('.mermaid, #tb-lines')).map((el) => el.id)
   for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) found.push({ kind: 'id', level: 'error', message: `The id "${id}" is used more than once; comments and arrows need unique ids` })
@@ -569,8 +965,44 @@ function paint() {
   }
 }
 
+/**
+ * Chromium may apply the place and scale of a sandboxed frame twice to the click it makes of a tap: the click lands on
+ * something else, or outside the frame and never comes. Where the finger was is right, so such a click is made again there.
+ * A click close to the finger is left alone: browsers move a tap to a link or a button right beside it.
+ */
+function mendTaps() {
+  let down = null, tap = null, timer, moved = -Infinity
+  const far = (a, b, by) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) > by * (state.pin ?? 1) // px on the screen
+  const forget = () => (clearTimeout(timer), (down = tap = null))
+  const click = () => {
+    clearTimeout(timer)
+    tap.done = true
+    tap.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: tap.clientX, clientY: tap.clientY }))
+  }
+  addEventListener('scroll', () => (moved = performance.now()), { capture: true, passive: true })
+  addEventListener('pointercancel', forget, true)
+  addEventListener('pointerdown', (e) => {
+    forget()
+    if (e.pointerType === 'touch' && e.isPrimary) down = { clientX: e.clientX, clientY: e.clientY, at: performance.now(), stops: performance.now() - moved < 100 }
+  }, true)
+  addEventListener('pointerup', (e) => {
+    if (!down || far(e, down, 15)) return forget()
+    tap = { target: e.target, clientX: e.clientX, clientY: e.clientY }
+    // No click is due after a long press, nor after a touch that only stops the scrolling.
+    if (!down.stops && performance.now() - down.at < 500 && e.target.closest?.('[data-tb], .tb-pin, a[href], summary')) timer = setTimeout(click, 100)
+  }, true)
+  addEventListener('click', (e) => {
+    if (!tap || !e.isTrusted || !e.detail) return // the last: a key pressed on a link or a button
+    if (!tap.done && !far(e, tap, 20)) return forget()
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (!tap.done) click()
+  }, true)
+}
+
 function listen() {
   document.body.classList.add('tb-live')
+  mendTaps()
   const pick = (e) => {
     const el = e.target.closest?.('[data-tb]')
     if (e.target.closest?.('a[href], summary') || (e.type === 'click' && !getSelection().isCollapsed)) return
@@ -600,8 +1032,10 @@ function listen() {
 }
 
 function layout(first) {
+  settle()
   drawCharts(root, first)
   fitWords()
+  fitNames()
   drawLinks(first)
   for (const [key, el] of objects(root)) {
     el.dataset.tb = key
@@ -618,6 +1052,7 @@ await fontsFor([...root.querySelectorAll('tb-chart')])
 keepReadable()
 void root.offsetWidth // words ask for their fonts when they are laid out
 await document.fonts.ready
+makeRoomForNames()
 makeRoom()
 layout(true)
 if (document.fonts.status === 'loading') { // charts add words of their own

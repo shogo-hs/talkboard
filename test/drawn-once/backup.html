@@ -1,0 +1,87 @@
+<title>写真バックアップのしくみ</title>
+<style>
+  .pv { box-sizing: border-box; width: 236px; padding: 8px 10px; border: 3px solid #44546a; border-radius: 18px; background: #fff; color: #1f2a3a; font-size: 14px; line-height: 20px; text-align: center; }
+  .pv b { display: block; margin-bottom: 5px; }
+  .pv .foot { display: block; margin-top: 5px; }
+  .pv.store { border-color: #1f4e8c; border-radius: 4px; border-top-width: 10px; background: #e8f0fa; padding-top: 1px; }
+  .pv.gone { border-style: dashed; border-color: #9aa5b4; background: #f4f5f7; }
+  .pv.gone i.p { opacity: .3; }
+  .pv.gone b { text-decoration: line-through; }
+  .shots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+  .shots i { display: block; box-sizing: border-box; height: 27px; border-radius: 4px; }
+  .shots i.p { background: radial-gradient(circle at 76% 28%, #fff 0 3px, transparent 3.6px), radial-gradient(ellipse at 34% 118%, #5d7fa8 0 52%, transparent 54%), #b9cde4; }
+  .shots i.n { background: radial-gradient(circle at 76% 28%, #fff 0 3px, transparent 3.6px), radial-gradient(ellipse at 34% 118%, #b35c00 0 52%, transparent 54%), #ffbe55; }
+  .shots i.x { border: 2px dashed #c96a00; background: linear-gradient(to top right, transparent 46%, #c96a00 47% 53%, transparent 54%); }
+  .line { display: flex; align-items: center; justify-content: center; }
+  .three { display: grid; grid-template-columns: repeat(3, 236px); justify-content: space-between; row-gap: 8px; justify-items: center; }
+  .meter { flex: 1; font-size: 16px; }
+  .meter .bar { height: 34px; margin: 6px 0; border: 2px solid #44546a; border-radius: 6px; background: #fff; overflow: hidden; }
+  .meter .bar i { display: block; width: 24%; height: 100%; background: #1f4e8c; }
+  .meter .ends { display: flex; justify-content: space-between; }
+</style>
+
+<tb-slide id="copy" name="1  何を、いつコピーするか">
+  <small>写真バックアップのしくみ　1. 何を、いつ</small>
+  <h2>眠っている間に、新しい写真だけがコピーされる</h2>
+  <div class="line">
+    <div id="aya" pic="woman happy" style="margin-right: 28px"><strong>Ayaさん</strong>今日3枚撮った</div>
+    <div class="pv" id="phone"><b>Ayaさんのスマホ</b>
+      <div class="shots"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="n"></i><i class="n"></i><i class="n"></i><i></i><i></i></div>
+      <span class="foot">アプリやメッセージは対象外</span></div>
+    <div class="pv store" id="store" style="margin-left: 170px"><b>クラウドの保管庫</b>
+      <div class="shots"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="n"></i><i class="n"></i><i class="n"></i><i></i><i></i></div>
+      <span class="foot">写真と動画だけが入る</span></div>
+  </div>
+  <tb-link from="phone" to="store" data-tone="amber">新しい3枚だけ</tb-link>
+  <tb-lanes arrows ticks="12時 15時 18時 21時 0時 3時 6時 9時" style="--span: 24">
+    <div><b>スマホ</b><span id="shoot" data-tone="amber" style="--from: 1; --to: 6">写真を3枚撮る</span><span id="charge" style="--from: 11; --to: 19">充電中、Wi-Fiにつながっている</span></div>
+    <div><b>コピー</b><span id="nightly" data-tone="amber" style="--at: 14">毎晩2時に自動で</span></div>
+  </tb-lanes>
+  <small>クラウド：インターネットの先にある保管場所。四角1つが写真1枚（一部だけを描いています）。時刻は一例です。</small>
+</tb-slide>
+
+<tb-slide id="lost" name="2  スマホをなくしたとき">
+  <small>写真バックアップのしくみ　2. なくしたとき</small>
+  <h2>スマホをなくしても、昨夜までの写真は戻ってくる</h2>
+  <div class="three">
+    <div class="pv gone" id="lost-phone"><b>なくしたスマホ</b>
+      <div class="shots"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="n"></i><i class="n"></i></div>
+      <span class="foot">今日の2枚はコピー前だった</span></div>
+    <div class="pv store" id="safe-store"><b>クラウドの保管庫</b>
+      <div class="shots"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></div>
+      <span class="foot">昨夜までの16枚は無事</span></div>
+    <div class="pv" id="new-phone"><b>新しいスマホ</b>
+      <div class="shots"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i class="x"></i><i class="x"></i></div>
+      <span class="foot">16枚が戻り、2枚は戻らない</span></div>
+    <div id="aya-lost" pic="woman worry"><strong>Ayaさん、夕方に紛失</strong></div>
+    <div></div>
+    <div id="aya-back" pic="woman happy"><strong>Ayaさん、買い替え後</strong></div>
+  </div>
+  <tb-link from="lost-phone" to="safe-store" dashed>昨夜まで</tb-link>
+  <tb-link from="safe-store" to="new-phone">戻す</tb-link>
+  <tb-band>
+    <div><strong>まずロックする</strong>別の端末から、なくしたスマホを使えなくする</div>
+    <div><strong>同じアカウントで入る</strong>新しいスマホに写真が戻り始める</div>
+    <div><strong>戻らないのは</strong>最後のコピーのあとに撮った写真だけ</div>
+  </tb-band>
+</tb-slide>
+
+<tb-slide id="cost" name="3  毎月いくらかかるか（金額は仮）">
+  <small>写真バックアップのしくみ　3. 毎月の料金（仮の数字）</small>
+  <h2>Ayaさんの写真8,000枚なら、月150円で足りる</h2>
+  <tb-chart id="plans" type="bars" title="約3万枚までは、月150円のまま" sub="保管できる量ごとの月額。説明用に作った仮の数字" focus="100GB（約3万枚）" unit="円">
+プラン,月額
+1TB（約33万枚）,900
+100GB（約3万枚）,150
+5GB（約1600枚）,0
+</tb-chart>
+  <div class="line" id="usage">
+    <div id="aya-pays" pic="woman happy" style="margin-right: 28px"><strong>Ayaさん</strong>月150円</div>
+    <div class="meter">
+      <strong>100GBのうち、使っているのは24GB</strong>
+      <div class="bar" id="used"><i></i></div>
+      <div class="ends"><span>8,000枚</span><span>毎月200枚ずつ増えても、あと約10年は入る</span></div>
+    </div>
+  </div>
+  <small>金額・容量・枚数はすべて説明用の仮の数字で、実際のサービスの料金ではありません。写真1枚を3MBとして計算。</small>
+</tb-slide>

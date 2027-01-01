@@ -1,15 +1,40 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { networkInterfaces } from 'node:os'
 import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createGzip, gzipSync } from 'node:zlib'
 import { frameHtml, policy } from './frame.js'
 import { Refused, Store } from './store.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
+/** The version on disk. After an update it is no longer the one that a running server was started from. */
+export const versionOnDisk = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
+const VERSION = versionOnDisk()
+const updated = () => {
+  try {
+    return versionOnDisk() !== VERSION
+  } catch {
+    return false // in the middle of an update, or uninstalled
+  }
+}
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/
 const isLocalAddress = (a) => /^(::1|(::ffff:)?127\.)/.test(a ?? '')
+
+/** Networks inside this machine, of containers and virtual machines. Another bridge, such as br-lan, may be the way out. */
+const INSIDE = /^(docker|podman|cni|veth|virbr|vboxnet|vmnet|(lxc|lxd|incus)br|br-[0-9a-f]{12}$|vEthernet \((WSL|Default Switch)|VMware Network Adapter|VirtualBox Host-Only)/
+
+/** Where other devices reach a listening server. */
+export function elsewhere(server) {
+  const { address, port } = server.address()
+  if (isLocalAddress(address)) return []
+  const hosts = /^(0\.0\.0\.0|::)$/.test(address)
+    ? Object.entries(networkInterfaces()).flatMap(([name, list]) => INSIDE.test(name) ? [] : list.filter((a) => a.family === 'IPv4' && !a.internal).map((a) => a.address))
+    : [address.includes(':') ? `[${address}]` : address]
+  return hosts.map((host) => `http://${host}:${port}`)
+}
 
 export function loadKey(dir) {
   if (process.env.TALKBOARD_KEY) return process.env.TALKBOARD_KEY
@@ -24,6 +49,38 @@ export function loadKey(dir) {
 const same = (a, b) => {
   const [x, y] = [Buffer.from(String(a)), Buffer.from(String(b))]
   return x.length === y.length && timingSafeEqual(x, y)
+}
+
+const TEXT = /^text\/|json|svg/
+const takesGzip = (req) => /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/i.test(req.headers['accept-encoding'] ?? '')
+
+/**
+ * Sends a whole answer, text compressed: on a phone's connection, the size is most of the wait.
+ * `zipped` gives a compressed form that is kept. The rest is compressed off the main thread, so a board of megabytes holds up nobody else.
+ */
+function send(res, status, headers, body, zipped) {
+  if (TEXT.test(headers['content-type'])) {
+    headers = { ...headers, vary: 'accept-encoding' }
+    if (Buffer.byteLength(body) > 1000 && takesGzip(res.req)) {
+      headers['content-encoding'] = 'gzip'
+      if (zipped) body = zipped(body)
+      else {
+        const zip = createGzip()
+        zip.pipe(res.writeHead(status, headers))
+        return zip.end(body)
+      }
+    }
+  }
+  res.writeHead(status, headers)
+  res.end(body)
+}
+
+const kept = new Map()
+/** The compressed form of a file of the package, made once. An update can keep the date of a file, but not its ctime. */
+function zippedFile(path, body) {
+  const { ctimeMs } = statSync(path)
+  if (kept.get(path)?.ctimeMs !== ctimeMs) kept.set(path, { ctimeMs, zipped: gzipSync(body) })
+  return kept.get(path).zipped
 }
 
 async function body(req) {
@@ -42,14 +99,16 @@ async function body(req) {
   throw new Refused(400, 'The request body is not a JSON object')
 }
 
-/** @param {{ dir: string, publicUrl?: string, open?: boolean }} options `open` drops the key for publicUrl, when a proxy already decides who gets in. */
-export function createTalkboard({ dir, publicUrl, open = false }) {
+/**
+ * @param {{ dir: string, publicUrl?: string, open?: boolean, renew?: () => void }} options `open` drops the key for publicUrl, when a proxy already decides who gets in.
+ * `renew` replaces this server; it is called when a command asks how the server is and the package was updated since it started.
+ */
+export function createTalkboard({ dir, publicUrl, open = false, renew }) {
   const store = new Store(dir), key = loadKey(dir)
   const publicHost = publicUrl && new URL(publicUrl).host
   const watchers = new Set(), streams = new Set()
-  const grace = new Map() // a board stays "watched" for a moment between two polls
 
-  const watched = (slug) => [...watchers].some((w) => !w.slugs.length || w.slugs.includes(slug)) || Date.now() - Math.max(grace.get(slug) ?? 0, grace.get('') ?? 0) < 4000
+  const watched = (slug) => [...watchers].some((w) => !w.slugs.length || w.slugs.includes(slug))
   const emit = (slug) => {
     const line = `data: ${JSON.stringify({ board: slug })}\n\n`
     for (const res of streams) res.write(line)
@@ -78,13 +137,11 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
   }
 
   const json = (res, value, status = 200) => {
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-    res.end(JSON.stringify(value))
+    send(res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, JSON.stringify(value))
   }
   const file = (res, path, headers = {}) => {
     if (!existsSync(path)) throw new Refused(404, 'Not found')
-    res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', ...headers })
-    res.end(readFileSync(path))
+    send(res, 200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', ...headers }, readFileSync(path), (body) => zippedFile(path, body))
   }
   const view = (b) => ({ ...b, watched: watched(b.slug), url: `${publicUrl?.replace(/\/$/, '') ?? ''}/${encodeURIComponent(b.slug)}` })
 
@@ -92,16 +149,24 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     const slugs = url.searchParams.getAll('board')
     const seconds = Math.min(Math.max(Number(url.searchParams.get('seconds')) || 50, 1), 300)
     slugs.forEach((s) => store.get(s)) // an unknown board is an error now, not an endless wait
+    const covered = () => (slugs.length ? slugs : [undefined]).every(watched) // without a name, only by somebody who waits for every board
     const finish = (threads) => {
       clearTimeout(timer)
       watchers.delete(me)
-      for (const s of slugs.length ? slugs : ['']) grace.set(s, Date.now())
       if (res.destroyed) return
       json(res, { threads })
       if (threads.length) {
         store.markRead(threads)
         for (const s of new Set(threads.map((t) => t.board))) emit(s)
+        return
       }
+      // Nothing yet: an agent that waits in the foreground asks again after a few seconds of its own, so the boards stay watched that long. If it does not, open pages have to hear that it left.
+      const between = { slugs, between: true, check: () => {} }
+      watchers.add(between)
+      setTimeout(() => {
+        watchers.delete(between)
+        if (!covered()) announce()
+      }, 20_000).unref()
     }
     const me = { slugs, check: () => {
       const gone = slugs.find((s) => !store.has(s))
@@ -110,7 +175,14 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
         watchers.delete(me)
         return json(res, { error: `Board "${gone}" was deleted, so nobody will comment on it. Stop waiting for it` }, 410)
       }
-      const threads = store.unread(slugs)
+      let threads
+      try {
+        threads = store.unread(slugs)
+      } catch (e) { // a record was damaged meanwhile: that ends this wait, and nobody else's
+        clearTimeout(timer)
+        watchers.delete(me)
+        return fail(res, e)
+      }
       if (threads.length) finish(threads)
     } }
     const timer = setTimeout(() => finish([]), seconds * 1000)
@@ -118,9 +190,10 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       clearTimeout(timer)
       if (watchers.delete(me)) announce()
     })
-    const before = slugs.map(watched)
+    const before = covered()
+    for (const w of watchers) if (w.between && String(w.slugs) === String(slugs)) watchers.delete(w) // asked again: from here on only this wait counts
     watchers.add(me)
-    if (!before.length || before.includes(false)) announce()
+    if (!before) announce()
     me.check()
   }
   const announce = () => streams.forEach((res) => res.write('data: {}\n\n'))
@@ -144,14 +217,15 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
       res.writeHead(303, { location: encodeURI(path) + url.search, 'set-cookie': `talkboard=${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secure ? '; Secure' : ''}`, 'referrer-policy': 'no-referrer' })
       return res.end()
     }
+    // Reading has effects too: waiting for comments marks them as read. Commands send no such header, a typed address sends `none`.
+    if (path.startsWith('/api/') && !['same-origin', 'none', undefined].includes(req.headers['sec-fetch-site'])) throw new Refused(403, 'Requests from other sites are refused')
     if (method !== 'GET') {
       const origin = req.headers.origin
       if (origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.host)) throw new Refused(403, 'Requests from other sites are refused')
     }
 
     const picture = (html) => {
-      res.writeHead(200, { 'content-type': TYPES['.html'], 'content-security-policy': `${policy(`${req.headers.host}/assets/`)}; sandbox allow-scripts allow-popups`, 'referrer-policy': 'no-referrer', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
-      res.end(html)
+      send(res, 200, { 'content-type': TYPES['.html'], 'content-security-policy': `${policy(`${req.headers.host}/assets/`)}; sandbox allow-scripts allow-popups`, 'referrer-policy': 'no-referrer', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }, html)
     }
     const frame = path.match(/^\/frame\/([^/]+)\/(\d+)$/)
     if (frame && method === 'GET') {
@@ -163,7 +237,11 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     const old = path.match(/^\/frame\/trash\/([^/]+)$/)?.[1]
     if (old && method === 'GET') return picture(frameHtml(store.trashedSource(old), null, undefined, true))
 
-    if (path === '/api/health' && method === 'GET') return json(res, { talkboard: 1, publicUrl: publicUrl ?? null })
+    if (path === '/api/health' && method === 'GET') {
+      const renewing = Boolean(renew) && updated()
+      if (renewing) res.once('finish', renew)
+      return json(res, { talkboard: 1, version: VERSION, renewing, publicUrl: publicUrl ?? null, elsewhere: server.listening ? elsewhere(server) : [], damaged: store.damaged() })
+    }
     if (path === '/api/wait' && method === 'GET') return wait(req, res, url)
     if (path === '/api/comments' && method === 'GET') return json(res, { threads: store.look(url.searchParams.getAll('board'), url.searchParams.has('all')) })
     if (path === '/api/events' && method === 'GET') {
@@ -192,8 +270,8 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
         return emit(slug)
       }
       if (method === 'GET' && rest === 'source') {
-        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' })
-        return res.end(store.source(slug, id ? Number(id) : store.get(slug).versions.at(-1).n))
+        const source = store.source(slug, id ? Number(id) : store.get(slug).versions.at(-1).n)
+        return send(res, 200, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }, source)
       }
       const act = {
         'PUT ': (b) => store.show(slug, b),
@@ -217,13 +295,15 @@ export function createTalkboard({ dir, publicUrl, open = false }) {
     return file(res, join(ROOT, 'dist', 'index.html'), { 'cache-control': 'no-cache', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'referrer-policy': 'no-referrer' })
   }
 
+  function fail(res, e) {
+    if (res.headersSent) return res.destroy()
+    const status = e.status ?? (e instanceof URIError ? 400 : 500)
+    if (status === 500) console.error(e)
+    json(res, { error: status === 500 && !(e instanceof Refused) ? 'The server failed; see its log' : e.message }, status)
+  }
+
   const server = createServer((req, res) => {
-    handle(req, res).catch((e) => {
-      if (res.headersSent) return res.destroy()
-      const status = e.status ?? (e instanceof URIError ? 400 : 500)
-      if (status === 500) console.error(e)
-      json(res, { error: status === 500 ? 'The server failed; see its log' : e.message }, status)
-    })
+    handle(req, res).catch((e) => fail(res, e))
   })
   return { server, store, key }
 }

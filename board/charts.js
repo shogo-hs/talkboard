@@ -23,7 +23,7 @@ export function table(el) {
 // ---------------------------------------------------------------- what every type draws with
 
 class Sheet {
-  constructor(el, w, { head, rows }) {
+  constructor(el, w, { head, rows }, tight = []) {
     this.el = el
     this.w = w
     this.head = head
@@ -35,6 +35,9 @@ class Sheet {
     this.told = [] // what the agent should know, though it was drawn
     this.busy = [] // where words and dots are, so notes keep off them
     this.at = new Map() // name → the point a note leads to
+    this.solid = [] // the bars, { name, row, box }: notes keep off them as well
+    this.tags = new Map() // name → where its number is, for a note to lead to when there is no place at the point
+    this.tight = tight // the notes that found no free place when this was drawn before, { row, under, high }
     this.focus = list(el.getAttribute('focus'))
     this.used = new Map() // name → its colour
     this.unit = el.getAttribute('unit') ?? ''
@@ -103,6 +106,16 @@ class Sheet {
   }
   add(...s) {
     this.out.push(...s)
+  }
+  /** Room for notes over or under one row of bars that lie. */
+  spare(row, under) {
+    return Math.max(0, ...this.tight.filter((t) => t.row === row && t.under === under).map((t) => t.high))
+  }
+  /** The height of one row in `high`, beside the room for notes. Rows that would become lower than `least` give none. */
+  share(high, least) {
+    const row = () => (high - this.rows.reduce((sum, _, k) => sum + this.spare(k, false) + this.spare(k, true), 0)) / this.rows.length
+    if (row() < least) this.tight = []
+    return row()
   }
 
   /** Horizontal lines, their numbers at the left in a gutter of their own; the unit stands once, at the top. Returns where the drawing starts. */
@@ -237,6 +250,12 @@ const density = (v, at, range) => {
   return at.map((t) => d3().mean(v, (u) => Math.exp(-0.5 * ((t - u) / w) ** 2)) / w)
 }
 
+/** From where to where bars stand, with room for notes over them. Notes that would take more than half of it get none, and the check speaks of them. */
+const standing = (s, foot, top) => {
+  const high = Math.max(0, ...s.tight.map((t) => t.high))
+  return [foot, high > (foot - top) / 2 ? top : top + high]
+}
+
 const extent = (values, zero = true) => {
   const v = values.filter((x) => x != null)
   let [a, b] = d3().extent(v)
@@ -253,11 +272,13 @@ const TYPES = {
     const many = s.series(), one = many.length === 1
     const left = Math.min(s.w * 0.36, Math.max(...s.names.map((n) => s.width(n, 14, 600))) + 14)
     let y = one ? 4 : s.legend(many.map((m) => ({ name: m.name, color: s.color(m.name, m.i) }))) + 8
-    const row = s.asked ? (s.asked - y) / s.rows.length : one ? 38 : many.length * 18 + 20, thick = one ? Math.min(26, row * 0.62) : Math.min(16, (row - 14) / many.length - 2)
+    const row = s.asked ? s.share(s.asked - y, many.length * 14 + 8) : one ? 38 : many.length * 18 + 20, thick = one ? Math.min(26, row * 0.62) : Math.min(16, (row - 14) / many.length - 2)
     const all = many.flatMap((m) => m.values), [a, b] = extent(all)
     const room = Math.max(...all.map((v) => s.width(s.num(v ?? 0), 14, 700))) + 10
     const x = d3().scaleLinear([a, b], [left + (a < 0 ? room : 0), s.w - room])
+    s.lying = true
     s.rows.forEach((r, k) => {
+      y += s.spare(k, false)
       const mid = y + row / 2, block = many.length * (thick + 2) - 2
       s.add(s.text(left - 14 + (a < 0 ? 0 : 0), mid + 5, s.cut(r[0], left - 14), { anchor: 'end', weight: s.dim(r[0]) && one ? 400 : 600, color: s.dim(r[0]) && one ? 'var(--soft)' : 'var(--ink)' }))
       many.forEach((m, j) => {
@@ -268,8 +289,10 @@ const TYPES = {
         s.mark(one ? r[0] : `${r[0]}, ${m.name}`, `${one ? r[0] : `${r[0]}, ${m.name}`}: ${s.num(v)}`,
           path(bar(x0, top, w, thick, 4, v < 0 ? 'left' : 'right'), `fill:${color}`), [v < 0 ? x0 : x0 + w, top + thick / 2])
         s.top.push(s.text(end, top + thick / 2 + 5, s.num(v), { size: one ? 14 : 12, weight: 700, halo: true, anchor: v < 0 ? 'end' : 'start', color: s.dim(one ? r[0] : m.name) ? 'var(--soft)' : 'var(--ink)' }))
+        s.tags.set(one ? r[0] : `${r[0]}, ${m.name}`, s.words.at(-1))
+        s.solid.push({ name: one ? r[0] : `${r[0]}, ${m.name}`, row: k, under: j > 0, box: [x0, top, w, thick] })
       })
-      y += row
+      y += row + s.spare(k, true)
     })
     if (a < 0) s.add(`<line x1="${r1(x(0))}" x2="${r1(x(0))}" y1="0" y2="${r1(y)}" class="base"/>`)
     s.line = { x, y0: 0, y1: y }
@@ -279,7 +302,7 @@ const TYPES = {
   columns(s) {
     s.need(2, '2026,14')
     const many = s.series(), one = many.length === 1, h = s.asked || (s.wide ? 300 : 260), top = (one ? 0 : s.legend(many.map((m) => ({ name: m.name, color: s.color(m.name, m.i) })))) + 24, foot = h - 24
-    const [a, b] = extent(many.flatMap((m) => m.values)), y = d3().scaleLinear([a, b], [a < 0 ? foot - 20 : foot, top])
+    const [a, b] = extent(many.flatMap((m) => m.values)), y = d3().scaleLinear([a, b], standing(s, a < 0 ? foot - 20 : foot, top))
     const labels = one && s.w / s.rows.length > Math.max(...many[0].values.map((v) => s.width(s.num(v ?? 0, true), 13, 700))) + 4
     const left = labels ? 0 : s.grid(y, s.w), step = (s.w - left) / s.rows.length, thick = Math.min(one ? 56 : 24, (step * 0.72) / many.length - 2), block = many.length * (thick + 2) - 2
     s.rows.forEach((r, k) => many.forEach((m, j) => {
@@ -288,6 +311,8 @@ const TYPES = {
       const x = left + step * (k + 0.5) - block / 2 + j * (thick + 2), y0 = y(Math.max(0, v)), hh = Math.max(1.5, Math.abs(y(v) - y(0))), name = one ? r[0] : `${r[0]}, ${m.name}`, color = one ? s.color(r[0], 0) : s.color(m.name, m.i)
       s.mark(name, `${name}: ${s.num(v)}`, path(bar(x, y0, thick, hh, 4, v < 0 ? 'down' : 'up'), `fill:${color}`), [x + thick / 2, v < 0 ? y0 + hh : y0 - (labels ? 20 : 0)])
       if (labels) s.top.push(s.text(x + thick / 2, v < 0 ? y0 + hh + 16 : y0 - 7, s.num(v, true), { size: 13, weight: 700, anchor: 'middle', halo: true, color: s.dim(r[0]) ? 'var(--soft)' : 'var(--ink)' }))
+      if (labels) s.tags.set(name, s.words.at(-1))
+      s.solid.push({ name, row: k, box: [x, y0, thick, hh] })
     }))
     s.add(`<line x1="${left}" x2="${s.w}" y1="${r1(y(0))}" y2="${r1(y(0))}" class="base"/>`)
     s.under(s.names, (i) => left + step * (i + 0.5), h - 4, 'middle')
@@ -300,9 +325,11 @@ const TYPES = {
     const many = s.series(), share = s.el.hasAttribute('share'), left = Math.min(s.w * 0.32, Math.max(...s.names.map((n) => s.width(n, 14, 600))) + 14)
     let y = s.legend(many.map((m) => ({ name: m.name, color: s.color(m.name, m.i) }))) + 6
     const sums = s.rows.map((_, k) => d3().sum(many, (m) => m.values[k])), room = share ? 0 : Math.max(...sums.map((v) => s.width(s.num(v), 14, 700))) + 10
-    const x = d3().scaleLinear([0, share ? 1 : Math.max(...sums)], [0, s.w - left - room]), row = s.asked ? (s.asked - y) / s.rows.length : 46, thick = Math.min(32, row * 0.7)
+    const x = d3().scaleLinear([0, share ? 1 : Math.max(...sums)], [0, s.w - left - room]), row = s.asked ? s.share(s.asked - y, 24) : 46, thick = Math.min(32, row * 0.7)
+    s.lying = true
     s.rows.forEach((r, k) => {
       let at = left
+      y += s.spare(k, false)
       s.add(s.text(left - 14, y + row / 2 + 5, s.cut(r[0], left - 14), { anchor: 'end', weight: 600 }))
       for (const m of many) {
         const v = m.values[k]
@@ -310,6 +337,7 @@ const TYPES = {
         const w = x(share ? v / sums[k] : v), shown = share ? `${Math.round((v / sums[k]) * 100)}%` : s.num(v), inside = w > s.width(shown, 13, 700) + 5
         s.mark(`${r[0]}, ${m.name}`, `${r[0]}, ${m.name}: ${s.num(v)}${share ? ` (${shown})` : ''}`,
           `<rect x="${r1(at)}" y="${r1(y + (row - thick) / 2)}" width="${r1(Math.max(1, w - 2))}" height="${r1(thick)}" rx="3" style="fill:${s.color(m.name, m.i)}"/>` + (inside ? s.text(at + (w - 2) / 2, y + row / 2 + 5, shown, { size: 13, weight: 700, anchor: 'middle', color: s.dim(m.name) ? 'var(--ink)' : `var(--on-c${(s.focus.length ? s.focus.indexOf(m.name) : m.i) % 8 + 1}, #fff)` }) : ''), [at + w / 2, y + (row - thick) / 2])
+        s.solid.push({ name: `${r[0]}, ${m.name}`, row: k, box: [at, y + (row - thick) / 2, w, thick] })
         at += w
       }
       if (!share) s.add(s.text(at + 8, y + row / 2 + 5, s.num(sums[k]), { weight: 700 }))
@@ -470,7 +498,8 @@ const TYPES = {
   histogram(s) {
     s.need(1, '14')
     const V = s.col(s.head.length > 1 ? 1 : 0), h = s.asked || (s.wide ? 280 : 240), foot = h - 24
-    const bins = d3().bin().thresholds(Number(s.el.getAttribute('bins')) || Math.min(30, Math.max(8, Math.ceil(Math.sqrt(V.length) * 1.5))))(V), x = d3().scaleLinear([bins[0].x0, bins.at(-1).x1], [0, s.w]), y = d3().scaleLinear([0, d3().max(bins, (b) => b.length)], [foot, 34]), m = d3().median(V)
+    const bins = d3().bin().thresholds(Number(s.el.getAttribute('bins')) || Math.min(30, Math.max(8, Math.ceil(Math.sqrt(V.length) * 1.5))))(V), x = d3().scaleLinear([bins[0].x0, bins.at(-1).x1], [0, s.w]), y = d3().scaleLinear([0, d3().max(bins, (b) => b.length)], standing(s, foot, 34)), m = d3().median(V)
+    for (const b of bins) s.solid.push({ name: `${b.x0}–${b.x1}`, box: [x(b.x0), y(b.length), x(b.x1) - x(b.x0), foot - y(b.length)] })
     for (const b of bins) s.mark(`${b.x0}–${b.x1}`, `${s.num(b.x0)} – ${s.num(b.x1)}: ${b.length}`, path(bar(x(b.x0) + 1, y(b.length), Math.max(1, x(b.x1) - x(b.x0) - 2), foot - y(b.length), 4, 'up'), `fill:${b.x0 <= m && m < b.x1 ? 'var(--c1)' : 'color-mix(in oklab, var(--c1) 45%, var(--paper))'}`), [(x(b.x0) + x(b.x1)) / 2, y(b.length)])
     s.add(`<line x1="0" x2="${s.w}" y1="${foot}" y2="${foot}" class="base"/>`, `<line x1="${r1(x(m))}" x2="${r1(x(m))}" y1="22" y2="${foot}" class="median"/>`, s.text(x(m), 15, s.num(m), { size: 15, weight: 700, anchor: 'middle' }))
     const t = x.ticks(s.wide ? 7 : 4)
@@ -562,6 +591,8 @@ const TYPES = {
       const y = row * (k + 0.5) + 5, dim = s.dim(r[0]), c = s.focus.length ? (dim ? 'var(--rest-deep)' : s.color(r[0])) : 'var(--c1)', [p, q] = [x(lo[k]), x(hi[k])]
       s.mark(r[0], `${r[0]}: ${s.num(M[k])} (${s.num(lo[k])} – ${s.num(hi[k])})`, `<rect x="${r1(p)}" y="${r1(y - 7)}" width="${r1(Math.max(1, q - p))}" height="14" rx="7" class="band" style="fill:${c}"/>` + path(`M${r1(p)} ${r1(y - 7)}v14M${r1(q)} ${r1(y - 7)}v14M${r1(p)} ${r1(y)}H${r1(q)}`, `stroke:${c}`, 'line thinner') + dot(x(M[k]), y, 7.5, c), [x(M[k]), y - 9])
       s.top.push(s.text(left - 16, y + 5, s.cut(r[0], left - 16), { anchor: 'end', weight: dim ? 400 : 600, color: dim ? 'var(--soft)' : 'var(--ink)' }), s.text(x(M[k]), y - 13, s.num(M[k]), { size: 14, weight: 700, anchor: 'middle', halo: true, color: dim ? 'var(--soft)' : 'var(--ink)' }))
+      s.tags.set(r[0], s.words.at(-1))
+      s.solid.push({ name: r[0], row: k, box: [p, y - 7, q - p, 14] })
     })
     s.line = { x, y0: 0, y1: foot }
     return foot + 24
@@ -579,16 +610,19 @@ const TYPES = {
     const above = !s.wide, head = above ? 20 : 0 // on a phone the names stand over the bars, which need the width
     const left = above ? 0 : Math.min(s.w * 0.32, Math.max(...s.names.map((m) => s.width(m, 14, 600))) + 12), room = Math.max(...[...west, ...east].map((v) => s.width(say(v), 14, 700))) + 9
     let y = s.legend(many.map((m, j) => ({ name: m.name, color: tone(j) }))) + 6
-    const x = d3().scaleLinear([-Math.max(...west.map((v, k) => v + mid[k])), Math.max(...east.map((v, k) => v + mid[k]))], [left + room, s.w - room]), row = s.asked ? (s.asked - y) / s.rows.length : 46 + head, thick = Math.min(32, (row - head) * 0.7), from = y
-    s.add(`<line x1="${r1(x(0))}" x2="${r1(x(0))}" y1="${from}" y2="${r1(y + row * s.rows.length)}" class="base"/>`)
+    const x = d3().scaleLinear([-Math.max(...west.map((v, k) => v + mid[k])), Math.max(...east.map((v, k) => v + mid[k]))], [left + room, s.w - room]), row = s.asked ? s.share(s.asked - y, 24 + head) : 46 + head, thick = Math.min(32, (row - head) * 0.7), from = y
+    s.lying = true
+    s.add(`<line x1="${r1(x(0))}" x2="${r1(x(0))}" y1="${from}" y2="${r1(y + row * s.rows.length + s.rows.reduce((sum, _, k) => sum + s.spare(k, false), 0))}" class="base"/>`)
     s.rows.forEach((r, k) => {
       let at = -west[k] - mid[k]
+      y += s.spare(k, false)
       const mid0 = y + head + (row - head) / 2, base = mid0 + 5
       s.add(s.text(0, above ? y + 16 : base, s.cut(r[0], above ? s.w / 2 : left - 12), { weight: 600, halo: true }))
       s.add(s.text(x(at) - 7, base, say(west[k]), { weight: 700, anchor: 'end' }), s.text(x(east[k] + mid[k]) + 7, base, say(east[k]), { weight: 700 }))
       many.forEach((m, j) => {
         const v = pct[k][j], w = x(at + v) - x(at)
         if (v) s.mark(`${r[0]}, ${m.name}`, `${r[0]}, ${m.name}: ${s.num(parts[k][j])}${share ? ` (${v}%)` : ''}`, `<rect x="${r1(x(at) + 1)}" y="${r1(mid0 - thick / 2)}" width="${r1(Math.max(1, w - 2))}" height="${r1(thick)}" rx="3" style="fill:${tone(j)}"/>` + (side > 1 && w > s.width(say(v), 12) + 6 ? s.text(x(at) + w / 2, base - 1, say(v), { size: 12, anchor: 'middle', color: ink(j) }) : ''), [x(at) + w / 2, mid0 - thick / 2])
+        if (v) s.solid.push({ name: `${r[0]}, ${m.name}`, row: k, box: [x(at), mid0 - thick / 2, w, thick] })
         at += v
       })
       y += row
@@ -717,12 +751,14 @@ const TYPES = {
       if (total[k] || k === 0) (run = total[k] && V[k] == null ? run : V[k]), steps.push([0, run])
       else steps.push([run, (run += V[k])])
     })
-    const h = s.asked || (s.wide ? 320 : 280), foot = h - 26, step = s.w / s.rows.length, thick = Math.min(64, step * 0.68), lines = s.names.map((n) => s.width(n, 12)).some((w) => w > step - 4), tight = steps.some(([p, q]) => s.width(`+${s.num(q - p, true)}`, 14, 700) > step - 6), y = d3().scaleLinear(extent(steps.flat()), [foot, tight && s.unit ? 46 : 30])
+    const h = s.asked || (s.wide ? 320 : 280), foot = h - 26, step = s.w / s.rows.length, thick = Math.min(64, step * 0.68), lines = s.names.map((n) => s.width(n, 12)).some((w) => w > step - 4), tight = steps.some(([p, q]) => s.width(`+${s.num(q - p, true)}`, 14, 700) > step - 6), y = d3().scaleLinear(extent(steps.flat()), standing(s, foot, tight && s.unit ? 46 : 30))
     if (tight) s.add(s.text(0, 12, s.unit, { size: 12, color: 'var(--soft)' }))
     steps.forEach(([p, q], k) => {
       const whole = p === 0 && (total[k] || k === 0), up = q >= p, x = step * (k + 0.5) - thick / 2, top = y(Math.max(p, q)), hh = Math.max(2, Math.abs(y(p) - y(q))), c = whole ? 'var(--total)' : up ? 'var(--up)' : 'var(--down)'
       if (k < steps.length - 1) s.add(`<line x1="${r1(x + thick)}" x2="${r1(x + step)}" y1="${r1(y(q))}" y2="${r1(y(q))}" class="joint"/>`)
       s.mark(s.names[k], `${s.names[k]}: ${s.num(whole ? q : q - p)}`, `<rect x="${r1(x)}" y="${r1(top)}" width="${r1(thick)}" height="${r1(hh)}" rx="3" style="fill:${c}"/>` + s.text(x + thick / 2, top - 8, `${!whole && up ? '+' : ''}${s.num(whole ? q : q - p, true, tight ? '' : s.unit)}`, { size: 14, weight: 700, anchor: 'middle' }), [x + thick / 2, top - 22])
+      s.tags.set(s.names[k], s.words.at(-1))
+      s.solid.push({ name: s.names[k], row: k, box: [x, top, thick, hh] })
       s.add(s.text(x + thick / 2, h - (lines && k % 2 ? -8 : 6), s.cut(s.names[k], lines ? step * 1.8 : step, 12), { size: 12, anchor: 'middle', color: 'var(--soft)' }))
     })
     s.add(`<line x1="0" x2="${s.w}" y1="${r1(y(0))}" y2="${r1(y(0))}" class="base"/>`)
@@ -817,10 +853,41 @@ function limit(s, h) {
   }
 }
 
+const touches = ([x, y, w, h], [u, v, tw, th], dx = 0, dy = 0) => x - dx < u + tw && u < x + w + dx && y - dy < v + th && v < y + h + dy
+/** Where the line of a note leaves its words, on the way to the point. */
+const leaves = ([x, y, w, h], [px, py]) => [py >= y && py <= y + h ? (px < x ? x - 4 : x + w + 4) : Math.max(x, Math.min(x + w, px)), py < y ? y - 1 : py > y + h ? y + h + 2 : y + h / 2]
+
+/** Another place for a note that lies on a bar or a number: beside the number, or farther from the point. Undefined when there is none. */
+function freePlace(s, h, own, w, hh, first) {
+  const tag = s.tags.get(own.name)
+  const others = s.solid.filter((o) => o !== own).map(({ row, box: [x, y, bw, bh] }) => (s.lying && row !== own.row ? [0, y, s.w, bh] : [x, y, bw, bh])) // beside the bar of another row, words would seem to be about that one
+  const isFree = ({ b, at, ring }) => {
+    if (b[0] < 0 || b[0] + w > s.w || b[1] < 0 || b[1] + hh > h || [...s.busy, ...others, own.box].some((o) => touches(b, o, 4, 2))) return false
+    if (ring && s.busy.some((o) => touches([at[0] - 6, at[1] - 6, 12, 12], o))) return false
+    const [sx, sy] = leaves(b, at), len = Math.hypot(sx - at[0], sy - at[1])
+    const inWay = [...s.busy.filter((o) => ring || o !== tag), ...others, ...(ring ? [] : [own.box])]
+    return d3().range(ring ? 7 : 1, len, 3).every((d) => !inWay.some((o) => touches([at[0] + ((sx - at[0]) * d) / len, at[1] + ((sy - at[1]) * d) / len, 0, 0], o, 3)))
+  }
+  if (isFree(first)) return first
+  const [px, py] = first.at, found = []
+  const inside = (x) => Math.max(0, Math.min(s.w - w, x))
+  for (const d of [12, 20, 26, 44, 64, 90, 120, 160, 210, 270]) {
+    for (const part of [0.5, 0.15, 0.85]) {
+      for (const [at, ring] of [...(tag ? [[[tag[0] + tag[2] / 2, tag[1]], false]] : []), [[px, py], true]]) found.push({ at, ring, b: [inside(at[0] - w * part), at[1] - d - hh, w, hh] })
+      const under = s.lying ? [px, py] : tag && [tag[0] + tag[2] / 2, tag[1] + tag[3]]
+      if (under) found.push({ at: under, ring: s.lying, b: [inside(under[0] - w * part), under[1] + d, w, hh] })
+    }
+    if (tag && d < 64) for (const [x, to] of [[tag[0] + tag[2] + 3, tag[0] + tag[2] + 3 + d + 4], [tag[0] - 3, tag[0] - 7 - d - w]]) found.push({ at: [x, tag[1] + tag[3] / 2], b: [to, tag[1] + (tag[3] - hh) / 2, w, hh] })
+  }
+  return found.find(isFree)
+}
+
+/** Draws the notes. Returns those that lie on something, with the room they need. */
 function notes(s, h) {
+  const tight = []
   for (const n of s.el.querySelectorAll(':scope > tb-note')) {
-    const key = list(n.getAttribute('at')).join(', '), at = s.at.get(key)
-    if (!at) s.fail(`<tb-note at="${key}"> names nothing on it. Names here: ${[...s.at.keys()].slice(0, 6).join(' / ')}`)
+    const key = list(n.getAttribute('at')).join(', '), point = s.at.get(key)
+    if (!point) s.fail(`<tb-note at="${key}"> names nothing on it. Names here: ${[...s.at.keys()].slice(0, 6).join(' / ')}`)
     const words = n.textContent.replace(/\s+/g, ' ').trim(), most = Math.min(200, s.w * 0.44), rows = ['']
     for (const w of new Intl.Segmenter(s.lang, { granularity: 'word' }).segment(words)) {
       const next = rows.at(-1) + w.segment
@@ -829,15 +896,19 @@ function notes(s, h) {
     }
     const w = Math.max(...rows.map((r) => s.width(r, 13))), hh = rows.length * 18, free = []
     for (const d of [26, 44, 64, 90, 120]) for (const [dx, dy] of [[0, -1], [0.7, -0.8], [-0.7, -0.8], [1, 0], [-1, 0], [0.7, 0.8], [-0.7, 0.8], [0, 1]]) {
-      const cx = at[0] + dx * (d + (dx ? w / 2 : 0)), cy = at[1] + dy * (d + hh / 2), b = [Math.max(0, Math.min(s.w - w, cx - w / 2)), cy - hh / 2, w, hh]
+      const cx = point[0] + dx * (d + (dx ? w / 2 : 0)), cy = point[1] + dy * (d + hh / 2), b = [Math.max(0, Math.min(s.w - w, cx - w / 2)), cy - hh / 2, w, hh]
       if (b[1] < 0 || b[1] + hh > h) continue
       free.push({ b, cost: d + s.busy.filter(([x, y, bw, bh]) => b[0] - 4 < x + bw && x < b[0] + w + 4 && b[1] - 2 < y + bh && y < b[1] + hh + 2).length * 60 })
     }
-    const { b } = free.sort((p, q) => p.cost - q.cost)[0] ?? { b: [Math.min(s.w - w, at[0]), 0, w, hh] }
-    const ex = Math.max(b[0], Math.min(b[0] + w, at[0])), ey = at[1] < b[1] ? b[1] - 1 : at[1] > b[1] + hh ? b[1] + hh + 2 : b[1] + hh / 2, sx = at[1] >= b[1] && at[1] <= b[1] + hh ? (at[0] < b[0] ? b[0] - 4 : b[0] + w + 4) : ex, len = Math.hypot(sx - at[0], ey - at[1]) || 1
+    const first = { at: point, ring: true, b: free.sort((p, q) => p.cost - q.cost)[0]?.b ?? [Math.min(s.w - w, point[0]), 0, w, hh] }
+    const own = s.solid.find((o) => o.name === key), place = own ? freePlace(s, h, own, w, hh, first) : first
+    if (!place) tight.push({ key, row: own.row, under: Boolean(own.under), high: hh + 14 })
+    const { at, b, ring } = place ?? first, [sx, ey] = leaves(b, at), len = Math.hypot(sx - at[0], ey - at[1]) || 1, short = ring ? 7 : 0
     const anchor = b[0] + w / 2 < at[0] - 8 ? 'end' : b[0] + w / 2 > at[0] + 8 ? 'start' : 'middle', tx = anchor === 'end' ? b[0] + w : anchor === 'start' ? b[0] : b[0] + w / 2
-    s.mark(`note: ${key}`, words, path(`M${r1(sx)} ${r1(ey)}L${r1(at[0] + ((sx - at[0]) / len) * 7)} ${r1(at[1] + ((ey - at[1]) / len) * 7)}`, '', 'pointer') + `<circle cx="${r1(at[0])}" cy="${r1(at[1])}" r="5" class="ring"/>` + rows.map((r, i) => s.text(tx, b[1] + 14 + i * 18, r, { size: 13, anchor, halo: true })).join(''))
+    s.mark(`note: ${key}`, words, path(`M${r1(sx)} ${r1(ey)}L${r1(at[0] + ((sx - at[0]) / len) * short)} ${r1(at[1] + ((ey - at[1]) / len) * short)}`, '', 'pointer') + (ring ? `<circle cx="${r1(at[0])}" cy="${r1(at[1])}" r="5" class="ring"/>` : '') + rows.map((r, i) => s.text(tx, b[1] + 14 + i * 18, r, { size: 13, anchor, halo: true })).join(''))
+    if (own) s.busy.push([Math.min(sx, at[0]) - 2, Math.min(ey, at[1]) - 2, Math.abs(sx - at[0]) + 4, Math.abs(ey - at[1]) + 4])
   }
+  return tight
 }
 
 /** The words above. A name that is drawn in a colour wears it here too, so they read as the legend. */
@@ -868,15 +939,22 @@ export function drawChart(el) {
   head(el, new Map())
   if (w < 40) return
   el.room = plot.clientHeight
-  const s = new Sheet(el, w, table(el))
-  let h = TYPES[type](s)
+  const numbers = table(el)
+  const draw = (tight) => {
+    const s = new Sheet(el, w, numbers, tight), high = TYPES[type](s), h = limit(s, high) ?? high
+    s.add(...s.top)
+    return { s, h, tight: notes(s, h) }
+  }
+  let { s, h, tight } = draw([])
+  if (tight.length) { // once more, with room for them
+    const roomy = draw(tight)
+    if (roomy.tight.length < tight.length) ({ s, h, tight } = roomy)
+  }
   const told = s.told, lost = s.focus.filter((n) => !s.used.has(n)), look = el.getAttribute('look')
   if (lost.length) told.push(`focus="${lost.join()}" names nothing on it, or this type shows no focus`)
   if (look && !['night', 'paper'].includes(look)) told.push(`look="${look}" is not known. Use night or paper`)
   if (!s.focus.length && s.used.size > 8) told.push(`${s.used.size} colours are too many to tell apart. Name what matters in focus="…"`)
-  h = limit(s, h) ?? h
-  s.add(...s.top)
-  notes(s, h)
+  for (const { key } of tight) told.push(`the words of <tb-note at="${key}"> lie on something else, as there is no free place for them. Shorten them, or give the chart more height`)
   if (s.focus.length || new Set(s.used.values()).size > 1) head(el, s.used)
   plot.innerHTML = `<svg width="${w}" height="${Math.ceil(h)}" role="group" aria-label="${esc(el.getAttribute('title') ?? type)}">${s.out.join('').replace(/style="(fill|stroke):(var\(--c\d\))/g, 'style="color:$2;$1:$2')}</svg>`
   return told

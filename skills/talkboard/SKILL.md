@@ -11,8 +11,8 @@ A **board** is one HTML file. The person opens it, taps the thing they mean and 
 
 1. Write the board to a file, e.g. `checkout.html`.
 2. `talkboard show checkout.html --note "what is new in this version"`. It checks the board at a PC and a phone width, prints two screenshots and the problems it measured, and publishes. The file name is the board's name.
-3. **Look at both screenshots.** Fix what is wrong and show again. The check finds overlaps, tiny text and arrows that run through boxes; it does not know whether the picture makes sense. Cover the words, as described below, and ask what is still visible.
-4. Give the person the address, with one or two sentences on what you want them to look at or decide.
+3. **Look at both screenshots.** Fix what is wrong and show again. The check finds overlaps, tiny text, arrows that run through boxes, rows that broke and boxes that touch, and says what to write instead; it does not know whether the picture makes sense. Cover the words, as described below, and ask what is still visible.
+4. Give the person the address, and the one "on another device" when `show` prints it (the first opens only on this machine), with one or two sentences on what you want them to look at or decide.
 5. `talkboard wait checkout` blocks until they comment. If your shell tool can run a command in the background and wake you when it ends, use that. Otherwise run it in the foreground with a limit your tool allows (`--timeout 100`; exit code 2 means no comments yet) and repeat.
 6. For every comment: change the board if the design should change, and always answer in the thread, `talkboard reply checkout/3 "…"`. Then go back to step 5.
 
@@ -140,12 +140,14 @@ Some pictures to start from. They are plain HTML in per cent and grid columns, s
 Decide the one question the board answers, and put the answer in the `<h1>`. "Orders are saved before payment, so a failed payment can be retried" helps; "Architecture" does not.
 
 - **Show the real thing when looks or content are the question, the structure when relations are.** The real thing is a small mock-up in HTML, a sample record, a before and an after. Put both on the board only when both are being discussed.
+- **Account for every fact before you write HTML.** List what you know as "who gives what to whom". The list is a check, not the layout: the scenes that show something change stay the main thing. Find each line of the list a place in them, as an arrow or something one sees happen, between the two that really do it, with nobody skipped in between. What you leave out on purpose, name in one small line at the bottom.
+- **Draw a thing again when it has changed**, off, then on, then off again, and show the change on it. When nothing about it has changed, hang the next arrow on the one that is already there: a copy makes the board longer and hides that it is one thing.
 - **Follow one concrete example** ("Aya orders two books") through the picture rather than naming abstract parts.
-- **Put words beside what they describe**, a few at a time. No legend, no numbers that point to a list below, no long text under the picture. Words are not the enemy; words far from their picture are.
+- **Put words beside what they describe**, a few at a time. No legend, no numbers that point to a list below, no long text under the picture.
 - **Between 5 and 12 things on a board.** More than that: draw the overview and split the rest into other boards, or sections with an `<h2>`.
 - **Position means something**: time or flow from left to right, detail from top to bottom, things that belong together inside one `.group`.
 - **Colour means something**: one `data-tone` for one idea (new, at risk, outside our control). Leave everything else plain.
-- **When something has to be chosen, show two or three options side by side**, drawn the same way, each with what it gives and what it costs in a few words. Next to alternatives people praise less and judge harder; they do not come up with more improvements by themselves, so say which one you would take and how you would improve it. Once one is chosen, draw only that one.
+- **When something has to be chosen, show two or three options side by side**, drawn the same way, each with what it gives and what it costs in a few words. Say which one you would take and how you would improve it. Once one is chosen, draw only that one.
 - **What is undecided looks undecided**: `data-state="undecided"` on the thing draws it like a sketch, and a `.note` next to it asks the question. That is what the person should comment on. Remove the state when it is decided.
 - **What you have not checked looks unchecked**: `data-state="unchecked"` greys the thing out and writes "not checked" on it. Use it for everything you took from a document, a name or a guess instead of the code, the data or the person. A tidy picture looks right even where it is wrong. Check it and remove the state, or leave it on.
 
@@ -176,7 +178,7 @@ Write boxes in HTML and say only what connects to what. talkboard draws the arro
 
 | Write | Get |
 |---|---|
-| `.row` `.col` `.grid` | things side by side, stacked, or in equal cells. `.row` stacks on a phone. Add `tight` for small gaps, `top` to align tops |
+| `.row` `.col` `.grid` | things side by side, stacked, or in equal cells. `.row` stacks on a phone; on a PC, one that would break between things joined by arrows first narrows its gaps, words and pictures. Add `tight` for small gaps, `top` to align tops |
 | `.box` `.db` `.person` `.note` | a box, a data store, a person or outside party, a remark |
 | `.group` with an `<h3>` | a named area around other things |
 | `data-tone="blue"` | also `green` `amber` `red` `purple` `gray`; on boxes, groups, notes and arrows |
@@ -220,7 +222,7 @@ A plain arrow only says "goes to". When something happens on the way, say it on 
 | `<div class="group wall">` | an area shut off by a double wall; what may not come in stands outside |
 | `<tb-zoom>` with two children | the whole in a circle, and a part of it enlarged beside it. Let the part stand out in the whole too: `count="4/5"` for the fifth |
 | `<tb-brace>`, the last child is the name | one brace under several things, with the name of the set |
-| `<tb-lanes style="--span: 12">` | a shared time axis. One `<div>` for each who works: the name first, then `<span style="--from: 0; --to: 3">` for each piece of work, counted in the units of `--span` |
+| `<tb-lanes style="--span: 12">` | a shared time axis. One `<div>` for each who works: the name first, then `<span style="--from: 0; --to: 3">` for each piece of work, or `--at: 3` for one moment, counted in the units of `--span` |
 | `<tb-lanes arrows ticks="Apr May Jun">` | a schedule: chevrons instead of bars, the months above, and if you like the weeks, a line for today and diamonds for the days that matter. See below |
 | `<tb-stairs>` with up to six children | each one stands a step higher than the one before |
 
@@ -242,8 +244,8 @@ A schedule:
 </tb-lanes>
 ```
 
-- `ticks` names the months, and in brackets the weeks of each, as many as that month has. `--from`, `--to`, `--at` and `now` count those weeks from the left edge, from 0: the first week of May here is `--from: 4; --to: 5`. With months only, one month is one unit; for a finer count add `style="--span: 12"`, which the months then share evenly.
-- `--at` instead of `--from` and `--to` makes a diamond on one day: a deadline, a decision, a release. Its name stands beside it.
+- `ticks` names the months, and in brackets the weeks of each, as many as that month has. `--from`, `--to`, `--at` and `now` count those weeks from the left edge, from 0: the first week of May here is `--from: 4; --to: 5`. A day inside a week is a fraction: `--at: 9.4`. With months only, one month is one unit; for a finer count add `style="--span: 12"`, which the months then share evenly.
+- `--at` instead of `--from` and `--to` makes a diamond on one day: a deadline, a decision, a release. Its name stands beside it. It works without `arrows` too.
 - `now="5.5 today"` draws the line for today, with the name you give it. Write the name in the language of the board. The line is red, so give the work other colours.
 - What overlaps in one lane moves to a row below by itself, and a chevron too short for its words carries them underneath, so it also fits a phone. Up to three months with weeks read well there; for half a year the weeks shrink to bare numbers, so leave them out unless they matter. Keep the words short, and give one colour to one kind of work.
 
@@ -388,7 +390,7 @@ A whiteboard is wiped when it is done with. Once the design is settled, ask whet
 
 Start a new session on an old board with `talkboard source` and `talkboard comments`, so you redraw what is there instead of starting over.
 
-If the check cannot run because there is no Chrome, `talkboard show` publishes anyway and says so. Tell the person that you have not seen the picture.
+If the check cannot run because Chrome is missing or does not start, `talkboard show` publishes anyway and says "not checked". If your sandbox may be what stops Chrome, run `talkboard look <board>` outside it. As long as it is not checked, tell the person that you have not seen the picture. If a command says it was not allowed to do something, follow the message: look at the permissions of the path it names, or run the command again outside your sandbox, asking for permission if you have to.
 
 ## Without the CLI
 

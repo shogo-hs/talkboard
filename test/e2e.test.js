@@ -1,6 +1,6 @@
 // The whole loop in a real browser: point → comment → the agent reads it → redraws → the person sees what changed.
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -105,6 +105,229 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await shot('5-list')
   assert.deepEqual(errors, [])
   await page.close()
+})
+
+test('an answer that also resolves the thread stays until the person has read it, and a thread the person resolves folds away', { timeout: 60000 }, async () => {
+  const slug = 'answered', { store } = talkboard
+  store.show(slug, { source: '<h1>Library</h1><div class="row"><div class="box" id="desk">Desk</div><div class="box" id="shelf">Shelf</div></div>', title: 'Library' })
+  store.comment(slug, [{ key: '#desk', label: 'Desk', text: 'An old question', version: 1 }])
+  store.reply(slug, 1, { text: 'An old answer', done: true })
+  const page = await browser.newPage({ ...SCREENS.phone, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  const board = page.frameLocator('iframe'), button = (name) => page.getByRole('button', { name, exact: true })
+  const open = async () => {
+    await page.goto(`${base}/${slug}`)
+    await board.locator('html[data-ready]').waitFor({ state: 'attached' })
+    await page.waitForTimeout(400)
+  }
+  const point = async (key) => {
+    await board.locator(`[data-tb="${key}"]`).first().tap()
+    await page.locator('aside h2').waitFor()
+    await page.waitForTimeout(300)
+  }
+  /** What the agent does from outside, and the time the page needs to hear of it. */
+  const reply = async (id, text, done) => {
+    await fetch(`${base}/api/boards/${slug}/replies/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, done }) })
+    await page.waitForTimeout(500)
+  }
+  const ask = async (label, text) => {
+    await page.getByLabel(label, { exact: true }).last().fill(text)
+    await button('Send').click()
+    await page.locator('.talk p', { hasText: text }).waitFor()
+  }
+  const talk = () => page.locator('aside .talk p').allInnerTexts()
+  const pins = () => board.locator('.tb-pin').count()
+
+  // What was resolved before this browser ever saw it is history, not news.
+  await open()
+  assert.equal(await pins(), 0)
+
+  // The panel is open when the answer comes.
+  await point('#shelf')
+  await ask('Comment', 'What if it is full?')
+  await reply(2, 'The desk keeps the book.', true)
+  assert.deepEqual(await talk(), ['What if it is full?', 'The desk keeps the book.'])
+  await point('#shelf') // the same thing once more is still the same conversation
+  assert.deepEqual(await talk(), ['What if it is full?', 'The desk keeps the book.'])
+  await button('Close').click()
+  await button('Comments 0').click()
+  await page.getByText('Resolved 2').waitFor()
+  await button('Close').click()
+  assert.equal(await pins(), 0, 'read, so it folds away')
+
+  // The page is not even open when the answer comes: the mark and the count wait for the person.
+  await point('#shelf')
+  await ask('Comment', 'For how long?')
+  await page.goto('about:blank')
+  await reply(3, 'Two days.', true)
+  await open()
+  assert.equal(await pins(), 1)
+  await button('Comments 1').click()
+  await page.getByText('Resolved 2').waitFor()
+  await page.locator('aside .row', { hasText: 'Two days.' }).click()
+  assert.deepEqual(await talk(), ['For how long?', 'Two days.'])
+  // Writing on goes to the same thread and opens it again.
+  await ask('Reply', 'And then?')
+  assert.deepEqual([store.get(slug).threads.length, store.get(slug).threads[2].done], [3, false])
+
+  // The person's own Resolve folds it away at once, with an answer in it as well.
+  await reply(3, 'Then it goes back.', false)
+  await button('Resolve').click()
+  await page.waitForTimeout(500)
+  assert.deepEqual(await talk(), [])
+  await open()
+  assert.equal(await pins(), 0)
+  await page.close()
+})
+
+/** One phone and its tabs on a board where the agent answers and resolves in one go. */
+async function reader(slug) {
+  const { store } = talkboard, context = await browser.newContext({ ...SCREENS.phone, locale: 'en-US' })
+  context.setDefaultTimeout(5000)
+  store.show(slug, { source: '<h1>Library</h1><div class="row"><div class="box" id="desk">Desk</div><div class="box" id="shelf">Shelf</div></div>', title: 'Library' })
+  const comments = (page) => page.locator('footer button', { hasText: 'Comments' })
+  const open = async (page) => {
+    await page.goto(`${base}/${slug}`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+    return page
+  }
+  return {
+    context, open,
+    count: (page) => comments(page).innerText(),
+    talk: (page) => page.locator('aside .talk p').allInnerTexts(),
+    read: async (page, words) => {
+      await comments(page).click()
+      await page.locator('aside .row', { hasText: words }).click()
+      await page.locator('aside .talk p', { hasText: words }).last().waitFor()
+    },
+    /** A question this browser has seen, and its answer, which comes while the page shows something else. */
+    answered: async (page, on, answer) => {
+      const { id } = store.comment(slug, [{ ...on, text: `Question for: ${answer}`, version: 1 }]).threads.at(-1)
+      await open(page)
+      await page.goto('about:blank')
+      store.reply(slug, id, { text: answer, done: true })
+      await open(page)
+    },
+  }
+}
+const SHELF = { key: '#shelf', label: 'Shelf' }, WHOLE = { key: null, label: '' }
+
+test('an answer that was read stays read, however the person leaves the page', { timeout: 60000 }, async () => {
+  const { context, open, count, read, answered } = await reader('left')
+  let page = await context.newPage()
+  const counts = []
+  for (const [on, answer, leave] of [
+    [SHELF, 'then a reload', () => page.reload()],
+    [WHOLE, 'then back to the list', () => page.locator('a.back').click().then(() => page.waitForURL(`${base}/`))],
+    [SHELF, 'then the tab is closed', async () => {
+      const next = await context.newPage()
+      await Promise.all([page.waitForEvent('close'), page.close({ runBeforeUnload: true })])
+      page = next
+    }],
+  ]) {
+    await answered(page, on, answer)
+    const before = await count(page)
+    await read(page, answer)
+    await leave()
+    await open(page)
+    counts.push([answer, before, await count(page)])
+  }
+  assert.deepEqual(counts, ['then a reload', 'then back to the list', 'then the tab is closed'].map((answer) => [answer, 'Comments 1', 'Comments 0']))
+  await context.close()
+})
+
+test('what is read in one tab is read in the other, and an answer that comes while nobody looks is not', { timeout: 60000 }, async () => {
+  const { context, open, count, talk, read, answered } = await reader('tabs'), { store } = talkboard
+  const page = await context.newPage(), other = await context.newPage()
+  await answered(page, SHELF, 'Two days.')
+  await open(other)
+  assert.equal(await count(other), 'Comments 1')
+  await read(page, 'Two days.')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await other.locator('footer button', { hasText: 'Comments 0' }).waitFor().catch(() => {}) // the count below says what is there instead
+  const there = await count(other)
+  const { id } = store.comment('tabs', [{ ...WHOLE, text: 'Who asks?', version: 1 }]).threads.at(-1)
+  await fetch(`${base}/api/boards/tabs/replies/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'The desk.' }) }) // both tabs hear of it and write down what they know
+  await other.waitForTimeout(500)
+  await open(other)
+  assert.deepEqual([there, await count(other)], ['Comments 0', 'Comments 1'])
+  await other.close()
+
+  // Looking at another app and coming back leaves the conversation on the screen.
+  const turn = (state) => page.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+  }, state)
+  const settle = async (text) => {
+    await fetch(`${base}/api/boards/tabs/replies/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, done: true }) })
+    await page.locator('aside .talk p', { hasText: text }).waitFor()
+  }
+  await read(page, 'The desk.')
+  await settle('Every morning.')
+  await turn('hidden')
+  await turn('visible')
+  assert.deepEqual(await talk(page), ['Who asks?', 'The desk.', 'Every morning.'])
+  await turn('hidden')
+  await settle('And on Sunday.')
+  await page.evaluate(() => addEventListener('visibilitychange', (e) => e.stopImmediatePropagation(), true)) // a page that is hidden already is not told again when it goes
+  await open(page)
+  assert.equal(await count(page), 'Comments 1')
+  await context.close()
+})
+
+/** Two tabs of one board, as when a link is opened again, and what a person does with comments that are to be sent later. */
+async function twoTabs(slug) {
+  talkboard.store.show(slug, { source: V1, title: 'Order flow' })
+  const context = await browser.newContext({ ...SCREENS.pc, locale: 'en-US' })
+  context.setDefaultTimeout(5000)
+  const open = async (page) => {
+    await page.goto(`${base}/${slug}`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+  }
+  const write = async (page, key, text, how) => {
+    await page.frameLocator('iframe').locator(`[data-tb="${key}"]`).click()
+    await page.getByLabel('Comment').last().fill(text)
+    await page.getByRole('button', { name: how, exact: true }).click()
+    await page.waitForTimeout(500) // sent, and told to the other tab
+  }
+  const sendAll = async (page) => {
+    const button = page.locator('footer button', { hasText: 'Send all' })
+    if (await button.count()) await button.click()
+    await page.waitForTimeout(500)
+  }
+  const [one, two] = [await context.newPage(), await context.newPage()]
+  return { context, one, two, open, write, sendAll, sent: () => talkboard.store.get(slug).threads.map((x) => x.messages[0].text) }
+}
+
+test('comments kept for later in two tabs are all still there, and each is sent once', { timeout: 60000 }, async () => {
+  const { context, one, two, open, write, sent } = await twoTabs('later')
+  const button = (page, count = '') => page.locator('footer button', { hasText: `Send all ${count}` })
+  await open(one)
+  await open(two)
+  await write(one, '#api', 'Does it check the stock?', 'Send later')
+  await button(two, 1).waitFor() // neither tab is opened again: each follows the other
+  await write(two, '#db', 'Which database?', 'Send later')
+  await button(one, 2).waitFor()
+  await button(two, 2).click()
+  await button(one).waitFor({ state: 'detached' })
+  assert.deepEqual(sent(), ['Does it check the stock?', 'Which database?'])
+  await context.close()
+})
+
+test('a tab that slept through it neither drops what another tab kept nor sends it again', { timeout: 60000 }, async () => {
+  const { context, one, two, open, write, sendAll, sent } = await twoTabs('slept')
+  await one.addInitScript(() => addEventListener('storage', (e) => e.stopImmediatePropagation(), true)) // a page that is frozen or cached hears nothing of other tabs
+  await open(one)
+  await open(two)
+  await write(two, '#api', 'Does it check the stock?', 'Send later')
+  await write(one, '#db', 'Which database?', 'Send')
+  assert.deepEqual(sent(), ['Does it check the stock?', 'Which database?'])
+  await write(two, '#board', 'Who looks at it?', 'Send later')
+  await open(one)
+  await sendAll(two)
+  await sendAll(one)
+  assert.deepEqual(sent(), ['Does it check the stock?', 'Which database?', 'Who looks at it?'])
+  await context.close()
 })
 
 test('a person renames a board from the list, and locks it with a star', { timeout: 60000 }, async () => {
@@ -294,6 +517,80 @@ test('a schedule: weeks under the months, a line for today, a diamond on its day
   }
 })
 
+test('work that starts or ends inside a week is drawn there, and two that meet stay in one row', { timeout: 60000 }, async () => {
+  const work = (id, from, to) => `<span id="${id}" style="--from: ${from}; --to: ${to}">${id}</span>`
+  const source = `<h1>Plan</h1><tb-lanes id="weeks" arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w 5w) Jun(1w 2w 3w 4w)"><div><b>Till</b>${work('old', 0.5, 9.4)}<span id="stop" style="--at: 9.4">stop</span></div><div><b>Shop</b><span id="open" style="--at: 0.4">open</span>${work('new', 3, 6)}</div></tb-lanes><tb-lanes id="hours" style="--span: 7.5"><div><b>Bar</b>${work('a', 0, 2.5)}${work('b', 2.5, 5)}${work('c', 5.25, 7.5)}</div></tb-lanes>`
+  talkboard.store.show('fractions', { source, title: 'Plan' })
+  for (const screen of Object.values(SCREENS)) {
+    const page = await browser.newPage({ ...screen })
+    await page.goto(`${base}/fractions`)
+    const frame = await (await page.waitForSelector('iframe')).contentFrame()
+    await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+    const { problems, off, row } = await frame.evaluate(() => {
+      const rect = (id) => document.getElementById(id).getBoundingClientRect(), name = 72 // 4.5em
+      const off = (lanes, span, places) => Object.entries(places).filter(([id, places]) => {
+        const { left, width } = rect(lanes), r = rect(id), unit = (width - name) / span, drawn = places.length === 2 ? [r.left, r.right] : [(r.left + r.right) / 2]
+        return places.some((x, i) => Math.abs(drawn[i] - (left + name + x * unit)) > 1.5)
+      }).map(([id]) => id)
+      return {
+        problems: globalThis.talkboardCheck().problems, row: rect('a').top === rect('b').top,
+        off: [...off('weeks', 13, { old: [0.5, 9.4], stop: [9.4], open: [0.4], new: [3, 6] }), ...off('hours', 7.5, { a: [0, 2.5], b: [2.5, 5], c: [5.25, 7.5] })],
+      }
+    })
+    assert.deepEqual({ problems, off, row }, { problems: [], off: [], row: true })
+    await page.close()
+  }
+})
+
+test('the check names work that cannot be drawn where its numbers say, and is quiet once that is mended', { timeout: 60000 }, async () => {
+  const lanes = (attributes, style) => `<tb-lanes ${attributes}><div><b>Till</b><span style="${style}">new till</span></div></tb-lanes>`
+  const cases = [
+    [lanes('style="--span: 12"', '--from: 8; --to: 3'), /"new till" goes from 8 to 3\. --to must be more than --from/, lanes('style="--span: 12"', '--from: 3; --to: 8')],
+    [lanes('style="--span: 12"', '--from: 8; --to: 16'), /"new till" goes from 8 to 16, but the axis goes from 0 to 12/, lanes('style="--span: 16"', '--from: 8; --to: 16')],
+    [lanes('arrows ticks="Apr May Jun"', '--at: 7'), /"new till" is at 7, but the axis goes from 0 to 3.* with --span/, lanes('arrows ticks="Apr May Jun" style="--span: 12"', '--at: 7')],
+    [lanes('style="--span: 12"', '--at: 16'), /"new till" is at 16, but the axis goes from 0 to 12/, lanes('style="--span: 16"', '--at: 16')],
+    [lanes('style="--span: 12"', '--from: 2w; --to: 4w'), /"new till" needs --from and --to, as plain numbers/, lanes('style="--span: 12"', '--from: 2; --to: 4')],
+    [lanes('style="--span: 12"', '--from: calc(1 + 1.5); --to: 4'), /"new till" needs --from and --to, as plain numbers/, lanes('style="--span: 12"', '--from: 2.5; --to: 4')],
+    [lanes('style="--span: 12"', '--at: 2w'), /"new till" has --at: 2w\. Write a plain number/, lanes('style="--span: 12"', '--at: 2')],
+    [lanes('style="--span: 12"', '--at: 8; grid-column: 10 / span 2'), /"new till" has --at: 8, but stands where its own grid-column or position puts it/, lanes('style="--span: 12"', '--at: 8')],
+    [lanes('arrows style="--span: 12"', '--at: 2w'), /"new till" has --at: 2w\. Write a plain number/, lanes('arrows style="--span: 12"', '--at: 2')],
+  ]
+  const page = await browser.newPage({ ...SCREENS.pc })
+  const said = async (slug, source) => {
+    talkboard.store.show(slug, { source: `<h1>Plan</h1>${source}`, title: 'Plan' })
+    await page.goto(`${base}/frame/${slug}/1`)
+    await page.waitForSelector('html[data-ready]', { state: 'attached' })
+    return page.evaluate(() => globalThis.talkboardCheck().problems.map((p) => p.message))
+  }
+  for (const [i, [wrong, expected, mended]] of cases.entries()) {
+    const messages = await said(`misplaced-${i}`, wrong)
+    assert.equal(messages.length, 1, `${wrong} gives ${JSON.stringify(messages)}`)
+    assert.match(messages[0], expected)
+    assert.deepEqual(await said(`mended-${i}`, mended), [])
+  }
+  await page.close()
+})
+
+test('the check names work with its own grid-column in a lane with a fraction, and only there', { timeout: 60000 }, async () => {
+  const lane = (to, style) => `<h1>Plan</h1><tb-lanes style="--span: 12"><div><b>Till</b><span style="--from: 0; --to: ${to}">old till</span><span id="new" style="${style}">new till</span></div></tb-lanes>`
+  const page = await browser.newPage({ ...SCREENS.pc })
+  const drawn = async (slug, source) => {
+    talkboard.store.show(slug, { source, title: 'Plan' })
+    await page.goto(`${base}/frame/${slug}/1`)
+    await page.waitForSelector('html[data-ready]', { state: 'attached' })
+    return page.evaluate(() => {
+      const { left, width } = document.querySelector('tb-lanes').getBoundingClientRect(), r = document.getElementById('new').getBoundingClientRect(), week = (x) => Math.round(((x - left - 72) / (width - 72)) * 120) / 10 // 72px: the name, 4.5em
+      return { weeks: [week(r.left), week(r.right)], problems: globalThis.talkboardCheck().problems.map((p) => p.message) }
+    })
+  }
+  assert.deepEqual(await drawn('own-whole', lane(2, 'grid-column: 6 / 9')), { weeks: [4, 7], problems: [] })
+  const { problems } = await drawn('own-fraction', lane(2.5, 'grid-column: 6 / 9'))
+  assert.equal(problems.length, 1, `gives ${JSON.stringify(problems)}`)
+  assert.match(problems[0], /"new till" has its own grid-column.* Write --from and --to instead/)
+  assert.deepEqual(await drawn('own-mended', lane(2.5, '--from: 4; --to: 7')), { weeks: [4, 7], problems: [] })
+  await page.close()
+})
+
 test('slides keep their layout on every screen, and can be pointed at', { timeout: 60000 }, async () => {
   const slide = (id, name, inside) => `<tb-slide id="${id}" ${name ? `name="${name}"` : ''}><h2>Less is built twice</h2>${inside}</tb-slide>`
   const source = slide('a', 'A  a scene', '<div class="row"><div id="late" pic="woman angry"><strong>late</strong></div><div id="early" pic="woman point"><strong>early</strong></div></div>') + slide('b', '', '<div><div class="box" style="height: 520px">too much</div></div>') + slide('c', '', '<div><div style="width: 900px">wide</div></div>')
@@ -325,6 +622,22 @@ test('slides keep their layout on every screen, and can be pointed at', { timeou
   assert.deepEqual([seen[0].size, seen[0].paper], [[960, 540], 'rgb(255, 255, 255)'])
   assert.equal(seen[0].problems.length, 2)
   assert.match(seen[0].problems.join(), /slide "Less is built twice" goes \d+px past its edge.*too wide for its margins|too wide for its margins.*goes \d+px past/)
+})
+
+test('a long name of a draft stays off the slide before it', { timeout: 60000 }, async () => {
+  const slide = (id, name) => `<tb-slide id="${id}" name="${name}"><h2>Parcels wait at the shop</h2><p>x</p><small>Source: made up</small></tb-slide>`
+  talkboard.store.show('names', { source: slide('a', 'A  short') + slide('b', `B  ${'how long each parcel waits at the shop '.repeat(3)}`) + slide('c', 'C  short'), title: 'Names' })
+  const page = await browser.newPage()
+  await page.goto(`${base}/names`)
+  const frame = await (await page.waitForSelector('iframe')).contentFrame()
+  await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+  // From the end of the slide before to the top of the name, which stands 8px above its slide.
+  const [long, short] = await frame.evaluate(() => ['#b', '#c'].map((q) => {
+    const el = document.querySelector(q)
+    return el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom - 8 - parseFloat(getComputedStyle(el, '::before').height)
+  }))
+  assert.ok(long >= 16 && short >= 16, `the names start ${long}px and ${short}px below the slide before`)
+  await page.close()
 })
 
 test('every device shows the same typeface, in bold as well, and the list of boards does without it', { timeout: 60000 }, async () => {
@@ -418,4 +731,63 @@ test('every chart draws from its CSV, each bar and dot can be pointed at, and a 
   await again.waitForFunction(() => document.querySelector('#shops svg')?.clientWidth < 700)
   assert.equal(await again.evaluate(() => document.querySelectorAll('#shops svg').length), 1)
   await page.close()
+})
+
+test('the page says an agent is waiting only while one is', { timeout: 180000 }, async () => {
+  talkboard.store.show('left', { source: V1, title: 'Left' })
+  const wait = (seconds, board = '&board=left') => fetch(`${base}/api/wait?seconds=${seconds}${board}`).then((r) => r.json())
+  talkboard.store.markRead(talkboard.store.unread([])) // what other tests left unread would end a wait for any board
+  const page = await browser.newPage({ ...SCREENS.phone, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  await page.goto(`${base}/left`)
+  await page.frameLocator('iframe').locator('[data-tb="#api"]').click()
+  const says = async (words, seconds = 8) => {
+    const status = page.locator('aside .status'), end = Date.now() + seconds * 1000
+    while (await status.innerText() !== words && Date.now() < end) await page.waitForTimeout(100)
+    assert.equal(await status.innerText(), words)
+  }
+  const AWAY = 'Your agent is away and will read this when it is back', HERE = 'Your agent is waiting'
+  await says(AWAY)
+
+  // It gives up after a while, whether it waited for this board or for any.
+  for (const board of ['&board=left', '']) {
+    const waited = wait(1, board)
+    await says(HERE)
+    assert.deepEqual((await waited).threads, [])
+    await says(AWAY, 30)
+  }
+
+  // It asks again and again, at once or after some thought: the page does not waver in between.
+  const seen = []
+  await page.exposeFunction('heard', (text) => seen.push(text))
+  const first = wait(1)
+  await says(HERE)
+  await page.locator('aside .status').evaluate((el) => new MutationObserver(() => window.heard(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }))
+  await first
+  for (let i = 0; i < 5; i++) await wait(1)
+  await page.waitForTimeout(8000)
+  const last = wait(20)
+  await page.waitForTimeout(200)
+  assert.deepEqual(seen, [])
+
+  // It leaves with a comment to work on: the page says so at once, though the wait before this one ended a moment ago.
+  await page.getByLabel('Comment').last().fill('Does it check the stock?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  assert.equal((await last).threads.length, 1)
+  await says('Your agent has read your comments')
+  await page.close()
+})
+
+for (const [name, screen] of Object.entries(SCREENS)) test(`the page of a damaged board does not blame the connection on a ${name}`, { timeout: 60000 }, async () => {
+  const slug = `damaged-${name}`
+  talkboard.store.show(slug, { source: V1 })
+  writeFileSync(join(talkboard.store.dir, slug, 'board.json'), '')
+  const page = await browser.newPage({ ...screen, locale: 'en-US' })
+  await page.goto(`${base}/${slug}`)
+  const problem = page.locator('.problem', { hasText: /\w/ })
+  await problem.waitFor()
+  if (shots) await page.screenshot({ path: join(shots, `${name}-damaged.png`) })
+  assert.equal(await problem.innerText(), 'The server cannot read the record of this board. Ask your agent to run talkboard list, which says how to mend it')
+  await page.close()
+  rmSync(join(talkboard.store.dir, slug), { recursive: true })
 })

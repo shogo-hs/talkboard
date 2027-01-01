@@ -55,7 +55,15 @@ For other agents, add a line to `AGENTS.md` or its equivalent:
 To show a design or explain how something works, read `talkboard guide` first and draw it that way.
 ```
 
+Codex runs commands in a sandbox that by default has no network, not even `127.0.0.1`, so it asks you before it runs `talkboard show`, `wait` and `reply` outside. Say yes: until you do, it cannot publish the board or read your comments.
+
 Then ask: "Draw the order flow with talkboard." The agent draws it and gives you the address.
+
+## Update
+
+Run the `npm install` command above again. If you installed the skill for Claude Code, write that file again as well: it is a copy, and stays as it was.
+
+A server that `talkboard show` started in the background is replaced by the next command; your boards and comments stay. A server you started yourself, for your phone for example, keeps running the old version until you stop it and start it again. So does the one in the background if you changed the version of Node.js as well, with nvm for example: the update is then in another folder, where that server does not look. Stop it once, and the next command starts the new one. `talkboard show` says so when a server is older. When you come from 0.15.0 or earlier, stop the one in the background yourself, once, with the command under [Open it on your phone](#open-it-on-your-phone).
 
 ## How a conversation goes
 
@@ -74,7 +82,7 @@ sequenceDiagram
   E-->>P: the answer and what changed
 ```
 
-Before you see anything, `talkboard show` opens the board in Chrome and looks for overlapping text, text that is too small, arrows that run through boxes, and drawings cut off on a phone. The agent fixes those first. Without Chrome or Chromium, only this check is skipped.
+Before you see anything, `talkboard show` opens the board in Chrome and looks for overlapping text, text that is too small, arrows that run through boxes, and drawings cut off on a phone. The agent fixes those first. If Chrome or Chromium is missing or does not start, only this check is skipped, and the agent is told so.
 
 ## A board is one HTML file, without coordinates
 
@@ -158,6 +166,12 @@ By default the server listens on `127.0.0.1` only. To reach it from your phone, 
 pkill -f "talkboard.* serve"
 ```
 
+That is for Linux and macOS. On Windows, in PowerShell:
+
+```powershell
+Stop-Process -Id (Get-NetTCPConnection -LocalPort 4870 -State Listen).OwningProcess
+```
+
 Then start it again in one of these two ways, and keep it running. If it stops, the next `talkboard show` starts a local-only server again.
 
 **On the same Wi-Fi.** The traffic is not encrypted, so only do this on a network you trust.
@@ -173,7 +187,9 @@ tailscale serve --bg --https=8456 http://127.0.0.1:4870
 talkboard serve --public-url https://<machine>.<tailnet>.ts.net:8456
 ```
 
-`serve` prints addresses that end in `?key=…`. Open one of them on your phone once, and the phone remembers the key. On Wi-Fi, pick your board from the list there: the address your agent gives you starts with `127.0.0.1` and only opens on the same machine.
+`serve` prints addresses that end in `?key=…`. Open one of them on your phone once, and the phone remembers the key; `talkboard url` prints them again. From then on, the address your agent gives you opens on the phone too. On Wi-Fi, `talkboard show` prints two kinds of address: the one that starts with `127.0.0.1` only opens on the same machine, and the phone needs the one after "on another device". When there are several, on a machine with both Wi-Fi and a VPN for example, keep to the one you opened with the key: the phone remembers the key for each address separately.
+
+With `--port`, or with one address of this machine as `--host`, the other commands do not find the server by themselves. Set `TALKBOARD_URL` to the first address `serve` prints, for yourself and for your agent.
 
 If the proxy already decides who gets in, `--no-key` drops the key. Then anyone who reaches that address can read and write.
 
@@ -182,7 +198,7 @@ An agent on another machine can use the same server with `TALKBOARD_URL='https:/
 ## What runs, and where your data stays
 
 - Scripts on a board do not run. Boards are shown in a sandboxed frame that cannot reach the network.
-- Requests from anywhere but this machine need the key. Writes from other sites are refused.
+- Requests from anywhere but this machine need the key. Other sites cannot call the API, neither to write nor to read.
 - Boards and comments are plain files in `~/.local/share/talkboard` (change it with `TALKBOARD_HOME`). Nothing is sent anywhere.
 - To give a board another name, press "Rename" in the list or run `talkboard rename <board> "new name"`. The name stays when the agent draws the board again, and the address does not change.
 - The star on a board in the list makes it a favorite. A favorite cannot be deleted, by you or by an agent, until you take the star off.

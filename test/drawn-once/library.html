@@ -1,0 +1,51 @@
+<title>電子書籍『星の地図』の貸出状況</title>
+<style>
+  .ebook { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 52px; height: 72px; margin: 4px auto 8px; border-radius: 4px 8px 8px 4px; border: 2px solid var(--blue); border-left-width: 8px; background: var(--blue-bg); color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1; writing-mode: vertical-rl; }
+  .ebook.none { border: 2px dashed var(--amber); background: none; }
+  .ebook.big { width: 76px; height: 104px; font-size: 17px; }
+  .free { text-align: center; }
+</style>
+
+<h1>『星の地図』は3つとも貸出中。次は1/1に空き、江口さんの番になる</h1>
+<p>12月30日の状態。名前と日付は説明用の例です。</p>
+
+<div class="row top">
+  <div class="group" id="borrowers" data-tone="blue">
+    <h3>借りている 3人（空き 0）</h3>
+    <div class="cast">
+      <div id="aoki" pic="person happy"><span class="ebook">星の地図</span><strong>青木さん</strong>1/1 まで</div>
+      <div id="ito" pic="person happy"><span class="ebook">星の地図</span><strong>伊藤さん</strong>1/6 まで</div>
+      <div id="ueda" pic="person happy"><span class="ebook">星の地図</span><strong>上田さん</strong>1/11 まで</div>
+    </div>
+  </div>
+  <div class="group" id="waiters" data-tone="amber">
+    <h3>待っている 3人（左から順番）</h3>
+    <div class="cast">
+      <div id="eguchi" pic="person think clock"><span class="ebook none"></span><strong>江口さん</strong>遅くとも 1/1 に案内</div>
+      <div id="ogawa" pic="person think clock"><span class="ebook none"></span><strong>小川さん</strong>遅くとも 1/6 に案内</div>
+      <div id="kato" pic="person think clock"><span class="ebook none"></span><strong>加藤さん</strong>遅くとも 1/11 に案内</div>
+    </div>
+  </div>
+</div>
+
+<h2>14日たつと自動で返り、待つ人へ順に回る</h2>
+<tb-lanes arrows ticks="12/18〜 12/25〜 1/1〜 1/8〜" now="12 今日" style="--span: 28">
+  <div><b>1つ目</b><span id="loan-aoki" data-tone="blue" style="--from: 0; --to: 14">青木さん 14日間</span><span id="turn-eguchi" data-tone="amber" style="--from: 14; --to: 17">江口さんの返事待ち</span></div>
+  <div><b>2つ目</b><span id="loan-ito" data-tone="blue" style="--from: 5; --to: 19">伊藤さん 14日間</span><span id="turn-ogawa" data-tone="amber" style="--from: 19; --to: 22">小川さんの返事待ち</span></div>
+  <div><b>3つ目</b><span id="loan-ueda" data-tone="blue" style="--from: 10; --to: 24">上田さん 14日間</span><span id="turn-kato" data-tone="amber" style="--from: 24; --to: 27">加藤さんの返事待ち</span></div>
+</tb-lanes>
+<p>返事を待つのは最長3日。早い返却や、返事のない人がいれば、後ろの人の番は早まる。</p>
+
+<h2>江口さんが3日返事をしなければ、小川さんへ回す</h2>
+<div class="row" style="justify-content: space-evenly">
+  <div id="returned" class="free"><span class="ebook big">星の地図</span><strong>1/1 に返却</strong><br>1つ空く</div>
+  <div id="eguchi-silent" pic="person sleep letter"><strong>江口さん</strong>1/4 まで返事なし</div>
+  <div id="ogawa-next" pic="person happy letter"><strong>小川さん</strong>1/7 までに返事をすれば借りられる</div>
+</div>
+<tb-link from="returned" to="eguchi-silent" carry="letter">1/1 に案内</tb-link>
+<tb-link from="eguchi-silent" to="ogawa-next" carry="letter">1/4 に次へ</tb-link>
+
+<div class="row top">
+  <div class="note" id="q-days" data-state="undecided"><strong>返事を待つのは3日でよい？</strong><br>3日は仮の案。長くすると、誰も読めない日が増える。</div>
+  <div class="note" id="q-place" data-state="undecided"><strong>飛ばした江口さんは列のどこへ？</strong><br>おすすめは、1回目は小川さんのすぐ後ろ、2回続いたら列から外す。旅行などで見落とした人も、もう一度借りられる。</div>
+</div>
