@@ -10,6 +10,7 @@ import { frameHtml, isSlides, readBoard, titleOf } from './frame.js'
 import { picWords, searchPics } from '../board/pics.js'
 import { searchIcons } from './icons.js'
 import { look, takeStill } from './look.js'
+import { PDF_MARK } from './pdf.js'
 import { createTalkboard, elsewhere, loadKey, versionOnDisk } from './server.js'
 import { home, toSlug } from './store.js'
 
@@ -23,7 +24,8 @@ const HELP = `talkboard — draw a board, let a person point at it, read what th
   talkboard comments [board…] [--all]                                 print open threads again
   talkboard look <file | board>                                       only check and take screenshots; of slides, one 1920×1080 PNG each
   talkboard source <board> [version]                                  print the source of a board
-  talkboard export <board> [file]                                     one HTML file that opens without talkboard and without a network
+  talkboard export <board> [file]                                     one HTML file that opens without talkboard and without a network;
+                                                                      a file name that ends in .pdf gives a PDF, with a page for each slide
   talkboard icons <word…>                                             names to use in icon="…"
   talkboard pics [word…]                                              words to use in pic="…": people, robots, faces, things
   talkboard list                                                      boards and their addresses
@@ -61,6 +63,7 @@ async function call(path, { method = 'GET', body, signal } = {}) {
   const { base, key } = target()
   const headers = { ...(key && { authorization: `Bearer ${key}` }), ...(body && { 'content-type': 'application/json' }) }
   const res = await fetch(base + path, { method, headers, body: body && JSON.stringify(body), signal })
+  if (res.headers.get('content-type') === 'application/pdf') return Buffer.from(await res.arrayBuffer())
   const text = await res.text()
   if (res.ok) return res.headers.get('content-type')?.startsWith('application/json') ? JSON.parse(text) : text
   let message = text.trim()
@@ -88,6 +91,13 @@ function startServer() {
   const node = existsSync(process.execPath) ? process.execPath : 'node' // Node.js itself may have been updated as well
   spawn(node, [join(ROOT, 'bin', 'talkboard.js'), 'serve', 'background'], { detached: true, stdio: ['ignore', out, out] }).unref()
   closeSync(out)
+}
+
+/** Leaves the folder of the command that started this server: a folder that a process runs in cannot be removed on Windows, and its drive cannot be unmounted. */
+function leaveFolder() {
+  process.env.TALKBOARD_HOME = resolve(home()) // both may be relative to the folder that is left
+  if (process.env.TALKBOARD_BROWSER) process.env.TALKBOARD_BROWSER = resolve(process.env.TALKBOARD_BROWSER)
+  process.chdir(home())
 }
 
 /** What the server says about itself. Waits for one that is being replaced, and starts a local one when none is running. A server given by TALKBOARD_URL is never started. */
@@ -187,6 +197,25 @@ async function lostMarks(board, keys) {
   })
 }
 
+/** The words a person sees on a board, as a set. The segmenter also finds them where no spaces stand between them, as in Japanese. */
+const wordsOf = (source) => new Set([...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(source.replace(/<(style|script)\b[\s\S]*?<\/\1>|<[^>]+>/gi, ' ').toLowerCase())].filter((w) => w.isWordLike).map((w) => w.segment))
+
+/**
+ * What to do when this board was published over one of somebody else: every project on a machine shares one list, and agents like to call a board "architecture".
+ * Measured: boards of two projects share up to two fifths of the words of the shorter one, and one board drawn again more than half. Boards about related things can share as much, and then nothing is said. Nor is it when this very drawing was here before: that is somebody putting a board back.
+ * `was` is the board as it stood before, with the name that the list showed. That name alone could mislead: one given by a person stays when other work is drawn over it, so the drawing's own title comes first.
+ */
+async function drawnOver({ slug, versions }, source, was) {
+  const earlier = versions.slice(0, -1).reverse(), now = wordsOf(source)
+  const sourceOf = ({ n }) => call(`/api/boards/${encodeURIComponent(slug)}/source/${n}`).catch(() => '')
+  if (!earlier.length) return []
+  const [{ n }] = earlier, old = await sourceOf(earlier[0]), before = wordsOf(old), least = Math.min(before.size, now.size)
+  if (least < 12 || now.intersection(before).size / least > 0.5) return [] // too few words to tell, or the same board
+  for (const version of earlier.slice(1)) if (await sourceOf(version) === source.replace(/^\uFEFF/, '')) return [] // `call` reads without that mark, a file may have it
+  const own = titleOf(old) || slug, listed = was?.versions.at(-1).n === n ? was.title : own // the same file shown once more: by now the list names that one
+  return [`note: this may have replaced another board. Until now "${slug}" showed "${own}" (v${n}${listed === own ? '' : `, "${listed}" in the list`}), which has few words in common with yours. If yours is that board drawn anew, go on. If not, it belongs to other work, and so do its comments: answer none of them. Before you give out the address or wait, publish yours under a name of its own, such as --board <project>-${slug}, and put the other one back: talkboard source ${slug} ${n} > ${slug}-v${n}.html, then talkboard show ${slug}-v${n}.html --board ${slug}`]
+}
+
 function load(file) {
   if (!file) throw new Stop('Which file? talkboard show <file>')
   let text
@@ -195,6 +224,8 @@ function load(file) {
   } catch (e) {
     throw new Stop(`Cannot read ${file}: ${e.message}`)
   }
+  // The first two bytes of UTF-16 are never UTF-8. Read on, it would be published as a board of broken letters.
+  if (/^\uFFFD\uFFFD/.test(text)) throw new Stop(`${file === '-' ? 'The input' : file} is not UTF-8. If > in Windows PowerShell wrote it, other letters than English ones may be lost in it too: run that command again in Command Prompt, or as cmd /c "… > file". Otherwise save the file as UTF-8`)
   return readBoard(text, basename(file), file === '-' ? '.' : dirname(resolve(file)))
 }
 
@@ -222,10 +253,11 @@ const commands = {
       if (errors.length && !o.force) throw new Stop('Not published because of the errors above (--force publishes anyway)')
     }
     const health = await ready()
+    const was = await call(`/api/boards/${encodeURIComponent(slug)}`).catch(() => undefined) // a new board; any other trouble stops the next line as well
     const board = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'PUT', body: { source, title: o.title ?? titleOf(source), note: o.note ?? '' } })
     const address = addressOf(board, health)
     say(`published ${slug} v${board.versions.at(-1).n}: ${address}`, `Tell the person ${address.includes('\n') ? 'both kinds of address, as the first opens only on this machine' : 'the address'}, then run: talkboard wait ${slug}`, ...outdated(health))
-    if (keys) for (const line of await lostMarks(board, keys)) say(line)
+    for (const line of [...await drawnOver(board, source, was), ...keys ? await lostMarks(board, keys) : []]) say(line)
   },
 
   async wait(boards, o) {
@@ -287,8 +319,16 @@ const commands = {
         throw forbidden(e) ? e : new Stop(`Cannot write ${path}: ${e.message}`)
       }
     }
-    if (!o.force && existsSync(path) && !unless(() => readFileSync(path, 'utf8')).startsWith(MARK)) throw new Stop(`${path} exists and is not an exported board. Name another file, or add --force to write over it`)
+    if (!o.force && existsSync(path) && ![unless(() => readFileSync(path, 'latin1'))].some((text) => text.startsWith(MARK) || text.endsWith(PDF_MARK))) throw new Stop(`${path} exists and is not an exported board. Name another file, or add --force to write over it`)
     const { versions } = await call(`/api/boards/${encodeURIComponent(slug)}`), { n } = versions.at(-1)
+    const orOutdated = (e) => {
+      throw e instanceof Stop ? new Stop([e.message, ...outdated(health)].join('\n')) : e
+    }
+    if (/\.pdf$/i.test(path)) {
+      const pdf = await call(`/api/boards/${encodeURIComponent(slug)}/pdf/${n}`).catch(orOutdated)
+      unless(() => writeFileSync(path, pdf))
+      return say(`exported ${slug} v${n}: ${path} (${(pdf.length / 1e6).toFixed(1)} MB)`, 'Slides have a page each, and what stands outside them is not in the file; any other board is one page. Comments and replies are not in it. Tell the person, and let them decide whom it goes to.')
+    }
     let still, why
     try {
       const html = await call(`/frame/${encodeURIComponent(slug)}/${n}?still`) // from the server, which may have icons that this machine has not
@@ -296,9 +336,7 @@ const commands = {
     } catch (e) {
       why = e.message.split('\n')[0].replace('run talkboard look outside it to have the board checked', 'run talkboard export outside it')
     }
-    const { html, kept } = await call(`/api/boards/${encodeURIComponent(slug)}/export/${n}`, { method: 'POST', body: { still } }).catch((e) => {
-      throw e instanceof Stop ? new Stop([e.message, ...outdated(health)].join('\n')) : e
-    })
+    const { html, kept } = await call(`/api/boards/${encodeURIComponent(slug)}/export/${n}`, { method: 'POST', body: { still } }).catch(orOutdated)
     unless(() => writeFileSync(path, html))
     say(`exported ${slug} v${n}: ${path} (${(Buffer.byteLength(html) / 1e6).toFixed(1)} MB)`,
       'Whoever gets this file can read everything on the board, and what is only in its source, such as hidden words and notes in CSS or Mermaid. Comments, replies and older versions are not in it. Tell the person, and let them decide whom it goes to.',
@@ -345,6 +383,7 @@ const commands = {
     const host = o.host ?? '127.0.0.1', port = Number(o.port ?? PORT), publicUrl = o['public-url']
     if (publicUrl && !URL.canParse(publicUrl)) throw new Stop('--public-url takes a full address such as https://talkboard.example.com')
     if (o['no-key'] && !publicUrl) throw new Stop('--no-key only applies to --public-url')
+    if (how === 'background') leaveFolder()
     const renew = () => {
       if (!server.listening) return // two commands may ask at once
       server.close(() => (startServer(), process.exit(0)))

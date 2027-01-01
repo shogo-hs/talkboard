@@ -343,6 +343,6 @@ tb-slide.cover small { color: inherit; }
   /* The words start a little lower, about the middle of the picture. */
   :is(.row, .col) > [pic]:not(.box, :has(> tb-say)) { padding-top: 16px; }
   :is(.row, .col) > [pic]:not(.box, :has(> tb-say)) > .tb-pic { margin-top: -16px !important; }
-  :is(.row, .col) > [pic]:not(:has(> tb-say)) > .tb-pic { --d: 76px; float: left; margin: 0 14px 0 0; }
+  :is(.row, .col) > [pic]:not(:has(> tb-say)) > .tb-pic { --d: 76px; float: left; margin: 0 14px var(--beside, 0) 0; }
   h1 { font-size: 22px; }
 }

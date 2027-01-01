@@ -53,6 +53,15 @@ const BOARD = `<h1>A parcel finds nobody at home</h1>
 <pre class="mermaid">flowchart LR\n  a[Van] --> b[Door]</pre>`
 const SLIDES = '<title>Late parcels</title><tb-slide id="rain"><h2>On rainy days a parcel takes twice as long</h2><div class="row"><div class="box" id="dry">Dry: 1 day</div><div class="box" id="wet">Rain: 2 days</div></div><tb-link from="dry" to="wet">becomes</tb-link></tb-slide>'
 
+/** Paints all of a drawing anew. Where the browser painted it bit by bit as it loaded, a rounded corner can differ by 1 in 255 from one that was painted at once. */
+const repaint = async () => {
+  const { style } = document.documentElement, frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  style.visibility = 'hidden'
+  await frames()
+  style.visibility = ''
+  await frames()
+}
+
 test('an exported file looks the same as the page, on a pc and on a phone', { timeout: 180000 }, async () => {
   for (const [slug, source] of Object.entries({ parcel: BOARD, rain: SLIDES })) {
     const { html } = await exported(slug, source)
@@ -65,6 +74,7 @@ test('an exported file looks the same as the page, on a pc and on a phone', { ti
       let same = false
       for (let i = 0; i < 10 && !same; i++) { // the page settles for a moment after it is ready
         await file.waitForTimeout(300)
+        for (const p of [page, file]) await p.frames()[1].evaluate(repaint)
         same = (await stage.screenshot({ animations: 'disabled' })).equals(await file.screenshot({ animations: 'disabled' }))
       }
       assert.ok(same, `${slug} on a ${name}, ${colorScheme}`)
@@ -176,6 +186,20 @@ test('an exported file shows the drawing where no scripts run, and the command s
   await live.close()
 })
 
+test('where no scripts run, an exported file has no gap between a picture and its words on a wide screen', { timeout: 60000 }, async () => {
+  const words = 'takes the parcel, weighs it, prints a label and puts it on the shelf behind the desk'
+  const { html } = await exported('gap', `<h1>Desk</h1><div class="row"><div class="box" pic="robot"><strong>Counter</strong>${words}</div><div class="box" pic="robot"><strong>Van</strong>leaves at noon</div></div>`)
+  const room = async (options) => {
+    const { page } = await open(html, { ...options, javaScriptEnabled: false })
+    const found = await page.evaluate(() => [...document.querySelectorAll('.tb-pic')].map((pic) => parseFloat(getComputedStyle(pic).marginBottom)))
+    await page.close()
+    return found
+  }
+  const [long, short] = await room(SCREENS.phone)
+  assert.ok(long > 0 && short === 0, `on a phone the sentence still ends beside its picture: ${long}px, ${short}px`)
+  assert.deepEqual(await room({ viewport: { width: 1000, height: 700 } }), [6, 6])
+})
+
 // Two colours, and EXIF that turns them, with a place, a camera and a day in it; each also has a comment of its format. Made for this test.
 const PHOTOS = {
   jpeg: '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',
@@ -228,6 +252,7 @@ test('the Export button saves the version on the screen, and says first what is 
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 340, 'the buttons fit beside the version')
     }
     await page.getByRole('button', { name: 'Export' }).click()
+    await page.getByRole('menuitem', { name: 'Web page (HTML)' }).click()
     const ask = page.getByRole('alertdialog')
     await ask.getByText(/can read everything on the board.*Size: [\d.]+ MB.*one picture/).waitFor()
     const coming = page.waitForEvent('download')

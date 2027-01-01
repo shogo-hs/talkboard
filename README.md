@@ -205,12 +205,18 @@ An agent on another machine can use the same server with `TALKBOARD_URL='https:/
 
 ## Give it to somebody without talkboard
 
-Press "Export" at the top right of a board, or have your agent run `talkboard export checkout`. You get one HTML file, mostly of 1 to 7 MB. It opens in a browser without talkboard and without a network, on a PC or a phone, and looks as it does on your screen. Words can be selected; comments cannot be left.
+Press "Export" at the top right of a board and choose between a PDF and a web page, or ask your agent for either.
 
-- **Whoever has the file can read everything on the board**, so look at the board once more before you hand it on. Words that are in its source but not in the picture can be read as well: those hidden with CSS, and notes in CSS (`/* … */`) and Mermaid (`%% …`). HTML comments are taken out. Ask your agent to look for the rest.
+**PDF** (`talkboard export checkout checkout.pdf`): each slide is a page of 13.33 × 7.5 inches, and a board without slides is one long page, drawn as on a PC, and wider where you would have to scroll sideways. It looks as it does on your screen; words can be selected, and lines stay sharp when you zoom in. Names of drafts and anything outside the slides are left out. The machine where talkboard runs needs Chrome or Chromium for it.
+
+**Web page** (`talkboard export checkout`): you get one HTML file, mostly of 1 to 7 MB. It opens in a browser without talkboard and without a network, on a PC or a phone, and looks as it does on your screen. Words can be selected; comments cannot be left.
+
+Before you hand it on:
+
+- **Whoever has the file can read everything on the board**, so look at the board once more before you hand it on. In the web page, words that are in its source but not in the picture can be read as well: those hidden with CSS, and notes in CSS (`/* … */`) and Mermaid (`%% …`). HTML comments are taken out. Ask your agent to look for the rest.
 - Comments, answers, older versions, your key and your addresses are not in it. Scripts that came with the board do not run.
 - From JPEG, PNG, WebP and GIF pictures it takes out what cameras and editors write into them, such as the place and the time of a photo. Where it cannot, as with AVIF, it says so before you save.
-- Some mail and chat apps preview a file without running scripts. They show the board as drawn for a phone. To make that picture, `talkboard export` needs Chrome or Chromium and tells you when it is missing; the button does not need it. It has not been tried on a real iPhone yet.
+- Some mail and chat apps preview a web page without running scripts. They show the board as drawn for a phone. To make that picture, `talkboard export` needs Chrome or Chromium and tells you when it is missing; the button does not need it. It has not been tried on a real iPhone yet.
 
 ## What runs, and where your data stays
 
@@ -218,6 +224,7 @@ Press "Export" at the top right of a board, or have your agent run `talkboard ex
 - Requests from anywhere but this machine need the key. Other sites cannot call the API, neither to write nor to read.
 - Boards and comments are plain files in `~/.local/share/talkboard` (change it with `TALKBOARD_HOME`). Nothing is sent anywhere.
 - To tell an agent which board you mean, press its ID, in the list or at the top of the board, and paste it into your message. Every board has its own, and the agent finds the board by it without looking through the others.
+- All your projects share one list, and two boards of the same name are two versions of one board. The guide has agents put the project in the name, and `talkboard show` tells the agent when its drawing seems to have replaced a board of other work, and how to put that one back.
 - To give a board another name, press "Rename" in the list or run `talkboard rename <board> "new name"`. The name stays when the agent draws the board again, and the address and the ID do not change.
 - The star on a board in the list makes it a favorite. A favorite cannot be deleted, by you or by an agent, until you take the star off.
 - When you are done with a board, press "Delete" in the list or run `talkboard delete <board>`. It goes to the trash with its comments. "Trash" at the top of the list, or `talkboard restore <board>`, brings it back. After 3 days in the trash its files are deleted for good.

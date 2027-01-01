@@ -229,6 +229,61 @@ test('on a phone words stay beside their picture, in a row that starts at the to
   await page.close()
 })
 
+test('on a phone a sentence that begins beside its picture ends beside it, where its words fit there', { timeout: 60000 }, async () => {
+  const label = 'The counter takes the parcel, weighs it and prints a label. '
+  const source = `<h1>Desk</h1><div class="row"><div pic="robot" id="plain"><strong>Counter</strong>takes the parcel, <b>weighs</b> it, prints a label and puts it on the shelf</div><div class="box" pic="robot" id="box"><strong>Counter</strong><p>${label}${label}</p><p>Open until six, also on the days before a holiday</p></div></div>
+<div class="row"><div pic="robot" id="short"><strong>Van</strong>leaves at noon</div><div class="box" pic="robot" id="many"><strong>Counter</strong>${label.repeat(7)}</div><div class="box" pic="robot" id="word" style="--pic: 130px"><strong>Counter</strong>takes every parcel, weighs it, prints a label and, when nobody is waiting there, sorts out misunderstandings</div><div pic="robot" id="thin" style="width: 150px"><strong>Shelf</strong>what no one came for so far</div><div style="height: 172px"><div class="col"><div class="box" pic="robot" id="full"><strong>Counter</strong>${label}${label}</div></div></div></div>
+<div class="row"><div class="box" pic="robot" id="code"><strong>Counter</strong><p>Opens the desk for everyone in town, and</p><p>Runs <code>desk open</code> each morning and <code>desk close</code> at night</p></div></div>
+<div class="col" style="height: 300px; justify-content: center"><div pic="robot" id="middle"><strong>Counter</strong>${label}${label}</div></div>
+<div style="display: flex; align-items: center"><div style="width: 30px; height: 260px"></div><div class="col" style="flex: 1"><div class="box" pic="robot" id="level" style="margin: 0"><strong>Counter</strong>${label}${label}</div></div></div>
+<div style="height: 110px"><div class="col"><div class="box" pic="robot" id="past"><strong>Counter</strong>${label}${label}</div></div></div>`
+  const page = await open('sentence', source, SCREENS.phone)
+  /** For the strong and each text after it: how many of its lines start beside the picture, and how many under it. */
+  const lines = (id) => page.evaluate((id) => {
+    const host = document.getElementById(id), { right } = host.querySelector('.tb-pic').getBoundingClientRect(), range = document.createRange()
+    return [...host.childNodes].filter((n) => n.nodeType === 3 || /^(P|STRONG)$/.test(n.nodeName)).map((n) => {
+      range.selectNodeContents(n)
+      const under = [...range.getClientRects()].filter((r) => r.width > 1).map((r) => r.left < right - 1)
+      return under.includes(true) ? (under.includes(false) ? 'split' : 'under') : 'beside'
+    })
+  }, id)
+  assert.deepEqual(await lines('plain'), ['beside', 'beside', 'beside'])
+  assert.deepEqual(await lines('box'), ['beside', 'beside', 'under'], 'the next paragraph has the full width')
+  // Where the place stands in the middle of a height, it moves while it gets taller.
+  for (const id of ['middle', 'level']) assert.deepEqual(await lines(id), ['beside', 'beside'], id)
+  assert.deepEqual(await lines('code'), ['beside', 'beside', 'split'], 'a paragraph that begins under the picture stays there, though a part of it starts further right')
+  // These stay as the browser puts them: many lines, a word that would be cut, a narrow place, a height without room or already too small.
+  for (const id of ['short', 'many', 'word', 'thin', 'full', 'code', 'past']) assert.equal(await page.evaluate((id) => getComputedStyle(document.getElementById(id).querySelector('.tb-pic')).marginBottom, id), '0px', id)
+  for (const id of ['many', 'word', 'thin']) assert.equal((await lines(id))[1], 'split', id)
+  await page.close()
+  // On a wider screen the picture stands above its words again.
+  const outer = await browser.newPage(SCREENS.phone)
+  await outer.goto(`${base}/sentence`)
+  const frame = await (await outer.waitForSelector('iframe')).contentFrame(), set = (is) => frame.waitForFunction((is) => {
+    const pic = document.querySelector('#plain > .tb-pic') // not there until the board has been drawn
+    return !!pic && parseFloat(getComputedStyle(pic).marginBottom) > 6 === is
+  }, is, { timeout: 5000 })
+  await set(true)
+  await outer.setViewportSize(SCREENS.pc.viewport)
+  await set(false)
+  await outer.close()
+})
+
+test('on a phone the paragraph after a sentence beside a picture begins under the picture, however close the lines are', { timeout: 60000 }, async () => {
+  const words = { ja: '受付は荷物を受け取って重さを量り、ラベルを印刷してから奥の棚に置く。', en: 'The counter takes the parcel, weighs it and prints a label. ' }
+  const cases = Object.keys(words).flatMap((lang) => [0.9, 1, 1.1, 1.2, 1.5].map((high) => [lang, high]))
+  const page = await open('close', `<h1>Desk</h1><div class="row">${cases.map(([lang, high]) => `<div class="box" pic="robot" style="line-height: ${high}"><strong>Counter</strong>${`<p style="margin: 0">${words[lang].repeat(2)}</p>`.repeat(2)}</div>`).join('')}</div>`, SCREENS.phone)
+  const seen = await page.evaluate(() => [...document.querySelectorAll('.row > .box')].map((host) => {
+    const { right } = host.querySelector('.tb-pic').getBoundingClientRect(), range = document.createRange()
+    return [...host.querySelectorAll('p')].map((p) => {
+      range.selectNodeContents(p)
+      return [...new Set([...range.getClientRects()].map((r) => (r.left < right - 1 ? 'under' : 'beside')))].join(' and ')
+    })
+  }))
+  assert.deepEqual(seen.map((at, i) => [...cases[i], ...at]), cases.map((one) => [...one, 'beside', 'under']))
+  await page.close()
+})
+
 test('what stands under a row in a group does not touch it, unless a height that was written has no room', { timeout: 60000 }, async () => {
   const boxes = (...ids) => ids.map((id) => `<div class="box" id="${id}" style="height: 50px">${id}</div>`).join('')
   const source = `<h1>Shop</h1><div class="group"><h3>Back room</h3><div class="row">${boxes('a', 'b')}</div><div class="note" id="n">Open on Sunday?</div><div class="row">${boxes('c')}</div><div class="row">${boxes('d')}</div></div><div style="height: 230px">${boxes('e', 'f', 'g', 'h')}</div>`
@@ -632,6 +687,34 @@ test('words that were measured before their typeface came are measured again', {
   await frame.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)) })
   assert.equal(await at(frame), right)
   await page.close()
+})
+
+test('slides drawn before their frame had its size look the same as slides that were opened at once', { timeout: 60000 }, async () => {
+  talkboard.store.show('unplaced', { source: `<tb-slide name="A draft with a name so long that it needs two lines over the slide, and then some more words"><h2>Rain</h2><div class="row"><div class="box" id="dry">Dry: 1 day</div><div class="box" id="wet">Rain: 2 days</div></div><tb-link from="dry" to="wet">becomes</tb-link>
+<div class="row"><div pic="person" id="Ana">Ana</div><div pic="person" id="Ben">Ben</div></div><tb-link from="Ana" to="Ben" carry="letter"></tb-link></tb-slide>
+<tb-slide><h2>Van</h2><pre class="mermaid">flowchart LR\n  a[Van] --> b[Door]</pre></tb-slide>`, title: 'unplaced' })
+  for (const screen of Object.values(SCREENS)) {
+    const looks = []
+    for (const first of ['', 'width: 0 !important; height: 0 !important', 'width: 300px !important']) {
+      const page = await browser.newPage(screen)
+      await page.addInitScript((css) => {
+        if (window !== top) return
+        const sheet = new CSSStyleSheet()
+        sheet.replaceSync(`iframe { ${css} }`)
+        document.adoptedStyleSheets = [sheet]
+      }, first)
+      await page.goto(`${base}/unplaced`)
+      const frame = await (await page.waitForSelector('iframe', { state: 'attached' })).contentFrame()
+      await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+      await page.evaluate(() => (document.adoptedStyleSheets = []))
+      await page.waitForTimeout(500)
+      looks.push(await frame.evaluate(() => [...document.querySelectorAll('#tb-board *')].map((el) => [el.tagName, el.id, ...Object.values(el.getBoundingClientRect().toJSON()).map(Math.round)].join(' '))))
+      await page.close()
+    }
+    assert.ok(looks[0].length > 30)
+    assert.deepEqual(looks[1], looks[0], 'no size at first')
+    assert.deepEqual(looks[2], looks[0], 'narrow at first')
+  }
 })
 
 test('a schedule looks the same after the window was narrower as it does when it is opened', { timeout: 60000 }, async () => {
