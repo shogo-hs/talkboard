@@ -252,7 +252,7 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
       res.on('close', () => (clearInterval(beat), streams.delete(res)))
       return
     }
-    if (path === '/api/boards' && method === 'GET') return json(res, store.list().map((b) => ({ ...view(b), threads: undefined, open: b.threads.filter((t) => !t.done).length, answered: b.threads.filter((t) => !t.done && t.messages.at(-1).by === 'agent').length })))
+    if (path === '/api/boards' && method === 'GET') return json(res, store.list().map((b) => ({ ...view(b), threads: undefined, open: b.threads.filter((t) => !t.done).length, replies: b.threads.filter((t) => t.messages.at(-1).by === 'agent').map((t) => ({ id: t.id, count: t.messages.length, at: t.messages.at(-1).at, done: t.done })) })))
 
     if (path === '/api/trash' && method === 'GET') return json(res, store.trash().map(({ threads, ...b }) => b))
     const back = path.match(/^\/api\/trash\/([^/]+)\/restore$/)?.[1]

@@ -1006,7 +1006,7 @@ function paint() {
     if (!el) continue
     const r = box(el)
     const pin = layer.appendChild(document.createElement('button'))
-    pin.className = `tb-pin${mark.answered ? ' answered' : ''}`
+    pin.className = `tb-pin${mark.answered ? ' answered' : ''}${mark.old ? ' old' : ''}`
     pin.textContent = `${mark.answered ? '↩ ' : ''}${mark.count}`
     pin.setAttribute('aria-label', mark.title)
     const x = Math.min(Math.max(r.x + r.w - 4, 18 * size), root.clientWidth - 18 * size)
