@@ -311,6 +311,33 @@ test('a long word in the name of a lane is not covered by the work, which stays 
   }
 })
 
+test('a word too long for a short chevron stands under it and does not run past the tip', { timeout: 60000 }, async () => {
+  const source = `<h1>Move</h1><tb-lanes id="a" arrows ticks="Feb(1w 2w 3w 4w) Mar(1w 2w 3w 4w 5w) Apr(1w 2w 3w 4w)"><div><b>Staff</b>${work(6, 7, 'afternoon 1')}${work(7, 8, 'afternoon 2')}${work(8, 9, 'one two')}</div></tb-lanes>`
+  const page = await open('long-word', source)
+  const found = await page.evaluate(() => [...document.querySelectorAll('#a .tb-words')].map((words) => {
+    const bar = words.parentElement.getBoundingClientRect(), r = words.getBoundingClientRect()
+    return [words.textContent, r.top >= bar.top + 32 ? 'under' : r.right <= bar.right - 5 ? 'inside' : 'cut']
+  }))
+  assert.deepEqual(found, [['afternoon 1', 'under'], ['afternoon 2', 'under'], ['one two', 'inside']])
+  assert.deepEqual(await problems(page), [])
+  await page.close()
+})
+
+test('the name of a lane does not touch the work beside it, and takes no more room where nothing is beside it', { timeout: 60000 }, async () => {
+  const plan = (id, from) => `<section><tb-lanes id="${id}" style="--span: 6"><div><b>Request A</b>${work(from, 4, 'reads')}</div><div><b>Shop</b>${work(2, 6, 'sells')}</div></tb-lanes></section>`
+  for (const [screen, width] of [['wide', 1280], ['phone', 390]]) {
+    const page = await open(`touch-${screen}`, `<h1>One copy</h1>${plan('beside', 0)}${plan('apart', 1)}`, { viewport: { width, height: 800 } })
+    const [beside, apart] = await page.evaluate(() => ['beside', 'apart'].map((id) => {
+      const name = document.querySelector(`#${id} b`), words = document.createRange()
+      words.selectNodeContents(name)
+      return { gap: Math.round(name.nextElementSibling.getBoundingClientRect().left - words.getBoundingClientRect().right), column: name.offsetWidth }
+    }))
+    assert.equal(beside.gap >= 6, true, `${beside.gap}px between the name and the work at ${width}px`)
+    assert.equal(apart.column, 72)
+    await page.close()
+  }
+})
+
 test('two schedules under each other keep one axis when a name in one of them is long', { timeout: 60000 }, async () => {
   const plan = (id, name) => `<tb-lanes id="${id}" arrows ticks="Apr May Jun"><div><b>${name}</b>${work(0, 2, 'by van')}</div></tb-lanes>`
   const page = await open('one-axis', `<h1>Move</h1><h2>Now</h2>${plan('now', 'Packing')}<h2>Later</h2>${plan('later', 'Transportation')}`)

@@ -367,7 +367,8 @@ function fitWords(stay = []) {
         el.style.whiteSpace = 'nowrap'
         const room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), wide = width(words)
         el.style.whiteSpace = ''
-        const short = wide > room && !(room >= 48 && wide <= room * 1.8)
+        // In two lines they fit only if each word does: what runs past the tip is paper on paper.
+        const short = wide > room && !(room >= 48 && wide <= room * 1.8 && width(words) <= room + 6)
         el.classList.toggle('tb-short', short)
         // Past the edge, words break into two lines if that is enough, or else move left.
         const past = short && width(words) > edge - left
@@ -386,12 +387,21 @@ function fitWords(stay = []) {
   if (high.length) fitWords([...stay, ...high])
 }
 
+/** How wide the column of a lane must be for its name: nothing if it has enough, that is, if no word sticks out of it and none touches the work beside it. */
+function nameNeeds(name) {
+  const words = document.createRange(), edge = at(name).right
+  words.selectNodeContents(name)
+  const lines = [...words.getClientRects()], right = Math.max(...lines.map((r) => r.right))
+  const touches = [...name.parentElement.children].slice(1).map(at).some((b) => lines.some((r) => b.right > r.right && b.left < r.right + 3 && b.top < r.bottom - 4 && b.bottom > r.top + 4))
+  return name.scrollWidth > name.clientWidth + 2 ? name.scrollWidth + 8 : touches ? Math.ceil(right - edge) + name.offsetWidth + 8 : 0
+}
+
 /** A name with a word too long for its column ran on under the work. The column becomes as wide as that word, up to 40% of the lanes, and the same for all lanes in one place, so that their axes stay in line. */
 function fitNames() {
   const free = [...root.querySelectorAll('tb-lanes')].filter((lanes) => seen(lanes) && !getComputedStyle(lanes).getPropertyValue('--name'))
   for (const place of new Set(free.map((lanes) => lanes.parentElement))) {
     const all = free.filter((lanes) => lanes.parentElement === place), names = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now) > :first-child')])
-    const long = names.filter((el) => el.scrollWidth > el.clientWidth + 2).map((el) => el.scrollWidth + 8)
+    const long = names.map(nameNeeds).filter(Boolean)
     if (!long.length) continue
     const from = undo.length, spilled = spills(root), most = Math.min(...all.map((lanes) => lanes.clientWidth)) * 0.4
     const cells = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-now) > :not(:first-child, .tb-fine)')])
