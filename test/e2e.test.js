@@ -552,6 +552,7 @@ test('the check names work that cannot be drawn where its numbers say, and is qu
     [lanes('style="--span: 12"', '--from: 2w; --to: 4w'), /"new till" needs --from and --to, as plain numbers/, lanes('style="--span: 12"', '--from: 2; --to: 4')],
     [lanes('style="--span: 12"', '--from: calc(1 + 1.5); --to: 4'), /"new till" needs --from and --to, as plain numbers/, lanes('style="--span: 12"', '--from: 2.5; --to: 4')],
     [lanes('style="--span: 12"', '--at: 2w'), /"new till" has --at: 2w\. Write a plain number/, lanes('style="--span: 12"', '--at: 2')],
+    [lanes('style="--span: 12"', '--at: 8; grid-column: 10 / span 2'), /"new till" has --at: 8, but stands where its own grid-column or position puts it/, lanes('style="--span: 12"', '--at: 8')],
     [lanes('arrows style="--span: 12"', '--at: 2w'), /"new till" has --at: 2w\. Write a plain number/, lanes('arrows style="--span: 12"', '--at: 2')],
   ]
   const page = await browser.newPage({ ...SCREENS.pc })

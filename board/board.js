@@ -133,14 +133,16 @@ function placeWork(lanes) {
       const css = getComputedStyle(el), [day, start, end] = ['--at', '--from', '--to'].map((name) => read(el, name)), [at, from, to] = [day, start, end].map(number)
       const wrong = (why) => problem('schedule', `"${labelOf(el) || labelOf(row)}" ${why}`)
       if (css.display === 'none') continue
-      // Without arrows, a --at next to --from and --to, or one in other units, belongs to the CSS of the board.
-      if (day && (arrows || (Number.isNaN(from + to) && !Number.isNaN(at)))) {
+      // Without arrows, a --at next to --from and --to, in other units or on what the board puts somewhere itself belongs to the CSS of the board.
+      const placed = css.gridColumnStart !== 'auto' || css.position === 'absolute'
+      if (day && (arrows || (Number.isNaN(from + to) && !Number.isNaN(at) && !placed))) {
         if (Number.isNaN(at)) wrong(`has --at: ${day}. Write a plain number, counted from the left edge`)
         else if (at !== within(at)) wrong(`is at ${at}, ${axis}`)
         el.classList.add('tb-mark')
         work.push({ el, day: true, points: [within(at || 0)] })
       } else if (Number.isNaN(from + to)) {
-        if (day) wrong(`has --at: ${day}. Write a plain number, counted from the left edge`)
+        if (day && placed) wrong(`has --at: ${day}, but stands where its own grid-column or position puts it. Remove that to get a diamond at its time, or remove --at`)
+        else if (day) wrong(`has --at: ${day}. Write a plain number, counted from the left edge`)
         else if (start || end || css.gridColumnStart === 'auto') wrong('needs --from and --to, as plain numbers')
         else own.push(wrong)
       } else {
