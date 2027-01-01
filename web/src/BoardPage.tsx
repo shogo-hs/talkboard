@@ -2,6 +2,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { Selector } from '@astryxdesign/core/Selector'
 import { TextArea } from '@astryxdesign/core/TextArea'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Failed, follow, getBoard, kept, openedName, sendComments, settle, shownBefore, type Board, type Draft, type Thread } from './api.ts'
 import { BoardId } from './BoardId.tsx'
 import { Export } from './Export.tsx'
@@ -292,8 +293,9 @@ function Composer({ name, label, autoFocus, send, keep }: { name: string; label:
   const [text, setText] = useKept(name, '')
   const [failed, setFailed] = useState(false)
   const empty = !text.trim()
-  const arrive = () => onTheWay.get(name)?.then((sent) => (setText((now) => after(now, sent)), setFailed(false)), () => setFailed(true))
-  useEffect(() => void arrive(), []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Drawn before the next key or click is handled: a key held down would find the sent words still in the box, and send them again.
+  const arrive = () => onTheWay.get(name)?.then((sent) => flushSync(() => (setText((now) => after(now, sent)), setFailed(false))), () => setFailed(true))
+  useLayoutEffect(() => void arrive(), []) // eslint-disable-line react-hooks/exhaustive-deps
   const go = async () => {
     if (onTheWay.has(name)) return
     onTheWay.set(name, send(text).then(() => {
