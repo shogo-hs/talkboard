@@ -199,7 +199,7 @@ An agent on another machine can use the same server with `TALKBOARD_URL='https:/
 
 Press "Export" at the top right of a board, or have your agent run `talkboard export checkout`. You get one HTML file, mostly of 1 to 7 MB. It opens in a browser without talkboard and without a network, on a PC or a phone, and looks as it does on your screen. Words can be selected; comments cannot be left.
 
-- **Whoever has the file can read everything on the board**, so look at the board once more before you hand it on.
+- **Whoever has the file can read everything on the board**, so look at the board once more before you hand it on. Words that are in its source but not in the picture can be read as well: those hidden with CSS, and notes in CSS (`/* … */`) and Mermaid (`%% …`). HTML comments are taken out. Ask your agent to look for the rest.
 - Comments, answers, older versions, your key and your addresses are not in it. Scripts that came with the board do not run.
 - From JPEG, PNG, WebP and GIF pictures it takes out what cameras and editors write into them, such as the place and the time of a photo. Where it cannot, as with AVIF, it says so before you save.
 - Some mail and chat apps preview a file without running scripts. They show the board as drawn for a phone. To make that picture, `talkboard export` needs Chrome or Chromium and tells you when it is missing; the button does not need it. It has not been tried on a real iPhone yet.
