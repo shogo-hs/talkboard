@@ -209,6 +209,12 @@ function placeWork(lanes) {
   }
 }
 
+/** How light a colour is, as a browser gives it: 0 is black, 255 is white. */
+const lightness = (color) => {
+  const [r, g, b] = color.match(/[\d.]+/g)
+  return 0.3 * r + 0.59 * g + 0.11 * b
+}
+
 /** Is a bar too narrow for its words? They pile up in four lines or more, a word is cut in two, or they stick out at the side. */
 function crushed(el) {
   const css = getComputedStyle(el), room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
@@ -246,7 +252,7 @@ function crushedBars(lanes) {
     const own = (el) => { const css = getComputedStyle(el); return /absolute|fixed/.test(css.position) || (css.gridRowStart !== 'auto' && !row.querySelector(':scope > .tb-mark')) }
     const bars = [...row.children].slice(1).filter((el) => !el.matches('.tb-mark'))
     if (getComputedStyle(row).display !== 'grid' || bars.some(own)) return []
-    return bars.filter((el) => getComputedStyle(el).overflow === 'visible' && !el.querySelector('svg, img, canvas, tb-chart') && !joined.has(el.id) && crushed(el))
+    return bars.filter((el) => getComputedStyle(el).overflow === 'visible' && getComputedStyle(el).writingMode === 'horizontal-tb' && !el.querySelector('svg, img, canvas, tb-chart') && !joined.has(el.id) && crushed(el))
   })
 }
 
@@ -262,18 +268,30 @@ function wordsBack() {
   }
 }
 
+/** How far the content of a slide reaches over its source line. */
+function overSource(slide) {
+  const source = slide.querySelector(':scope > small:last-child')
+  return source ? Math.max(0, ...[...slide.children].filter((el) => el !== source && !el.matches('tb-band[side]')).map((el) => at(el).bottom - at(source).top)) : 0
+}
+
 /** Puts the words of crushed bars under them; gives a function that finds the lanes which then no longer fit where they stand. */
 function wordsUnder(stay) {
   const found = [...root.querySelectorAll('tb-lanes:not([arrows])')].filter((lanes) => !stay.includes(lanes)).map((lanes) => [lanes, crushedBars(lanes)]).filter(([, bars]) => bars.length)
   const over = ([lanes]) => {
     const place = lanes.closest('tb-slide') ?? root
-    return [place, ...place.querySelectorAll(HTML)].map((el) => (el.clientHeight && !el.closest('tb-lanes') ? Math.max(0, el.scrollHeight - el.clientHeight) : 0))
+    return [overSource(place), ...[place, ...place.querySelectorAll(HTML)].map((el) => (el.clientHeight && !el.closest('tb-lanes') ? Math.max(0, el.scrollHeight - el.clientHeight) : 0))]
   }
   const before = found.map(over)
   for (const [, bars] of found) for (const el of bars) {
     const words = document.createElement('span'), { color } = getComputedStyle(el.parentElement)
     words.className = 'tb-words'
     if (getComputedStyle(el).color !== color) words.style.color = color // white on a dark bar
+    // The same for a part with a colour of its own, unless it brings its ground along or is about as dark or as light as other words here.
+    for (const part of el.querySelectorAll('*')) {
+      let ground = part
+      while (ground !== el && !isPainted(getComputedStyle(ground))) ground = ground.parentElement
+      part.toggleAttribute('data-off-bar', ground === el && Math.abs(lightness(getComputedStyle(part).color) - lightness(color)) > 128)
+    }
     words.append(...el.childNodes)
     el.append(words)
     el.classList.add('tb-under')
@@ -654,11 +672,13 @@ function spills(row) {
   return () => list().filter((el) => !had.has(el))
 }
 
+const isPainted = (css) => !/^(transparent|rgba\(.*, 0\))$/.test(css.backgroundColor) || css.backgroundImage !== 'none'
+
 /** What is only a colour or an outline, a lamp or a bar, and so has no words that would keep it wide. */
 const isShape = (el) => {
   if (el.childElementCount || clean(el.textContent) || el.matches('.tb-icon, br, hr, img, input, iframe, canvas, video, tb-link, style, script')) return false
   const css = getComputedStyle(el)
-  return !/^(transparent|rgba\(.*, 0\))$/.test(css.backgroundColor) || css.backgroundImage !== 'none' || !!(parseFloat(css.borderTopWidth) && parseFloat(css.borderLeftWidth))
+  return isPainted(css) || !!(parseFloat(css.borderTopWidth) && parseFloat(css.borderLeftWidth))
 }
 /** Its width was written, as a length or as nothing at all, so that it is as narrow as it should be. */
 const isSized = (el) => {
@@ -1021,8 +1041,7 @@ export function check() {
     const out = Math.round(Math.max(...all.map((r) => Math.max(r.bottom - s.bottom, r.right - s.right, s.left - r.left, s.top - r.top))))
     // Half a diamond may stand out at the end of a schedule.
     for (const el of slide.children) if (el.scrollWidth > el.clientWidth + 11 && el.clientWidth) add('slide', `Something on slide "${labelOf(slide)}" is ${el.scrollWidth - el.clientWidth}px too wide for its margins`)
-    const source = slide.querySelector(':scope > small:last-child'), top = source?.getBoundingClientRect().top
-    if (source && [...slide.children].some((el) => el !== source && !el.matches('tb-band[side]') && el.getBoundingClientRect().bottom > top + 2)) add('slide', `The source line of slide "${labelOf(slide)}" is covered. Say less above it`)
+    if (overSource(slide) > 2) add('slide', `The source line of slide "${labelOf(slide)}" is covered. Say less above it`)
     if (out > 1) add('slide', `The content of slide "${labelOf(slide)}" goes ${out}px past its edge. Say less, or make two slides`)
   }
   checkLayout(add, screen)
@@ -1188,6 +1207,8 @@ function listen() {
     width = root.clientWidth
     layout(false)
   }).observe(root)
+  // A frame can open before it has a place on the page. Its words ask for their typeface when it gets one, and were measured in another.
+  document.fonts.addEventListener('loadingdone', () => layout(false))
 }
 
 function layout(first) {
