@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { createGzip, gzipSync } from 'node:zlib'
 import { exportHtml } from './export.js'
 import { frameHtml, policy } from './frame.js'
+import { boardPdf } from './pdf.js'
 import { Refused, Store } from './store.js'
 import { withoutTraces } from './traces.js'
 
@@ -266,7 +267,7 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
       return emit(board.slug)
     }
 
-    const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done|title|favorite|export)(?:\/(\d+))?)?$/) ?? []
+    const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done|title|favorite|export|pdf)(?:\/(\d+))?)?$/) ?? []
     if (slug) {
       if (method === 'GET' && !rest) return json(res, view(store.get(slug)))
       if (method === 'DELETE' && !rest) {
@@ -276,6 +277,10 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
       if (method === 'GET' && rest === 'source') {
         const source = store.source(slug, id ? Number(id) : store.get(slug).versions.at(-1).n)
         return send(res, 200, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }, source)
+      }
+      if (method === 'GET' && rest === 'pdf' && id) {
+        const pdf = await boardPdf(store.source(slug, Number(id)), store.get(slug).title)
+        return send(res, 200, { 'content-type': 'application/pdf', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }, pdf)
       }
       if (method === 'POST' && rest === 'export') {
         const { still } = await body(req, 100_000_000) // the drawing, with every picture of the board in it

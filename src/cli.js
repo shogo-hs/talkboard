@@ -10,6 +10,7 @@ import { frameHtml, isSlides, readBoard, titleOf } from './frame.js'
 import { picWords, searchPics } from '../board/pics.js'
 import { searchIcons } from './icons.js'
 import { look, takeStill } from './look.js'
+import { PDF_MARK } from './pdf.js'
 import { createTalkboard, elsewhere, loadKey, versionOnDisk } from './server.js'
 import { home, toSlug } from './store.js'
 
@@ -23,7 +24,8 @@ const HELP = `talkboard — draw a board, let a person point at it, read what th
   talkboard comments [board…] [--all]                                 print open threads again
   talkboard look <file | board>                                       only check and take screenshots; of slides, one 1920×1080 PNG each
   talkboard source <board> [version]                                  print the source of a board
-  talkboard export <board> [file]                                     one HTML file that opens without talkboard and without a network
+  talkboard export <board> [file]                                     one HTML file that opens without talkboard and without a network;
+                                                                      a file name that ends in .pdf gives a PDF, with a page for each slide
   talkboard icons <word…>                                             names to use in icon="…"
   talkboard pics [word…]                                              words to use in pic="…": people, robots, faces, things
   talkboard list                                                      boards and their addresses
@@ -61,6 +63,7 @@ async function call(path, { method = 'GET', body, signal } = {}) {
   const { base, key } = target()
   const headers = { ...(key && { authorization: `Bearer ${key}` }), ...(body && { 'content-type': 'application/json' }) }
   const res = await fetch(base + path, { method, headers, body: body && JSON.stringify(body), signal })
+  if (res.headers.get('content-type') === 'application/pdf') return Buffer.from(await res.arrayBuffer())
   const text = await res.text()
   if (res.ok) return res.headers.get('content-type')?.startsWith('application/json') ? JSON.parse(text) : text
   let message = text.trim()
@@ -316,8 +319,16 @@ const commands = {
         throw forbidden(e) ? e : new Stop(`Cannot write ${path}: ${e.message}`)
       }
     }
-    if (!o.force && existsSync(path) && !unless(() => readFileSync(path, 'utf8')).startsWith(MARK)) throw new Stop(`${path} exists and is not an exported board. Name another file, or add --force to write over it`)
+    if (!o.force && existsSync(path) && ![unless(() => readFileSync(path, 'latin1'))].some((text) => text.startsWith(MARK) || text.endsWith(PDF_MARK))) throw new Stop(`${path} exists and is not an exported board. Name another file, or add --force to write over it`)
     const { versions } = await call(`/api/boards/${encodeURIComponent(slug)}`), { n } = versions.at(-1)
+    const orOutdated = (e) => {
+      throw e instanceof Stop ? new Stop([e.message, ...outdated(health)].join('\n')) : e
+    }
+    if (/\.pdf$/i.test(path)) {
+      const pdf = await call(`/api/boards/${encodeURIComponent(slug)}/pdf/${n}`).catch(orOutdated)
+      unless(() => writeFileSync(path, pdf))
+      return say(`exported ${slug} v${n}: ${path} (${(pdf.length / 1e6).toFixed(1)} MB)`, 'Slides have a page each, and what stands outside them is not in the file; any other board is one page. Comments and replies are not in it. Tell the person, and let them decide whom it goes to.')
+    }
     let still, why
     try {
       const html = await call(`/frame/${encodeURIComponent(slug)}/${n}?still`) // from the server, which may have icons that this machine has not
@@ -325,9 +336,7 @@ const commands = {
     } catch (e) {
       why = e.message.split('\n')[0].replace('run talkboard look outside it to have the board checked', 'run talkboard export outside it')
     }
-    const { html, kept } = await call(`/api/boards/${encodeURIComponent(slug)}/export/${n}`, { method: 'POST', body: { still } }).catch((e) => {
-      throw e instanceof Stop ? new Stop([e.message, ...outdated(health)].join('\n')) : e
-    })
+    const { html, kept } = await call(`/api/boards/${encodeURIComponent(slug)}/export/${n}`, { method: 'POST', body: { still } }).catch(orOutdated)
     unless(() => writeFileSync(path, html))
     say(`exported ${slug} v${n}: ${path} (${(Buffer.byteLength(html) / 1e6).toFixed(1)} MB)`,
       'Whoever gets this file can read everything on the board, and what is only in its source, such as hidden words and notes in CSS or Mermaid. Comments, replies and older versions are not in it. Tell the person, and let them decide whom it goes to.',

@@ -375,7 +375,7 @@ talkboard wait [board…] [--timeout seconds]                         wait for c
 talkboard reply <board>/<thread> "text" [--done]                    answer
 talkboard comments [board…] [--all]                                 open threads again, e.g. in a new session
 talkboard source <board> [version]                                  what is on the board now
-talkboard export <board> [file]                                     one HTML file for somebody without talkboard
+talkboard export <board> [file]                                     one HTML file for somebody without talkboard, or a PDF
 talkboard icons <word…>                                             names for icon="…"
 talkboard pics [word…]                                              words for pic="…"
 talkboard list                                                      all boards
@@ -390,6 +390,8 @@ The list calls a board by its `--title`, or else its `<title>` or first `<h1>`. 
 A whiteboard is wiped when it is done with. Once the design is settled, ask whether the board can go, and delete it when the person agrees. Delete only the boards they agreed to: others in the list may belong to another agent's work. The person can mark a board as a favorite with the star in the list; `talkboard list` shows it as ★. A favorite cannot be deleted: leave it, and never take the star off yourself. A deleted board stays in the trash for 3 days, with its comments, and is then deleted for good. Until then `talkboard restore <board>` brings it back; if a new board has taken its name, it comes back as `<board>-2`.
 
 When the person wants to give a board to somebody who has no talkboard, `talkboard export <board>` writes one HTML file that opens in any browser without a network, or they press "Export" on the page. Comments are not in it, but everything on the board is, and so are words that only its source has (hidden with CSS, `/* … */` in CSS, `%%` in Mermaid): take out what should not go along, say so, pass on every `note:` it prints, and leave sending the file to the person.
+
+When they want a PDF, most often of slides, name the file so: `talkboard export <board> <board>.pdf`. Every slide becomes a page of 13.33 × 7.5 inches; the names of drafts and whatever stands outside the slides are not in it. Any other board becomes one page as long as the board, drawn as on a PC, and wider where the person would have to scroll sideways. Words can be selected, and nothing blurs when it is enlarged. The server draws it, so Chrome or Chromium has to be there.
 
 Start a new session on an old board with `talkboard source` and `talkboard comments`, so you redraw what is there instead of starting over.
 
@@ -407,6 +409,7 @@ GET  /api/comments?board=checkout    open threads again, without waiting
 GET  /api/boards/checkout            versions and threads
 GET  /api/boards/checkout/source     the board as text
 POST /api/boards/checkout/export/2   {}, version 2 as one file: {"html", "kept": pictures that could not be cleaned}
+GET  /api/boards/checkout/pdf/2      version 2 as a PDF
 PUT  /api/boards/checkout/title      {"title": "…"}, what the list calls it
 DELETE /api/boards/checkout          puts it in the trash
 GET  /api/trash                      what is there, and until when

@@ -29,17 +29,17 @@ const whyNot = (log) => {
   return (said.find((line) => line.includes('FATAL')) ?? said[0] ?? log.split('\n')[0].replace('browserType.launch: ', '') + (ended ? ` (${ended})` : '')).slice(0, 300)
 }
 
-async function launch() {
+export async function launch(options) {
   const executablePath = findBrowser()
   if (!executablePath) throw Object.assign(new Error('No Chrome or Chromium found (set TALKBOARD_BROWSER to its path)'), { code: 'NO_BROWSER' })
   const { chromium } = await import('playwright-core')
   // Without a display Chromium first tries the GPU, fails and switches; a screenshot taken at that moment is refused.
-  return chromium.launch({ executablePath, args: ['--disable-gpu'] }).catch((e) => {
+  return chromium.launch({ executablePath, args: ['--disable-gpu'], ...options }).catch((e) => {
     throw Object.assign(new Error(`${executablePath} did not start: ${whyNot(e.message)}. If a sandbox is around this command, run talkboard look outside it to have the board checked`), { code: 'NO_BROWSER' })
   })
 }
 
-const drawn = (page) => page.waitForSelector('html[data-ready]', { state: 'attached', timeout: 20000 })
+export const drawn = (page) => page.waitForSelector('html[data-ready]', { state: 'attached', timeout: 20000 })
 
 /** The drawing at the width of a phone, or of a slide, as HTML that needs no scripts. */
 export async function takeStill(url, slides) {

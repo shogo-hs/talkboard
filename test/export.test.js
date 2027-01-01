@@ -252,6 +252,7 @@ test('the Export button saves the version on the screen, and says first what is 
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 340, 'the buttons fit beside the version')
     }
     await page.getByRole('button', { name: 'Export' }).click()
+    await page.getByRole('menuitem', { name: 'Web page (HTML)' }).click()
     const ask = page.getByRole('alertdialog')
     await ask.getByText(/can read everything on the board.*Size: [\d.]+ MB.*one picture/).waitFor()
     const coming = page.waitForEvent('download')
