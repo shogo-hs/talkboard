@@ -65,7 +65,7 @@ function apart(piece) {
     }
     near[0] = walk.currentNode
   }
-  if (near.length < 2 || !near[0]) return false
+  if (!near[0] || !near[1]) return false
   const source = sources.get(piece.closest('div.mermaid'))
   if (source) return !source.includes(near[0].data.match(/\S*$/)[0].slice(-8) + near[1].data.match(/^\S*/)[0].slice(0, 8))
   const [a, b] = near.map((node) => {
@@ -80,7 +80,7 @@ function apart(piece) {
 /** The words of an object as they read, with a space where a line or a cell ends. Keys do not use this: old comments would lose their marks. */
 const wordsOf = (el) => {
   if (!(el instanceof SVGElement)) return el.innerText?.trim() || el.textContent // what is hidden has no innerText
-  return [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.nodeType !== 1 ? '' : n.matches('text, foreignObject') ? ` ${wordsOf(n)} ` : n.matches('tspan[x]') && apart(n) ? ` ${wordsOf(n)}` : wordsOf(n))).join('')
+  return [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.nodeType !== 1 ? '' : n.matches('text, foreignObject') ? ` ${wordsOf(n)} ` : n.matches('text tspan[x]') && apart(n) ? ` ${wordsOf(n)}` : wordsOf(n))).join('')
 }
 
 const labelOf = (el) => {
