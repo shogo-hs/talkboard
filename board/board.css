@@ -152,10 +152,11 @@ tb-lanes > * > :first-child:has(> .tb-pic) { grid-row-end: span 3; }
 tb-lanes[arrows] > * > .tb-short:not(:first-child) { padding: 33px 0 0; color: var(--t, var(--blue)); font-size: 14px; text-align: left; white-space: nowrap; }
 tb-lanes[arrows] > * > .tb-short:not(:first-child)::before { inset: 0 0 auto; height: 32px; }
 /* A day that matters: a diamond, its name beside it. */
-tb-lanes[arrows] > * > .tb-mark:not(:first-child) { width: 20px; padding: 0; color: var(--t, var(--blue)); font-size: 14px; white-space: nowrap; }
-tb-lanes[arrows] > * > .tb-mark:not(:first-child)::before { inset: 6px 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
-.tb-mark > .tb-words { position: absolute; top: 50%; left: calc(100% + 2px); translate: 0 -50%; background: var(--paper); }
-.tb-mark.tb-left > .tb-words { right: calc(100% + 2px); left: auto; }
+tb-lanes > * > .tb-mark.tb-mark:not(:first-child) { position: relative; isolation: isolate; width: 20px; min-height: 32px; padding: 0; border: 0; background: none; color: var(--t, var(--blue)); font-size: 14px; font-weight: 700; white-space: nowrap; }
+tb-lanes > * > .tb-mark.tb-mark:not(:first-child)::before { content: ""; position: absolute; z-index: -1; inset: calc(50% - 10px) 0; background: var(--t, var(--blue)); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.tb-mark > .tb-words { position: absolute; top: 50%; left: calc(100% + 2px); translate: 0 -50%; background: var(--paper); text-align: left; }
+tb-lanes:not([arrows], [ticks], [now]) .tb-mark > .tb-words { background: none; } /* no line to cover */
+.tb-mark.tb-left > .tb-words { right: calc(100% + 2px); left: auto; text-align: right; }
 .tb-short > .tb-words { display: inline-block; background: var(--paper); margin-left: var(--back, 0); }
 /* Each one stands higher than the one before; its words are on the step. */
 tb-stairs { display: flex; align-items: flex-end; margin: 24px 0; }

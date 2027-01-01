@@ -222,7 +222,7 @@ A plain arrow only says "goes to". When something happens on the way, say it on 
 | `<div class="group wall">` | an area shut off by a double wall; what may not come in stands outside |
 | `<tb-zoom>` with two children | the whole in a circle, and a part of it enlarged beside it. Let the part stand out in the whole too: `count="4/5"` for the fifth |
 | `<tb-brace>`, the last child is the name | one brace under several things, with the name of the set |
-| `<tb-lanes style="--span: 12">` | a shared time axis. One `<div>` for each who works: the name first, then `<span style="--from: 0; --to: 3">` for each piece of work, counted in the units of `--span` |
+| `<tb-lanes style="--span: 12">` | a shared time axis. One `<div>` for each who works: the name first, then `<span style="--from: 0; --to: 3">` for each piece of work, or `--at: 3` for one moment, counted in the units of `--span` |
 | `<tb-lanes arrows ticks="Apr May Jun">` | a schedule: chevrons instead of bars, the months above, and if you like the weeks, a line for today and diamonds for the days that matter. See below |
 | `<tb-stairs>` with up to six children | each one stands a step higher than the one before |
 
@@ -245,7 +245,7 @@ A schedule:
 ```
 
 - `ticks` names the months, and in brackets the weeks of each, as many as that month has. `--from`, `--to`, `--at` and `now` count those weeks from the left edge, from 0: the first week of May here is `--from: 4; --to: 5`. A day inside a week is a fraction: `--at: 9.4`. With months only, one month is one unit; for a finer count add `style="--span: 12"`, which the months then share evenly.
-- `--at` instead of `--from` and `--to` makes a diamond on one day: a deadline, a decision, a release. Its name stands beside it.
+- `--at` instead of `--from` and `--to` makes a diamond on one day: a deadline, a decision, a release. Its name stands beside it. It works without `arrows` too.
 - `now="5.5 today"` draws the line for today, with the name you give it. Write the name in the language of the board. The line is red, so give the work other colours.
 - What overlaps in one lane moves to a row below by itself, and a chevron too short for its words carries them underneath, so it also fits a phone. Up to three months with weeks read well there; for half a year the weeks shrink to bare numbers, so leave them out unless they matter. Keep the words short, and give one colour to one kind of work.
 
