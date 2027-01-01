@@ -176,10 +176,16 @@ export function BoardPage({ slug }: { slug: string }) {
     localStorage.setItem(draftsName, JSON.stringify(all))
     setDrafts(all)
   }
-  const send = async (more: Draft[] = []) => {
-    const list = [...kept<Draft[]>(draftsName, []), ...more]
-    if (list.length) setBoard(await sendComments(slug, list))
-    change((all) => without(all, list))
+  const sent = useRef(Promise.resolve())
+  /** One after the other: what was kept for later stays in the list until the server has it, and the next one would send it again. */
+  const send = (more: Draft[] = []) => {
+    const mine = sent.current.then(async () => {
+      const list = [...kept<Draft[]>(draftsName, []), ...more]
+      if (list.length) setBoard(await sendComments(slug, list))
+      change((all) => without(all, list))
+    })
+    sent.current = mine.catch(() => {})
+    return mine
   }
   const onTarget = target ? open.filter((x) => x.key === target.key) : []
   const close = () => (setPanel(false), setTarget(undefined))
@@ -277,16 +283,30 @@ function Talk({ slug, thread, setBoard }: { slug: string; thread: Thread; setBoa
   )
 }
 
+/** Comments on their way to the server, by the box they were written in. A box closes when the person moves on, and may be open again before the server answers. */
+const onTheWay = new Map<string, Promise<string>>()
+/** What was written in a box after its text was sent. All of it when the sent words were changed meanwhile: better twice than lost. */
+const after = (now: string, sent: string) => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now)
+
 function Composer({ name, label, autoFocus, send, keep }: { name: string; label: string; autoFocus: boolean; send: (text: string) => Promise<void>; keep: (text: string) => void }) {
   const [text, setText] = useKept(name, '')
   const [failed, setFailed] = useState(false)
   const empty = !text.trim()
-  const go = () => send(text).then(() => (setText(''), setFailed(false)), () => setFailed(true))
+  const arrive = () => onTheWay.get(name)?.then((sent) => (setText((now) => after(now, sent)), setFailed(false)), () => setFailed(true))
+  useEffect(() => void arrive(), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const go = async () => {
+    if (onTheWay.has(name)) return
+    onTheWay.set(name, send(text).then(() => {
+      localStorage.setItem(name, JSON.stringify(after(kept(name, ''), text))) // for a box that is closed by now
+      return text
+    }).finally(() => onTheWay.delete(name)))
+    await arrive()
+  }
   return (
     <div className="composer" onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !empty && void go()}>
       <TextArea label={label} value={text} onChange={setText} placeholder={autoFocus ? t.placeholder : undefined} rows={autoFocus ? 3 : 2} hasAutoFocus={autoFocus} width="100%" status={failed ? { type: 'error', message: t.failed } : undefined} />
       <div className="actions">
-        <Button size="lg" label={t.keep} isDisabled={empty} onClick={() => (keep(text), setText(''))} />
+        <Button size="lg" label={t.keep} isDisabled={empty} onClick={() => !onTheWay.has(name) && (keep(text), setText(''))} />
         <Button size="lg" variant="primary" label={t.send} isDisabled={empty} clickAction={go} />
       </div>
     </div>
