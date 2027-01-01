@@ -1,7 +1,7 @@
 /** The page speaks plain English to everyone; boards and comments are in whatever language people write. */
 export const t = {
   boards: 'Boards', none: 'No boards yet', noneHow: 'Ask your agent to “draw it with talkboard” and the board shows up here.',
-  open: (n: number) => `Comments ${n}`, answered: (n: number) => `Replies ${n}`,
+  open: (n: number) => `Comments ${n}`, news: (n: number) => `New replies ${n}`, fresh: 'New',
   remove: 'Delete', removeAsk: (title: string) => `Move “${title}” to the trash?`, removeNote: 'You can restore it, with its comments, for 3 days. After that it is deleted for good.', removeYes: 'Move to trash', cancel: 'Cancel', removeFailed: 'Not deleted',
   rename: 'Rename', renameLabel: 'Name', renameNote: 'Your agent will not overwrite this name. The link stays the same.', save: 'Save', renameFailed: 'Not saved. Try again',
   favorite: 'Favorite', locked: 'Unstar to delete', favoriteFailed: 'Not changed. Try again',

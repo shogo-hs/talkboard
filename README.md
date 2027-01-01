@@ -10,7 +10,7 @@ A long explanation in a terminal is hard to picture, and hard to answer: which p
 
 <img src="docs/phone-comment.en.png" alt="On a phone the boxes stack and the comment box opens below" width="300">
 
-- **Point instead of describing.** Tap a box, an arrow or a word in the drawing. The comment stays on it, even after a redraw.
+- **Point instead of describing.** Tap a box, an arrow or a word in the drawing. The comment stays on it, even after a redraw. A reply you have not read has a dark mark, which turns light once you open it in that browser.
 - **Readable on a phone.** On a narrow screen the boxes stack and the arrows are routed again.
 - **See what is still open.** Undecided parts look hand-sketched. Anything the agent has not verified is gray and marked "not checked".
 - **Any language on the board.** Write boards and comments in the language you think in. The interface itself is in English.

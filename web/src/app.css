@@ -3,6 +3,7 @@ body { margin: 0; font-family: var(--font-family-body); font-size: 16px; line-he
 .soft { color: var(--color-text-secondary); }
 .shu { color: var(--shu); }
 .ai { color: var(--ai); }
+.new { padding: 1px 8px; border-radius: 10px; background: var(--ai); color: var(--color-background-body); font-size: 13px; }
 .problem { color: var(--color-text-primary); background: light-dark(#fbefd0, #41341a); padding: 8px 14px; border-radius: 6px; margin: 8px 0; }
 
 .home { max-width: 1040px; margin: 0 auto; padding: 40px 20px; }
@@ -24,6 +25,7 @@ body { margin: 0; font-family: var(--font-family-body); font-size: 16px; line-he
 .about button { flex: none; }
 .about .soft { flex: 1; display: flex; flex-wrap: wrap; column-gap: 12px; font-size: 14px; white-space: nowrap; }
 .about .soft b { margin: 0; }
+.about .read { font-weight: 400; }
 .astryx-alert-dialog button { min-height: 44px; }
 .astryx-alert-dialog button:not([data-variant=destructive]) { border: 1px solid var(--color-border); }
 .astryx-alert-dialog-title { margin-bottom: 8px; }
