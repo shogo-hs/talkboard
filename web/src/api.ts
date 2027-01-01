@@ -65,11 +65,27 @@ export function countNew({ slug, replies = [] }: Listed) {
   return replies.filter((x) => (!x.done || x.count > (met[x.id] ?? Infinity)) && (opened ? (opened[x.id] ?? '') < x.at : x.count > before(x.id))).length
 }
 
-/** Calls `onChange` when a board changes and after every reconnection, since events sent meanwhile are gone. */
+/**
+ * Calls `onChange` at once, when a board changes, and after every reconnection, since events sent meanwhile are gone.
+ * A page behind another tab only asks now and then: a browser opens six connections to one server for all its tabs together, and listening keeps one.
+ */
 export function follow(onChange: () => void, onLine: (up: boolean) => void) {
-  const source = new EventSource('/api/events')
-  source.onopen = () => (onLine(true), onChange())
-  source.onmessage = onChange
-  source.onerror = () => onLine(false)
-  return () => source.close()
+  let stop = () => {}
+  const turn = () => {
+    stop()
+    if (document.visibilityState === 'hidden') {
+      const timer = setInterval(onChange, 30_000)
+      stop = () => clearInterval(timer)
+      return
+    }
+    const source = new EventSource('/api/events')
+    source.onopen = () => (onLine(true), onChange())
+    source.onmessage = onChange
+    source.onerror = () => onLine(false)
+    stop = () => source.close()
+  }
+  turn()
+  if (document.visibilityState === 'hidden') onChange() // opened in the background: drawn and named before somebody looks
+  document.addEventListener('visibilitychange', turn)
+  return () => (document.removeEventListener('visibilitychange', turn), stop())
 }
