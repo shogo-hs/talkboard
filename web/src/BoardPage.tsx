@@ -177,15 +177,17 @@ export function BoardPage({ slug }: { slug: string }) {
     localStorage.setItem(draftsName, JSON.stringify(all))
     setDrafts(all)
   }
-  const sent = useRef(Promise.resolve())
-  /** One after the other: what was kept for later stays in the list until the server has it, and the next one would send it again. */
-  const send = (more: Draft[] = []) => {
-    const mine = sent.current.then(async () => {
-      const list = [...kept<Draft[]>(draftsName, []), ...more]
-      if (list.length) setBoard(await sendComments(slug, list))
-      change((all) => without(all, list))
-    })
-    sent.current = mine.catch(() => {})
+  /** What was kept for later and is on its way. It stays in the list until the server has it, and the next request leaves it out. */
+  const leaving = useRef(new Map<Draft[], Promise<void>>())
+  const send = async (more: Draft[] = []) => {
+    const all = kept<Draft[]>(draftsName, []), list = without(all, [...leaving.current.keys()].flat())
+    setDrafts(all)
+    if (!list.length && !more.length) return void (await Promise.all(leaving.current.values()))
+    const mine = sendComments(slug, [...list, ...more]).then((b) => {
+      setBoard((was) => (was && was.updated > b.updated ? was : b)) // a later comment may have its answer first
+      change((now) => without(now, list))
+    }).finally(() => leaving.current.delete(list))
+    leaving.current.set(list, mine)
     return mine
   }
   const onTarget = target ? open.filter((x) => x.key === target.key) : []
@@ -292,24 +294,27 @@ const after = (now: string, sent: string) => (now.startsWith(sent) ? now.slice(s
 function Composer({ name, label, autoFocus, send, keep }: { name: string; label: string; autoFocus: boolean; send: (text: string) => Promise<void>; keep: (text: string) => void }) {
   const [text, setText] = useKept(name, '')
   const [failed, setFailed] = useState(false)
+  const [sending, setSending] = useState(() => onTheWay.has(name))
   const empty = !text.trim()
   // Drawn before the next key or click is handled: a key held down would find the sent words still in the box, and send them again.
-  const arrive = () => onTheWay.get(name)?.then((sent) => flushSync(() => (setText((now) => after(now, sent)), setFailed(false))), () => setFailed(true))
+  const arrive = () => onTheWay.get(name)?.then((sent) => flushSync(() => (setText((now) => after(now, sent)), setFailed(false), setSending(false))), () => (setFailed(true), setSending(false)))
   useLayoutEffect(() => void arrive(), []) // eslint-disable-line react-hooks/exhaustive-deps
-  const go = async () => {
+  const go = () => {
     if (onTheWay.has(name)) return
     onTheWay.set(name, send(text).then(() => {
       localStorage.setItem(name, JSON.stringify(after(kept(name, ''), text))) // for a box that is closed by now
       return text
     }).finally(() => onTheWay.delete(name)))
-    await arrive()
+    setSending(true)
+    void arrive()
   }
   return (
-    <div className="composer" onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !empty && void go()}>
+    <div className="composer" onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !empty && go()}>
       <TextArea label={label} value={text} onChange={setText} placeholder={autoFocus ? t.placeholder : undefined} rows={autoFocus ? 3 : 2} hasAutoFocus={autoFocus} width="100%" status={failed ? { type: 'error', message: t.failed } : undefined} />
       <div className="actions">
-        <Button size="lg" label={t.keep} isDisabled={empty} onClick={() => !onTheWay.has(name) && (keep(text), setText(''))} />
-        <Button size="lg" variant="primary" label={t.send} isDisabled={empty} clickAction={go} />
+        <Button size="lg" label={t.keep} isDisabled={empty || sending} onClick={() => (keep(text), setText(''))} />
+        {/* Not clickAction: React ends all of those together, so a request without an answer would block this button too. isInterruptible only holds the spinner back for a moment. */}
+        <Button size="lg" variant="primary" label={t.send} isDisabled={empty} isLoading={sending} isInterruptible onClick={go} />
       </div>
     </div>
   )

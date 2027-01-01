@@ -716,6 +716,85 @@ test('on a slow connection each comment is sent once, and what is written meanwh
   await page.close()
 })
 
+test('a comment without an answer holds up no other one, and its box shows that it is on its way', { timeout: 60000 }, async () => {
+  const slug = 'held'
+  talkboard.store.show(slug, { source: V1, title: 'Order flow' })
+  const page = await browser.newPage({ ...SCREENS.pc, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  const held = []
+  let hold = true
+  await page.route('**/comments', async (route) => { // the server has the comment, and its answer waits for answer()
+    const response = await route.fetch()
+    if (hold) await new Promise((r) => held.push(r))
+    await route.fulfill({ response })
+  })
+  const answer = () => held.splice(0).forEach((r) => r())
+  await page.goto(`${base}/${slug}`)
+  await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+  const box = page.locator('aside textarea'), button = (name) => page.getByRole('button', { name, exact: true })
+  const point = (key) => page.frameLocator('iframe').locator(`[data-tb="${key}"]`).click()
+  const sent = (key) => talkboard.store.get(slug).threads.filter((x) => x.key === key).flatMap((x) => x.messages.map((m) => m.text))
+  /** Whether it comes true within 4 seconds. */
+  const soon = async (is) => {
+    for (const end = Date.now() + 4000; Date.now() < end; await page.waitForTimeout(50)) if (await is()) return true
+    return false
+  }
+  const sending = async () => [await page.locator('aside .actions button[aria-busy="true"]').count(), await page.locator('aside .actions button', { hasText: 'Send later' }).getAttribute('aria-disabled')]
+  const found = {}
+
+  await point('#api')
+  await box.fill('Why two of them?')
+  await box.press('Control+Enter')
+  await soon(() => held.length)
+  found.sending = await sending()
+  await button('Close').click()
+  await point('#api')
+  found.openedAgain = await sending()
+  await box.fill('Why three of them?') // other words than those on their way
+  // The page itself presses a button that shows it is busy: Playwright would wait for it.
+  await page.locator('aside .actions button', { hasText: 'Send later' }).evaluate((el) => el.click())
+  await box.press('Control+Enter')
+
+  hold = false
+  await point('#db')
+  await box.fill('Which database?')
+  await button('Send').click()
+  found.passed = await soon(async () => sent('#db').length && !(await box.inputValue()))
+  await box.fill('How large is it?')
+  await page.locator('aside .actions button').last().evaluate((el) => el.click())
+  found.passedAgain = await soon(() => sent('#db').length > 1)
+  await point('#board')
+  await box.fill('Who looks at it?')
+  await button('Send later').click()
+  answer()
+  await point('#api')
+  found.free = await soon(async () => String(await sending()) === '0,')
+  found.edited = [sent('#api'), await box.inputValue()]
+  await page.waitForTimeout(300)
+  found.later = [sent('#board'), await button('Comments 2').count(), await page.evaluate((name) => JSON.parse(localStorage.getItem(name) ?? '[]').map((d) => d.text), `talkboard-kept-${slug}`)]
+  assert.deepEqual(found, {
+    sending: [1, 'true'], openedAgain: [1, 'true'],
+    passed: true, passedAgain: true, free: true,
+    edited: [['Why two of them?'], 'Why three of them?'],
+    later: [[], 1, ['Who looks at it?']],
+  })
+
+  hold = true // what was kept goes out with one comment, and is neither sent again by the next one nor by "Send all"
+  await box.fill('Why?')
+  await button('Send').click()
+  await soon(() => held.length)
+  await point('#stop')
+  await box.fill('Does it stop here?')
+  await button('Send').click()
+  await soon(() => held.length > 1)
+  await button('Close').click()
+  await button('Send all 1').click()
+  answer()
+  assert.ok(await soon(async () => !(await page.getByText('Send all').count())))
+  assert.deepEqual([sent('#board'), sent('#stop')], [['Who looks at it?'], ['Does it stop here?']])
+  await page.close()
+})
+
 test('a person renames a board from the list, and locks it with a star', { timeout: 60000 }, async () => {
   talkboard.store.show('named', { source: '<h1>Old name</h1>', title: 'Old name' })
   talkboard.store.comment('named', [{ text: 'Hm' }])
