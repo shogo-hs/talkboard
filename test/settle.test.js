@@ -253,17 +253,35 @@ test('on a phone a sentence that begins beside its picture ends beside it, where
   for (const id of ['middle', 'level']) assert.deepEqual(await lines(id), ['beside', 'beside'], id)
   assert.deepEqual(await lines('code'), ['beside', 'beside', 'split'], 'a paragraph that begins under the picture stays there, though a part of it starts further right')
   // These stay as the browser puts them: many lines, a word that would be cut, a narrow place, a height without room or already too small.
-  for (const id of ['short', 'many', 'word', 'thin', 'full', 'code', 'past']) assert.equal(await page.evaluate((id) => document.getElementById(id).querySelector('.tb-pic').style.marginBottom, id), '', id)
+  for (const id of ['short', 'many', 'word', 'thin', 'full', 'code', 'past']) assert.equal(await page.evaluate((id) => getComputedStyle(document.getElementById(id).querySelector('.tb-pic')).marginBottom, id), '0px', id)
   for (const id of ['many', 'word', 'thin']) assert.equal((await lines(id))[1], 'split', id)
   await page.close()
   // On a wider screen the picture stands above its words again.
   const outer = await browser.newPage(SCREENS.phone)
   await outer.goto(`${base}/sentence`)
-  const frame = await (await outer.waitForSelector('iframe')).contentFrame(), set = (is) => frame.waitForFunction((is) => !!document.querySelector('#plain > .tb-pic')?.style.marginBottom === is, is, { timeout: 5000 })
+  const frame = await (await outer.waitForSelector('iframe')).contentFrame(), set = (is) => frame.waitForFunction((is) => {
+    const pic = document.querySelector('#plain > .tb-pic') // not there until the board has been drawn
+    return !!pic && parseFloat(getComputedStyle(pic).marginBottom) > 6 === is
+  }, is, { timeout: 5000 })
   await set(true)
   await outer.setViewportSize(SCREENS.pc.viewport)
   await set(false)
   await outer.close()
+})
+
+test('on a phone the paragraph after a sentence beside a picture begins under the picture, however close the lines are', { timeout: 60000 }, async () => {
+  const words = { ja: '受付は荷物を受け取って重さを量り、ラベルを印刷してから奥の棚に置く。', en: 'The counter takes the parcel, weighs it and prints a label. ' }
+  const cases = Object.keys(words).flatMap((lang) => [0.9, 1, 1.1, 1.2, 1.5].map((high) => [lang, high]))
+  const page = await open('close', `<h1>Desk</h1><div class="row">${cases.map(([lang, high]) => `<div class="box" pic="robot" style="line-height: ${high}"><strong>Counter</strong>${`<p style="margin: 0">${words[lang].repeat(2)}</p>`.repeat(2)}</div>`).join('')}</div>`, SCREENS.phone)
+  const seen = await page.evaluate(() => [...document.querySelectorAll('.row > .box')].map((host) => {
+    const { right } = host.querySelector('.tb-pic').getBoundingClientRect(), range = document.createRange()
+    return [...host.querySelectorAll('p')].map((p) => {
+      range.selectNodeContents(p)
+      return [...new Set([...range.getClientRects()].map((r) => (r.left < right - 1 ? 'under' : 'beside')))].join(' and ')
+    })
+  }))
+  assert.deepEqual(seen.map((at, i) => [...cases[i], ...at]), cases.map((one) => [...one, 'beside', 'under']))
+  await page.close()
 })
 
 test('what stands under a row in a group does not touch it, unless a height that was written has no room', { timeout: 60000 }, async () => {

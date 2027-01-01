@@ -887,7 +887,7 @@ function widenPics() {
   }
 }
 
-/** The words around a picture at the left, block by block: where the first line starts and the last one ends, from the picture, and whether a line starts left of the place beside it. */
+/** The words around a picture at the left, block by block: where the first line starts and the middle of the last one, from the picture, and whether a line starts left of the place beside it. */
 function wordsAround(pic) {
   const { right, top, bottom } = at(pic), walker = document.createTreeWalker(pic.parentElement, NodeFilter.SHOW_TEXT), range = document.createRange(), runs = []
   let block
@@ -904,7 +904,7 @@ function wordsAround(pic) {
       run.x ??= r.left - right
       run.y ??= r.top - top
       run.under ||= r.left < right - 1
-      run.more = Math.max(run.more, Math.ceil(r.bottom - bottom))
+      run.more = Math.max(run.more, Math.ceil((r.top + r.bottom) / 2 - bottom)) // letters can be taller than their line, and reach into the next
     }
   }
   return runs
@@ -924,17 +924,17 @@ function keepBeside() {
   const from = undo.length, spilled = spills(root, true)
   for (const { pic, host } of split) {
     put(host, 'overflow-wrap', 'normal') // a word too long for the place beside the picture goes under it, not in two
-    put(pic, 'margin-bottom', '9999px') // no end to the picture, to see where the sentence ends beside it
+    put(pic, '--beside', '9999px') // no end to the picture, to see where the sentence ends beside it
   }
   split = split.filter((s) => {
     const { x, y, under, more } = wordsAround(s.pic)[s.which]
     s.more = more
     // One that moved began under the picture. More than six lines read better at the full width.
-    return !under && Math.abs(x - s.was.x) < 1 && Math.abs(y - s.was.y) < 1 && more > 0 && more <= 144
+    return !under && Math.abs(x - s.was.x) < 1 && Math.abs(y - s.was.y) < 1 && more > 0 && more <= 134
   })
   backTo(from)
   while (split.length) {
-    for (const { pic, more } of split) put(pic, 'margin-bottom', `${more}px`)
+    for (const { pic, more } of split) put(pic, '--beside', `${more}px`)
     const full = spilled() // a height that was written has no room
     const good = split.filter(({ pic, host, which }) => !wordsAround(pic)[which].under && !full.some((el) => el.contains(host) || host.contains(el)))
     if (good.length === split.length && !full.length) return
