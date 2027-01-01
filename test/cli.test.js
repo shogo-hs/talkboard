@@ -99,6 +99,35 @@ test('a lost mark that an id brings back is told so, for arrows, charts and Merm
   assert.match((await draw(body({ day: 'Wed' })))[0], /renamed\/3 .* in this version\. Say in the thread/, 'the chart kept its id: the bar is what went')
 })
 
+test('a board drawn over that of another project is told so, with what to do, and the same board drawn again is not', { timeout: 60000 }, async () => {
+  const shop = (more = '') => `<title>How an order is paid</title><h1>How an order is paid</h1><p>The cart asks the payment service, which holds the money until the stock room has packed every parcel.${more}</p>`
+  const library = '<title>Who brings a book back</title><h1>Who brings a book back</h1><p>A reader drops novels at the front desk; later somebody sorts them onto shelves, or repairs torn pages.</p>'
+  const draw = async (source, file = 'architecture.html') => {
+    writeFileSync(join(dir, file), source)
+    const { code, out } = await run('show', file, '--board', 'architecture', '--no-look')
+    assert.equal(code, 0)
+    return out.split('\n').filter((line) => line.startsWith('note:')).map((line) => line.match(/"How an order is paid" \(v\d\)|talkboard source .*$/g))
+  }
+  assert.deepEqual(await draw(shop()), [], 'a first version')
+  assert.deepEqual(await draw(shop(' Refunds take three days.')), [], 'a redraw')
+  const [note] = await draw(library)
+  assert.deepEqual(note, ['"How an order is paid" (v2)', 'talkboard source architecture 2 > architecture-v2.html, then talkboard show architecture-v2.html --board architecture'])
+
+  const { out } = await run('source', 'architecture', '2')
+  assert.deepEqual(await draw(out, 'architecture-v2.html'), [], 'putting the other board back')
+  assert.equal(talkboard.store.source('architecture', 4), shop(' Refunds take three days.'))
+  assert.equal(talkboard.store.get('architecture').title, 'How an order is paid')
+})
+
+test('two boards are told apart in a language without spaces, and not when there are too few words to tell', { timeout: 60000 }, async () => {
+  const notes = async (board, source) => (writeFileSync(join(dir, 'x.html'), source), (await run('show', 'x.html', '--board', board, '--no-look')).out.match(/^note:/gm)?.length ?? 0)
+  const order = '<h1>注文の流れ</h1><p>客が商品をカートに入れると、決済の画面が開き、倉庫の係が箱に詰めて配達員に渡す。</p>'
+  const drawn = []
+  for (const source of [order, order.replace('配達員に渡す', '翌朝トラックに積む'), '<h1>本の返却</h1><p>読者が窓口へ小説を返したら、司書は破れたページを直し、夕方までに棚へ戻しておく。</p>']) drawn.push(await notes('flow', source))
+  assert.deepEqual(drawn, [0, 0, 1])
+  assert.deepEqual([await notes('tiny', '<h1>Cart</h1>'), await notes('tiny', '<h1>Shelf</h1>')], [0, 0])
+})
+
 test('pics lists the words, and finds some by meaning', async () => {
   assert.match((await run('pics')).out, /^who: robot .*\n[^]*^tools: .*wrench/m)
   assert.match((await run('pics', 'mail', 'zzz')).out, /^mail: letter\b.*\nzzz: nothing/)

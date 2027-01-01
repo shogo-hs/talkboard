@@ -194,6 +194,26 @@ async function lostMarks(board, keys) {
   })
 }
 
+/** The words a person sees on a board, as a set. The segmenter also finds them where no spaces stand between them, as in Japanese. */
+const wordsOf = (source) => new Set([...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(source.replace(/<(style|script)\b[\s\S]*?<\/\1>|<[^>]+>/gi, ' ').toLowerCase())].filter((w) => w.isWordLike).map((w) => w.segment))
+
+/**
+ * What to do when this board was published over one of somebody else: every project on a machine shares one list, and agents like to call a board "architecture".
+ * Measured: boards of two projects share up to two fifths of the words of the shorter one, and one board drawn again more than half. Boards about related things can share as much, and then nothing is said. Once any earlier version is like this one, nothing is said, so putting a board back is no surprise.
+ */
+async function drawnOver({ slug, versions }, source) {
+  const now = wordsOf(source), earlier = versions.slice(0, -1).reverse()
+  let before
+  for (const { n } of earlier) {
+    const old = await call(`/api/boards/${encodeURIComponent(slug)}/source/${n}`).catch(() => '')
+    const was = wordsOf(old), least = Math.min(was.size, now.size)
+    if (least < 12 || now.intersection(was).size / least > 0.5) return [] // too few words to tell, or the same board
+    before ??= { n, title: titleOf(old) || slug }
+  }
+  if (!before) return []
+  return [`note: this may have replaced another board. Until now "${slug}" showed "${before.title}" (v${before.n}), which has few words in common with yours. If yours is that board drawn anew, go on. If not, it belongs to other work, and so do its comments. Before you give out the address or wait, publish yours under a name of its own, such as --board <project>-${slug}, and put the other one back: talkboard source ${slug} ${before.n} > ${slug}-v${before.n}.html, then talkboard show ${slug}-v${before.n}.html --board ${slug}`]
+}
+
 function load(file) {
   if (!file) throw new Stop('Which file? talkboard show <file>')
   let text
@@ -232,7 +252,8 @@ const commands = {
     const board = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'PUT', body: { source, title: o.title ?? titleOf(source), note: o.note ?? '' } })
     const address = addressOf(board, health)
     say(`published ${slug} v${board.versions.at(-1).n}: ${address}`, `Tell the person ${address.includes('\n') ? 'both kinds of address, as the first opens only on this machine' : 'the address'}, then run: talkboard wait ${slug}`, ...outdated(health))
-    if (keys) for (const line of await lostMarks(board, keys)) say(line)
+    const over = await drawnOver(board, source)
+    for (const line of over.length || !keys ? over : await lostMarks(board, keys)) say(line)
   },
 
   async wait(boards, o) {
