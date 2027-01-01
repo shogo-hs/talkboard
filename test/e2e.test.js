@@ -112,13 +112,16 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the name of what was
   const names = {
     '#cart': 'Cart collects 20 books', '#loan': 'Loan desk', '#late': 'Late 3 books', '#van': 'Van leaves at 9', '#sort': 'Sort by shelf',
     '#again': 'Reopened today', '#parcel': 'Parcel', '~Returnsclose at 8': 'Returns close at 8', // the key stays, for the comments that have it
+    '#caps': 'Lost books', '#quote': '図書館で借りた"本を返却するとき"の手続#きの流れを説明する', // as in the source, not in the capitals of the CSS or cut where Mermaid cuts the line
   }
   talkboard.store.show(slug, { source: `<h1>A library</h1>
 <div class="row"><div class="box" id="cart"><b>Cart</b><br>collects 20 books</div><div class="box" id="loan"><strong>Loan<br>desk</strong>lends</div><div class="box" id="again">Re<b>open</b>ed today</div></div>
-<div id="late" style="display: flex; gap: 24px"><b>Late</b><span>3 books</span></div><p>Returns<br>close at 8</p>
+<div id="late" style="display: flex; gap: 24px"><b>Late</b><span>3 books</span></div><p>Returns<br>close at 8</p><div class="box" id="caps" style="text-transform: uppercase">Lost books</div>
 <svg viewBox="0 0 400 100" width="300"><g id="van"><rect width="160" height="80" fill="#ddd"/><text x="10" y="30">Van</text><text x="10" y="60">leaves at 9</text></g><g id="parcel"><rect x="200" width="160" height="80" fill="#ddd"/><text x="210" y="40">Par<tspan font-weight="700">cel</tspan></text></g></svg>
 <pre class="mermaid">flowchart LR
-  sort[Sort<br/>by shelf] --> lend[Lend]</pre>` })
+  sort[Sort<br/>by shelf] --> lend[Lend]</pre>
+<pre class="mermaid">flowchart LR
+  quote[図書館で借りた#quot;本を返却するとき#quot;の手続#35;きの流れを説明する]</pre>` })
   const page = await browser.newPage({ ...screen, locale: 'en-US' })
   page.setDefaultTimeout(5000)
   await page.goto(`${base}/${slug}`)

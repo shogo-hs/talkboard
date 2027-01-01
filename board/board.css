@@ -18,6 +18,7 @@
   --o: light-dark(#22303c, #93a3b1);         /* outlines of a pic */
 }
 * { box-sizing: border-box; }
+[data-as-written], [data-as-written] * { text-transform: none !important; } /* only while a name is read */
 html { font-family: 'talkboard letters', 'talkboard marks', 'talkboard', sans-serif; -webkit-text-size-adjust: 100%; }
 html[lang=ja] { font-family: 'talkboard letters', 'talkboard', sans-serif; }
 body { margin: 0; background: var(--paper); color: var(--ink); font-size: 16px; line-height: 1.5; line-break: strict; }

@@ -55,6 +55,13 @@ function* objects(scope) {
 
 const sources = new WeakMap() // what each Mermaid drawing was drawn from
 
+/** What Mermaid draws for #quot; #35; and &lt; in its source. */
+const decoded = (text) => {
+  const area = document.createElement('textarea')
+  area.innerHTML = text.replaceAll('<', '&lt;').replace(/#(\w+);/g, (_, name) => `&${/^\d/.test(name) ? '#' : ''}${name};`)
+  return area.value
+}
+
 /** Does this piece of an SVG text stand away from the words before it? Letters are also set piece by piece, and Mermaid cuts a long line anywhere where words have no spaces. */
 function apart(piece) {
   const text = piece.closest('text'), walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT), near = []
@@ -79,7 +86,14 @@ function apart(piece) {
 
 /** The words of an object as they read, with a space where a line or a cell ends. Keys do not use this: old comments would lose their marks. */
 const wordsOf = (el) => {
-  if (!(el instanceof SVGElement)) return el.innerText?.trim() || el.textContent // what is hidden has no innerText
+  if (!(el instanceof SVGElement)) {
+    // innerText has the capitals of text-transform, and the agent looks for the words it wrote. Only there: to change anything makes the browser paint again.
+    const changed = [el, ...el.querySelectorAll('*')].some((x) => getComputedStyle(x).textTransform !== 'none')
+    el.toggleAttribute('data-as-written', changed)
+    const words = el.innerText?.trim()
+    el.toggleAttribute('data-as-written', false)
+    return words || el.textContent // what is hidden has no innerText
+  }
   return [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.nodeType !== 1 ? '' : n.matches('text, foreignObject') ? ` ${wordsOf(n)} ` : n.matches('text tspan[x]') && apart(n) ? ` ${wordsOf(n)}` : wordsOf(n))).join('')
 }
 
@@ -333,7 +347,7 @@ async function drawMermaid() {
     holder.className = 'mermaid'
     try {
       holder.innerHTML = (await window.mermaid.render(`tb-mermaid-${i}`, text)).svg
-      sources.set(holder, text)
+      sources.set(holder, decoded(text))
     } catch (e) {
       holder.className = 'tb-error'
       holder.textContent = `Mermaid: ${e.message}`
