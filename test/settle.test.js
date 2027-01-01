@@ -259,7 +259,10 @@ test('on a phone a sentence that begins beside its picture ends beside it, where
   // On a wider screen the picture stands above its words again.
   const outer = await browser.newPage(SCREENS.phone)
   await outer.goto(`${base}/sentence`)
-  const frame = await (await outer.waitForSelector('iframe')).contentFrame(), set = (is) => frame.waitForFunction((is) => parseFloat(getComputedStyle(document.querySelector('#plain > .tb-pic')).marginBottom) > 6 === is, is, { timeout: 5000 })
+  const frame = await (await outer.waitForSelector('iframe')).contentFrame(), set = (is) => frame.waitForFunction((is) => {
+    const pic = document.querySelector('#plain > .tb-pic') // not there until the board has been drawn
+    return !!pic && parseFloat(getComputedStyle(pic).marginBottom) > 6 === is
+  }, is, { timeout: 5000 })
   await set(true)
   await outer.setViewportSize(SCREENS.pc.viewport)
   await set(false)
