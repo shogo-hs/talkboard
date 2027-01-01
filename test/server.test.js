@@ -195,3 +195,18 @@ test('others are answered while a board of megabytes is compressed', async (t) =
   assert.ok(gunzipSync(bytes).includes(source), 'the board arrives whole')
   assert.ok(answered >= 5, `${answered} other answers came while the board was on its way`)
 })
+
+test('a record that is damaged while agents wait ends only the wait for that board', async (t) => {
+  const { store, call } = await start(t)
+  for (const slug of ['orders', 'library']) store.show(slug, { source: `<p>${slug}</p>` })
+  const both = call('/api/wait?board=library&board=orders&seconds=5'), one = call('/api/wait?board=orders&seconds=5')
+  while (!(await call('/api/boards/library')).json().watched || !(await call('/api/boards/orders')).json().watched) await new Promise((r) => setTimeout(r, 20))
+  await new Promise((r) => setTimeout(r, 200))
+  writeFileSync(join(store.dir, 'library', 'board.json'), '')
+
+  const sent = await call('/api/boards/orders/comments', { method: 'POST', body: { comments: [{ text: 'When does it leave?' }] } }).catch((e) => e)
+  assert.equal(sent.status, 200)
+  const [ended, heard] = await Promise.all([both, one])
+  assert.match(ended.json().error ?? 'no error', /"library" cannot be read/)
+  assert.deepEqual(heard.json().threads.map((x) => x.messages[0].text), ['When does it leave?'])
+})

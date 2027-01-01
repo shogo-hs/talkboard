@@ -22,6 +22,11 @@ const text = (value, name, max) => {
   return value
 }
 
+/** Whether a record has all the parts that the rest of the code takes for granted. */
+const isWhole = (b) => [b?.slug, b?.title, b?.updated].every((x) => typeof x === 'string')
+  && Array.isArray(b.versions) && b.versions.length > 0 && b.versions.every((v) => Number.isInteger(v?.n))
+  && Array.isArray(b.threads) && b.threads.every((t) => Array.isArray(t?.messages) && t.messages.length > 0)
+
 export class Store {
   constructor(dir) {
     this.dir = join(dir, 'boards')
@@ -50,7 +55,14 @@ export class Store {
 
   get(slug) {
     if (!this.has(slug)) throw new Refused(404, `There is no board named "${slug}"`)
-    return JSON.parse(readFileSync(this.#path(slug, 'board.json'), 'utf8'))
+    let board, why = 'it is empty, cut off or lacks a part'
+    try {
+      board = JSON.parse(readFileSync(this.#path(slug, 'board.json'), 'utf8'))
+    } catch (e) {
+      why = e.code ?? why
+    }
+    if (!isWhole(board)) throw new Refused(500, `The record of the board "${slug}" cannot be read (${why}): boards/${slug}/board.json in talkboard's data folder, usually ~/.local/share/talkboard. The file was left as it is. A copy of that file from a backup brings the board back with its comments; its versions are beside it as v1.html and so on`)
+    return board
   }
 
   source(slug, n) {
@@ -58,8 +70,24 @@ export class Store {
     return readFileSync(this.#path(slug, `v${n}.html`), 'utf8')
   }
 
+  /** Every board, or the error in its place: one damaged record must not take the others with it. */
+  #all() {
+    return readdirSync(this.dir).filter((d) => SLUG.test(d) && this.has(d)).map((d) => {
+      try {
+        return this.get(d)
+      } catch (e) {
+        return e
+      }
+    })
+  }
+
   list() {
-    return readdirSync(this.dir).filter((d) => SLUG.test(d) && this.has(d)).map((d) => this.get(d)).sort((a, b) => b.updated.localeCompare(a.updated))
+    return this.#all().filter((b) => !(b instanceof Error)).sort((a, b) => b.updated.localeCompare(a.updated))
+  }
+
+  /** What to tell about the boards that `list` leaves out. */
+  damaged() {
+    return this.#all().filter((b) => b instanceof Error).map((e) => e.message)
   }
 
   /** A new version, or the same one when nothing changed. */

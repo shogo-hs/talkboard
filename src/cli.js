@@ -111,6 +111,9 @@ function outdated({ version }) {
     : `stop it (${stop}) and start it again with the options it had. If it had none, the next talkboard command starts it`}`]
 }
 
+/** For the commands about every board: those they had to leave out. */
+const leftOut = ({ damaged = [] }) => damaged.map((d) => `note: ${d}. Tell the person`)
+
 /** Where a board opens: with a server that listens on the network, on this machine and on another device. */
 function addressOf(board, health) {
   if (!board.url.startsWith('/')) return board.url
@@ -222,7 +225,8 @@ const commands = {
   },
 
   async wait(boards, o) {
-    await ready()
+    const health = await ready()
+    if (!boards.length) for (const line of leftOut(health)) say(line)
     const end = o.timeout ? Date.now() + Number(o.timeout) * 1000 : Infinity
     if (Number.isNaN(end)) throw new Stop('--timeout takes seconds')
     let failures = 0
@@ -250,9 +254,9 @@ const commands = {
   },
 
   async comments(boards, o) {
-    await ready()
+    const health = await ready()
     const { threads } = await call(`/api/comments?${new URLSearchParams([...boards.map((b) => ['board', b]), ...(o.all ? [['all', '1']] : [])])}`)
-    say(threads.length ? threads.map(threadText).join('\n') : 'No open threads.')
+    say(threads.length ? threads.map(threadText).join('\n') : 'No open threads.', ...(boards.length ? [] : leftOut(health)))
   },
 
   async look([what], o) {
@@ -271,7 +275,7 @@ const commands = {
   async list() {
     const health = await ready()
     const boards = await call('/api/boards')
-    say(boards.length ? boards.map((b) => `${b.slug}  v${b.versions.length}  ${b.open} open  ${b.favorite ? '★ ' : ''}${b.title}\n  ${addressOf(b, health)}`).join('\n') : 'No boards yet.')
+    say(boards.length ? boards.map((b) => `${b.slug}  v${b.versions.length}  ${b.open} open  ${b.favorite ? '★ ' : ''}${b.title}\n  ${addressOf(b, health)}`).join('\n') : 'No boards yet.', ...leftOut(health))
   },
 
   async rename([slug, ...words]) {
