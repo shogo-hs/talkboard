@@ -611,6 +611,111 @@ test('a tab that slept through it neither drops what another tab kept nor sends 
   await context.close()
 })
 
+test('on a slow connection each comment is sent once, and what is written meanwhile stays', { timeout: 60000 }, async () => {
+  const slug = 'slow'
+  talkboard.store.show(slug, { source: V1, title: 'Order flow' })
+  const page = await browser.newPage({ ...SCREENS.pc, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  let reach = true, asked = 0, answered = 0, last = 0
+  await page.route('**/comments', async (route) => {
+    asked++
+    const answer = reach && await route.fetch()
+    await new Promise((r) => setTimeout(r, 700))
+    await (answer ? route.fulfill({ response: answer }) : route.abort())
+    answered++
+    last = Date.now()
+  })
+  await page.goto(`${base}/${slug}`)
+  await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+  const box = page.locator('aside textarea'), press = (name) => page.getByRole('button', { name, exact: true }).click()
+  const point = (key) => page.frameLocator('iframe').locator(`[data-tb="${key}"]`).click()
+  /** Until every request has its answer and no other one follows. An answer now and then takes two seconds to reach the page. */
+  const arrived = async () => {
+    last = Date.now()
+    while (asked > answered || Date.now() - last < 500) await page.waitForTimeout(50)
+  }
+  const sent = (key) => talkboard.store.get(slug).threads.filter((x) => x.key === key).flatMap((x) => x.messages.map((m) => m.text))
+  const found = {}
+
+  await point('#api')
+  await box.fill('Why two of them?')
+  await box.press('Control+Enter')
+  await box.press('Control+Enter')
+  await arrived()
+  found.pressedTwice = [sent('#api'), await box.inputValue()]
+
+  await box.evaluate((el) => { // the key is still down when the answer comes, until the box is seen empty
+    const ask = window.fetch
+    window.fetch = async (...a) => {
+      const answer = await ask(...a), { port1, port2 } = new MessageChannel(), end = performance.now() + 50
+      port1.onmessage = () => {
+        if (!el.value || performance.now() > end) return
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }))
+        port2.postMessage(0)
+      }
+      port2.postMessage(0)
+      window.fetch = ask
+      return answer
+    }
+  })
+  await box.fill('Is it held down?')
+  await box.press('Control+Enter')
+  await arrived()
+  found.heldDown = [sent('#api').slice(1), await box.inputValue()]
+
+  await box.fill('Who pays?')
+  await press('Send')
+  await page.waitForTimeout(100)
+  await box.press('End')
+  await box.pressSequentially(' And when?')
+  await arrived()
+  found.writtenMeanwhile = [sent('#api').slice(-1), await box.inputValue()]
+
+  await point('#db')
+  await box.fill('Which database?')
+  await press('Send')
+  await press('Close')
+  await point('#db') // open again before the answer of the server, and sent once more
+  await box.press('Control+Enter')
+  await arrived()
+  found.openedAgain = [sent('#db'), await box.inputValue()]
+  await box.fill('How large is it?')
+  await press('Send')
+  await press('Close')
+  await arrived()
+  await point('#db')
+  found.closed = [sent('#db').slice(-1), await box.inputValue()]
+
+  await point('#board')
+  await box.fill('Who looks at it?')
+  await press('Send later')
+  await press('Send all 1')
+  await point('#stop')
+  await box.fill('Does it stop here?')
+  await press('Send')
+  await arrived()
+  found.together = [sent('#board'), sent('#stop')]
+
+  reach = false
+  await box.fill('Does this arrive?')
+  await press('Send')
+  await press('Close')
+  await point('#stop')
+  await arrived()
+  found.lost = [sent('#stop').length, await box.inputValue(), await page.getByText('Not sent. Your text is still here').first().isVisible()]
+
+  assert.deepEqual(found, {
+    pressedTwice: [['Why two of them?'], ''],
+    heldDown: [['Is it held down?'], ''],
+    writtenMeanwhile: [['Who pays?'], 'And when?'],
+    openedAgain: [['Which database?'], ''],
+    closed: [['How large is it?'], ''],
+    together: [['Who looks at it?'], ['Does it stop here?']],
+    lost: [1, 'Does this arrive?', true],
+  })
+  await page.close()
+})
+
 test('a person renames a board from the list, and locks it with a star', { timeout: 60000 }, async () => {
   talkboard.store.show('named', { source: '<h1>Old name</h1>', title: 'Old name' })
   talkboard.store.comment('named', [{ text: 'Hm' }])
