@@ -388,6 +388,16 @@ test('names of lanes take no room where they fit, where a width was written, or 
   }
 })
 
+test('today and the months stay in line with the work where the lanes have columns of their own', { timeout: 60000 }, async () => {
+  const source = `<style>.own > :not(.tb-ticks, .tb-now) { grid-template-columns: 4.5em repeat(12, minmax(0, 1fr)) }</style><h1>Move</h1><tb-lanes class="own" arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w) Jun(1w 2w 3w 4w)" now="4 today"><div><b>Request A</b>${work(0, 4, 'reads')}<span id="may" style="--from: 4; --to: 8">writes</span></div></tb-lanes>`
+  for (const width of [1200, 390]) {
+    const page = await open(`own-columns-${width}`, source, { viewport: { width, height: 800 } })
+    const work = (await box(page, '#may')).left, today = (await box(page, '.tb-now')).left
+    assert.equal(Math.abs(today - work) < 1, true, `today is ${Math.round(today - work)}px from the work of that day at ${width}px`)
+    await page.close()
+  }
+})
+
 test('one moment on a plain time axis is a diamond at its time, its words beside it and on nothing else', { timeout: 60000 }, async () => {
   const lane = (name, ...work) => `<div><b>${name}</b>${work.join('')}</div>`, bar = (from, to, words) => `<span style="--from: ${from}; --to: ${to}">${words}</span>`, moment = (at, words) => `<span class="moment" data-at="${at}" style="--at: ${at}">${words}</span>`
   const rows = lane('Orders', `<span style="--from: 0; --to: 4; --at: 2">taken</span>`, bar(4, 9, 'refused'), moment(9, 'taken again')) + lane('Shop', moment(6.5, 'stops the van until somebody has looked at it'), moment(8, 'starts it again')) + lane('Driver', moment(0, 'leaves'), moment(12, 'home'))
@@ -486,6 +496,44 @@ test('words that left a dark bar can be read where they stand, also those with a
   await frame.waitForFunction(() => !document.querySelector('.tb-under'), null, { timeout: 5000 })
   assert.equal(await frame.locator('#white').evaluate((el) => getComputedStyle(el).color), 'rgb(255, 255, 255)')
   await outer.close()
+})
+
+test('words under a chevron or beside a diamond can be read on the paper, whatever colour they had on the chevron', { timeout: 60000 }, async () => {
+  const own = (from, style, words) => `<span style="--from: ${from}; --to: ${from + 1}; ${style}">${words}</span>`
+  const source = `<h1>Move</h1><tb-lanes arrows ticks="Feb(1w 2w 3w 4w) Mar(1w 2w 3w 4w 5w) Apr(1w 2w 3w 4w)">
+    <div><b>Staff</b>${own(0, '', 'plain words')}${own(3, 'color: #fff', 'afternoon 1')}${own(6, '', '<b style="color: #fff">afternoon 2</b>')}${own(9, '', '<i style="background: #14315c; color: #fff">badge here</i>')}</div>
+    <div><b>Shop</b>${own(0, '--t: #ffd54a; color: #222', 'yellow ground')}<span style="--at: 5; color: #fff">opens</span><span style="--at: 9"><b style="color: #fff">closes</b></span></div></tb-lanes>`
+  const colours = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll(':is(.tb-short, .tb-mark) > .tb-words')].map((el) => [el.textContent, getComputedStyle(el.firstElementChild ?? el).color])))
+  const white = 'rgb(255, 255, 255)'
+  for (const width of [1200, 390]) {
+    const light = await open(`chevron-colours-${width}`, source, { viewport: { width, height: 800 } }), found = await colours(light), tone = found['plain words']
+    assert.deepEqual(found, { 'plain words': tone, 'afternoon 1': tone, 'afternoon 2': tone, 'badge here': white, 'yellow ground': 'rgb(34, 34, 34)', opens: tone, closes: tone }, `${width}px`)
+    assert.notEqual(tone, white)
+    await light.close()
+    const dark = await open(`chevron-colours-${width}`, null, { viewport: { width, height: 800 }, colorScheme: 'dark' }), there = await colours(dark)
+    assert.deepEqual([there['afternoon 1'], there['yellow ground'], there.opens], [white, 'rgb(255, 213, 74)', white], `${width}px in the dark`)
+    await dark.close()
+  }
+})
+
+test('a part with a ground of its own keeps its colour when the words around it lose theirs', { timeout: 60000 }, async () => {
+  const words = 'cancelled <i style="background: #14315c">refunded</i>'
+  const source = `<h1>Move</h1><tb-lanes style="--span: 12"><div><b>Shop</b><span style="--from: 0; --to: 1; background: #14315c"><b style="color: #fff">${words}</b></span></div></tb-lanes>
+    <tb-lanes arrows ticks="Apr May Jun" style="--span: 12"><div><b>Shop</b><span style="--from: 0; --to: 1; color: #fff">${words}</span><span style="--from: 6; --to: 7"><b style="color: #fff">${words}</b></span></div></tb-lanes>`
+  const page = await open('grounds', source, { viewport: { width: 390, height: 800 } })
+  const white = 'rgb(255, 255, 255)', found = await page.evaluate(() => [...document.querySelectorAll('.tb-words i')].map((el) => [getComputedStyle(el).color, getComputedStyle(el.parentElement).color]))
+  assert.equal(found.length, 3)
+  assert.deepEqual(found.map(([badge, around]) => [badge === white, around === white]), [[true, false], [true, false], [true, false]])
+  await page.close()
+})
+
+test('a colour without numbers in a narrow bar does not stop the board', { timeout: 60000 }, async () => {
+  talkboard.store.show('no-numbers', { source: `<h1>Move</h1><tb-lanes style="--span: 12"><div><b>Shop</b>${work(0, 1, '<b style="color: color(srgb none none none)">cancelled</b>')}</div></tb-lanes>`, title: 'no-numbers' })
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } })
+  await page.goto(`${base}/frame/no-numbers/1`)
+  const ready = await page.waitForSelector('html[data-ready]', { state: 'attached', timeout: 8000 }).then(() => true, () => false)
+  assert.equal(ready, true)
+  await page.close()
 })
 
 test('words stay in their bar where they would push a slide over its source line', { timeout: 60000 }, async () => {
