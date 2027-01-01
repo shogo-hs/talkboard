@@ -59,6 +59,16 @@ test('other sites cannot write', async (t) => {
   assert.equal((await call('/api/boards')).json().length, 0)
 })
 
+test('only the own pages and commands reach the API', async (t) => {
+  const { call } = await start(t)
+  await call('/api/boards/a', { method: 'PUT', body: { source: '<h1>x</h1>' } })
+  await call('/api/boards/a/comments', { method: 'POST', body: { comments: [{ text: 'hello' }] } })
+  const status = async (site, path) => (await call(path, { headers: { 'sec-fetch-site': site } })).status
+  for (const site of ['cross-site', 'same-site']) for (const path of ['/api/wait?seconds=1', '/api/comments', '/api/boards', '/api/health']) assert.equal(await status(site, path), 403, `${site} ${path}`)
+  for (const site of ['same-origin', 'none']) assert.equal(await status(site, '/api/boards'), 200, site)
+  assert.equal((await call('/api/wait?seconds=1')).json().threads.length, 1, 'the comment still waits for the agent')
+})
+
 test('names and versions cannot leave the data folder', async (t) => {
   const { call } = await start(t)
   for (const name of ['..%2f..%2fetc', '.hidden', 'a%2fb', '%00', 'a'.repeat(81)]) {
