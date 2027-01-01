@@ -370,6 +370,77 @@ test('work that the board puts somewhere itself stays there as a bar, whatever -
   }
 })
 
+/** What is hard to read in the lanes: words cut in two or piled up, on each other or past the end of the axis, and bars that left their time. */
+const hardToRead = (page) => page.evaluate(() => [...document.querySelectorAll('tb-lanes')].flatMap((lanes) => {
+  const axis = lanes.getBoundingClientRect(), range = document.createRange(), found = [], words = []
+  const rects = (node, from = 0, to = node.length) => { range.setStart(node, from); range.setEnd(node, to); return [...range.getClientRects()].filter((r) => r.width > 1) }
+  const lines = (all) => new Set(all.map((r) => Math.round(r.bottom / 8))).size
+  for (const el of lanes.querySelectorAll('b, span[style*="--from"]')) {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), all = []
+    while (walk.nextNode()) {
+      all.push(...rects(walk.currentNode))
+      for (const m of walk.currentNode.data.matchAll(/[a-z0-9]+/gi)) if (lines(rects(walk.currentNode, m.index, m.index + m[0].length)) > 1) found.push(`"${m[0]}" is cut`)
+    }
+    if (lines(all) > 3) found.push(`"${el.textContent}" stands in a pile`)
+    if (all.some((r) => r.left < axis.left - 1 || r.right > axis.right + 1)) found.push(`"${el.textContent}" leaves the axis`)
+    words.push(...all.map((r) => ({ el, r })))
+    if (!el.matches('b')) {
+      const r = el.getBoundingClientRect(), [from, to, name] = [...['--from', '--to'].map((n) => Number(el.style.getPropertyValue(n))), lanes.querySelector('b').getBoundingClientRect().right], unit = (axis.right - name) / 12
+      // A bar is never narrower than its padding and its border, 12px.
+      if (Math.abs(r.left - name - from * unit) > 1 || Math.abs(r.width - Math.max(12, (to - from) * unit)) > 1) found.push(`"${el.textContent}" left its time`)
+    }
+  }
+  for (const [i, a] of words.entries()) for (const b of words.slice(i + 1)) if (a.el !== b.el && a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 2 && b.r.top < a.r.bottom - 2) found.push(`"${a.el.textContent}" lies on "${b.el.textContent}"`)
+  return found
+}))
+const narrowBars = `<tb-lanes style="--span: 12">
+  <div><b>Buyer A</b>${work(0, 0.5, '1 row changed: confirmed')}${work(0.5, 6, 'pays')}${work(11, 12, 'unchangeable')}</div>
+  <div><b>Shop</b>${work(1, 2, '注文を取り消す')}${work(2, 3, '<strong>21:04</strong> tries again')}${work(11.5, 12, 'waits until the other order is through, then looks at the shelf again')}</div>
+</tb-lanes>`
+
+for (const [name, width] of [['a pc', 1280], ['a phone', 390]]) test(`words that have no room in a bar stand whole under it, and the bar stays at its time, on ${name}`, { timeout: 60000 }, async () => {
+  const page = await open(`narrow-bars-${width}`, `<h1>One order</h1>${narrowBars}<div class="group">${narrowBars}</div>`, { viewport: { width, height: 800 } })
+  assert.deepEqual(await hardToRead(page), [])
+  assert.deepEqual(await problems(page), [])
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+  await page.close()
+})
+
+test('words go back into their bar when there is room, and lanes that fit or that the board laid out itself stay as they are', { timeout: 60000 }, async () => {
+  const lanes = (...rows) => `<h1>One order</h1><tb-lanes style="--span: 12">${rows.map((row) => `<div><b>Shop</b>${row}</div>`).join('')}</tb-lanes>`
+  const under = (page) => page.evaluate(() => [...document.querySelectorAll('.tb-under, .tb-low, tb-lanes [style*="grid-row"]')].map((el) => el.id || el.textContent))
+  const own = {
+    fits: lanes(work(0, 6, 'takes the order') + work(6, 12, 'packs it')),
+    rows: lanes('<span style="--from: 0; --to: 1; grid-area: 2 / 2">cancelled</span>'),
+    joined: `${lanes('<span id="a" style="--from: 0; --to: 1">cancelled</span>', '<span id="b" style="--from: 6; --to: 12">packs it</span>')}<tb-link from="a" to="b"></tb-link>`,
+    high: `<h1>One order</h1><div style="height: 64px">${lanes(Array.from({ length: 6 }, (_, i) => work(i, i + 1, 'cancelled')).join('')).slice(18)}</div>`,
+  }
+  for (const [slug, source] of Object.entries(own)) {
+    const page = await open(`as-it-was-${slug}`, source, SCREENS.phone)
+    assert.deepEqual((await under(page)).filter((x) => slug !== 'rows' || !/Shop/.test(x) && x !== 'cancelled'), [], slug)
+    await page.close()
+  }
+
+  talkboard.store.show('room-again', { source: `<h1>One order</h1>${narrowBars.replace('1 row changed: confirmed', 'ok')}`, title: 'room-again' })
+  const visit = async (width) => {
+    const page = await browser.newPage({ viewport: { width, height: 800 } })
+    await page.goto(`${base}/room-again`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+    return page
+  }
+  const places = (page) => page.frameLocator('iframe').locator('body').evaluate(async () => {
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+    return [...document.querySelectorAll('tb-lanes b, tb-lanes [style*="--from"], .tb-words')].map((el) => [el.textContent, el.className, ...Object.values(el.getBoundingClientRect().toJSON()).slice(0, 4).map(Math.round)].join(' '))
+  })
+  const page = await visit(390), fresh = await visit(1280)
+  const narrow = await places(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.waitForFunction((width) => document.querySelector('iframe').clientWidth === width, await fresh.evaluate(() => document.querySelector('iframe').clientWidth))
+  const wide = await places(page)
+  assert.deepEqual(wide, await places(fresh))
+  assert.ok(wide.filter((x) => /tb-under/.test(x)).length < narrow.filter((x) => /tb-under/.test(x)).length, 'some words went back')
+})
+
 test('words of a diamond too long for either side break into lines, and are one line again when there is room', { timeout: 60000 }, async () => {
   const source = '<h1>Move</h1><tb-lanes arrows ticks="Mon Tue Wed Thu"><div><b>Warehouse</b><span id="day" style="--at: 2">back on the road with a new driver</span></div><div><b>Shop</b><span style="--from: 0; --to: 4">open</span></div></tb-lanes>'
   const phone = await open('long-moment', source, { viewport: { width: 390, height: 900 } })

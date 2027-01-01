@@ -247,7 +247,7 @@ A schedule:
 - `ticks` names the months, and in brackets the weeks of each, as many as that month has. `--from`, `--to`, `--at` and `now` count those weeks from the left edge, from 0: the first week of May here is `--from: 4; --to: 5`. A day inside a week is a fraction: `--at: 9.4`. With months only, one month is one unit; for a finer count add `style="--span: 12"`, which the months then share evenly.
 - `--at` instead of `--from` and `--to` makes a diamond on one day: a deadline, a decision, a release. Its name stands beside it. It works without `arrows` too.
 - `now="5.5 today"` draws the line for today, with the name you give it. Write the name in the language of the board. The line is red, so give the work other colours.
-- What overlaps in one lane moves to a row below by itself, and a chevron too short for its words carries them underneath, so it also fits a phone. Up to three months with weeks read well there; for half a year the weeks shrink to bare numbers, so leave them out unless they matter. Keep the words short, and give one colour to one kind of work.
+- What overlaps in one lane moves to a row below by itself, and a chevron or a bar too short for its words carries them underneath, so it also fits a phone. Up to three months with weeks read well there; for half a year the weeks shrink to bare numbers, so leave them out unless they matter. Keep the words short, and give one colour to one kind of work.
 
 ## Pictures
 
