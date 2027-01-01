@@ -232,7 +232,11 @@ test('on a phone words stay beside their picture, in a row that starts at the to
 test('on a phone a sentence that begins beside its picture ends beside it, where its words fit there', { timeout: 60000 }, async () => {
   const label = 'The counter takes the parcel, weighs it and prints a label. '
   const source = `<h1>Desk</h1><div class="row"><div pic="robot" id="plain"><strong>Counter</strong>takes the parcel, <b>weighs</b> it, prints a label and puts it on the shelf</div><div class="box" pic="robot" id="box"><strong>Counter</strong><p>${label}${label}</p><p>Open until six, also on the days before a holiday</p></div></div>
-<div class="row"><div pic="robot" id="short"><strong>Van</strong>leaves at noon</div><div class="box" pic="robot" id="many"><strong>Counter</strong>${label.repeat(7)}</div><div class="box" pic="robot" id="word" style="--pic: 130px"><strong>Counter</strong>takes every parcel, weighs it, prints a label and, when nobody is waiting there, sorts out misunderstandings</div><div pic="robot" id="thin" style="width: 150px"><strong>Shelf</strong>what no one came for so far</div><div style="height: 172px"><div class="col"><div class="box" pic="robot" id="full"><strong>Counter</strong>${label}${label}</div></div></div></div>`
+<div class="row"><div pic="robot" id="short"><strong>Van</strong>leaves at noon</div><div class="box" pic="robot" id="many"><strong>Counter</strong>${label.repeat(7)}</div><div class="box" pic="robot" id="word" style="--pic: 130px"><strong>Counter</strong>takes every parcel, weighs it, prints a label and, when nobody is waiting there, sorts out misunderstandings</div><div pic="robot" id="thin" style="width: 150px"><strong>Shelf</strong>what no one came for so far</div><div style="height: 172px"><div class="col"><div class="box" pic="robot" id="full"><strong>Counter</strong>${label}${label}</div></div></div></div>
+<div class="row"><div class="box" pic="robot" id="code"><strong>Counter</strong><p>Opens the desk for everyone in town, and</p><p>Runs <code>desk open</code> each morning and <code>desk close</code> at night</p></div></div>
+<div class="col" style="height: 300px; justify-content: center"><div pic="robot" id="middle"><strong>Counter</strong>${label}${label}</div></div>
+<div style="display: flex; align-items: center"><div style="width: 30px; height: 260px"></div><div class="col" style="flex: 1"><div class="box" pic="robot" id="level" style="margin: 0"><strong>Counter</strong>${label}${label}</div></div></div>
+<div style="height: 110px"><div class="col"><div class="box" pic="robot" id="past"><strong>Counter</strong>${label}${label}</div></div></div>`
   const page = await open('sentence', source, SCREENS.phone)
   /** For the strong and each text after it: how many of its lines start beside the picture, and how many under it. */
   const lines = (id) => page.evaluate((id) => {
@@ -245,8 +249,11 @@ test('on a phone a sentence that begins beside its picture ends beside it, where
   }, id)
   assert.deepEqual(await lines('plain'), ['beside', 'beside', 'beside'])
   assert.deepEqual(await lines('box'), ['beside', 'beside', 'under'], 'the next paragraph has the full width')
-  // These stay as the browser puts them: many lines, a word that would be cut, a narrow place, a height without room.
-  for (const id of ['short', 'many', 'word', 'thin', 'full']) assert.equal(await page.evaluate((id) => document.getElementById(id).querySelector('.tb-pic').style.marginBottom, id), '', id)
+  // Where the place stands in the middle of a height, it moves while it gets taller.
+  for (const id of ['middle', 'level']) assert.deepEqual(await lines(id), ['beside', 'beside'], id)
+  assert.deepEqual(await lines('code'), ['beside', 'beside', 'split'], 'a paragraph that begins under the picture stays there, though a part of it starts further right')
+  // These stay as the browser puts them: many lines, a word that would be cut, a narrow place, a height without room or already too small.
+  for (const id of ['short', 'many', 'word', 'thin', 'full', 'code', 'past']) assert.equal(await page.evaluate((id) => document.getElementById(id).querySelector('.tb-pic').style.marginBottom, id), '', id)
   for (const id of ['many', 'word', 'thin']) assert.equal((await lines(id))[1], 'split', id)
   await page.close()
   // On a wider screen the picture stands above its words again.

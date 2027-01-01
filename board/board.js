@@ -724,11 +724,12 @@ function narrowest(el) {
   return offsetWidth
 }
 
-/** Tells what in the row, such as a part with a height of its own, holds more than it can since this was asked. */
-function spills(row) {
-  const list = () => [...row.querySelectorAll(':not(svg, svg *)')].filter((el) => el.clientHeight && (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2))
-  const had = new Set(list())
-  return () => list().filter((el) => !had.has(el))
+/** Tells what in the row, such as a part with a height of its own, holds more than it can since this was asked; with `deeper`, also what did before and is now further past its height. */
+function spills(row, deeper) {
+  const past = (el) => el.scrollHeight - el.clientHeight
+  const list = () => [...row.querySelectorAll(':not(svg, svg *)')].filter((el) => el.clientHeight && (past(el) > 2 || el.scrollWidth > el.clientWidth + 2))
+  const had = new Map(list().map((el) => [el, past(el)]))
+  return () => list().filter((el) => !had.has(el) || (deeper && past(el) > had.get(el) + 2))
 }
 
 const isPainted = (css) => !/^(transparent|rgba\(.*, 0\))$/.test(css.backgroundColor) || css.backgroundImage !== 'none'
@@ -886,22 +887,24 @@ function widenPics() {
   }
 }
 
-/** The words after a picture at the left, block by block: whether some stand beside it, whether some stand under it, and where they end. */
+/** The words around a picture at the left, block by block: where the first line starts and the last one ends, from the picture, and whether a line starts left of the place beside it. */
 function wordsAround(pic) {
-  const { right } = at(pic), walker = document.createTreeWalker(pic.parentElement, NodeFilter.SHOW_TEXT), range = document.createRange(), runs = []
+  const { right, top, bottom } = at(pic), walker = document.createTreeWalker(pic.parentElement, NodeFilter.SHOW_TEXT), range = document.createRange(), runs = []
   let block
   for (let node; (node = walker.nextNode()); ) {
     if (!clean(node.data) || node.parentElement.closest('svg')) continue
     let own = node.parentElement
     while (/^(inline|contents)/.test(getComputedStyle(own).display)) own = own.parentElement
-    if (own !== block) runs.push({ beside: false, under: false, bottom: -Infinity })
+    if (own !== block) runs.push({ under: false, more: -Infinity })
     block = own
     range.selectNodeContents(node)
     const run = runs.at(-1)
     for (const r of range.getClientRects()) {
       if (r.width < 1) continue
-      run[r.left >= right - 1 ? 'beside' : 'under'] = true
-      run.bottom = Math.max(run.bottom, r.bottom)
+      run.x ??= r.left - right
+      run.y ??= r.top - top
+      run.under ||= r.left < right - 1
+      run.more = Math.max(run.more, Math.ceil(r.bottom - bottom))
     }
   }
   return runs
@@ -909,20 +912,34 @@ function wordsAround(pic) {
 
 /** On a phone a picture floats at the left of its words. A sentence that begins beside it ends there too, instead of going on under it. */
 function keepBeside() {
-  for (const pic of root.querySelectorAll(':is(.row, .col) > [pic] > .tb-pic')) {
+  let split = [...root.querySelectorAll(':is(.row, .col) > [pic] > .tb-pic')].flatMap((pic) => {
+    const host = pic.parentElement
     // In a narrow place a few letters would stand on each line.
-    if (getComputedStyle(pic).float !== 'left' || at(pic.parentElement).right - at(pic).right < 90) continue
-    const split = wordsAround(pic).findIndex((run) => run.beside && run.under)
-    if (split < 0) continue
-    const now = undo.length, { parentElement: host } = pic, spilled = spills(root), { bottom } = at(pic)
+    if (getComputedStyle(pic).float !== 'left' || at(host).right - at(pic).right < 90) return []
+    const runs = wordsAround(pic), which = runs.findIndex((run) => run.under && run.x >= -1)
+    return which < 0 ? [] : [{ pic, host, which, was: runs[which] }]
+  })
+  if (!split.length) return
+  // All at once, as each look at the whole board takes long on a big one.
+  const from = undo.length, spilled = spills(root, true)
+  for (const { pic, host } of split) {
     put(host, 'overflow-wrap', 'normal') // a word too long for the place beside the picture goes under it, not in two
     put(pic, 'margin-bottom', '9999px') // no end to the picture, to see where the sentence ends beside it
-    const beside = wordsAround(pic)[split], more = Math.ceil(beside.bottom - bottom)
-    backTo(now)
-    // More than six lines read better at the full width.
-    if (beside.under || more > 144) continue
-    put(pic, 'margin-bottom', `${more}px`)
-    if (spilled().length) backTo(now) // a height that was written has no room
+  }
+  split = split.filter((s) => {
+    const { x, y, under, more } = wordsAround(s.pic)[s.which]
+    s.more = more
+    // One that moved began under the picture. More than six lines read better at the full width.
+    return !under && Math.abs(x - s.was.x) < 1 && Math.abs(y - s.was.y) < 1 && more > 0 && more <= 144
+  })
+  backTo(from)
+  while (split.length) {
+    for (const { pic, more } of split) put(pic, 'margin-bottom', `${more}px`)
+    const full = spilled() // a height that was written has no room
+    const good = split.filter(({ pic, host, which }) => !wordsAround(pic)[which].under && !full.some((el) => el.contains(host) || host.contains(el)))
+    if (good.length === split.length && !full.length) return
+    backTo(from)
+    split = good.length < split.length ? good : []
   }
 }
 
