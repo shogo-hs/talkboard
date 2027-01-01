@@ -199,19 +199,18 @@ const wordsOf = (source) => new Set([...new Intl.Segmenter(undefined, { granular
 
 /**
  * What to do when this board was published over one of somebody else: every project on a machine shares one list, and agents like to call a board "architecture".
- * Measured: boards of two projects share up to two fifths of the words of the shorter one, and one board drawn again more than half. Boards about related things can share as much, and then nothing is said. Once any earlier version is like this one, nothing is said, so putting a board back is no surprise.
+ * Measured: boards of two projects share up to two fifths of the words of the shorter one, and one board drawn again more than half. Boards about related things can share as much, and then nothing is said. Nor is it when this very drawing was here before: that is somebody putting a board back.
+ * `was` is the board as it stood before, with the name that the list showed. That name alone could mislead: one given by a person stays when other work is drawn over it, so the drawing's own title comes first.
  */
-async function drawnOver({ slug, versions }, source) {
-  const now = wordsOf(source), earlier = versions.slice(0, -1).reverse()
-  let before
-  for (const { n } of earlier) {
-    const old = await call(`/api/boards/${encodeURIComponent(slug)}/source/${n}`).catch(() => '')
-    const was = wordsOf(old), least = Math.min(was.size, now.size)
-    if (least < 12 || now.intersection(was).size / least > 0.5) return [] // too few words to tell, or the same board
-    before ??= { n, title: titleOf(old) || slug }
-  }
-  if (!before) return []
-  return [`note: this may have replaced another board. Until now "${slug}" showed "${before.title}" (v${before.n}), which has few words in common with yours. If yours is that board drawn anew, go on. If not, it belongs to other work, and so do its comments. Before you give out the address or wait, publish yours under a name of its own, such as --board <project>-${slug}, and put the other one back: talkboard source ${slug} ${before.n} > ${slug}-v${before.n}.html, then talkboard show ${slug}-v${before.n}.html --board ${slug}`]
+async function drawnOver({ slug, versions }, source, was) {
+  const earlier = versions.slice(0, -1).reverse(), now = wordsOf(source)
+  const sourceOf = ({ n }) => call(`/api/boards/${encodeURIComponent(slug)}/source/${n}`).catch(() => '')
+  if (!earlier.length) return []
+  const [{ n }] = earlier, old = await sourceOf(earlier[0]), before = wordsOf(old), least = Math.min(before.size, now.size)
+  if (least < 12 || now.intersection(before).size / least > 0.5) return [] // too few words to tell, or the same board
+  for (const version of earlier.slice(1)) if (await sourceOf(version) === source.replace(/^\uFEFF/, '')) return [] // `call` reads without that mark, a file may have it
+  const own = titleOf(old) || slug, listed = was?.versions.at(-1).n === n ? was.title : own // the same file shown once more: by now the list names that one
+  return [`note: this may have replaced another board. Until now "${slug}" showed "${own}" (v${n}${listed === own ? '' : `, "${listed}" in the list`}), which has few words in common with yours. If yours is that board drawn anew, go on. If not, it belongs to other work, and so do its comments: answer none of them. Before you give out the address or wait, publish yours under a name of its own, such as --board <project>-${slug}, and put the other one back: talkboard source ${slug} ${n} > ${slug}-v${n}.html, then talkboard show ${slug}-v${n}.html --board ${slug}`]
 }
 
 function load(file) {
@@ -222,6 +221,8 @@ function load(file) {
   } catch (e) {
     throw new Stop(`Cannot read ${file}: ${e.message}`)
   }
+  // The first two bytes of UTF-16 are never UTF-8. Read on, it would be published as a board of broken letters.
+  if (/^\uFFFD\uFFFD/.test(text)) throw new Stop(`${file === '-' ? 'The input' : file} is not UTF-8. If > in Windows PowerShell wrote it, other letters than English ones may be lost in it too: run that command again in Command Prompt, or as cmd /c "… > file". Otherwise save the file as UTF-8`)
   return readBoard(text, basename(file), file === '-' ? '.' : dirname(resolve(file)))
 }
 
@@ -249,11 +250,11 @@ const commands = {
       if (errors.length && !o.force) throw new Stop('Not published because of the errors above (--force publishes anyway)')
     }
     const health = await ready()
+    const was = await call(`/api/boards/${encodeURIComponent(slug)}`).catch(() => undefined) // a new board; any other trouble stops the next line as well
     const board = await call(`/api/boards/${encodeURIComponent(slug)}`, { method: 'PUT', body: { source, title: o.title ?? titleOf(source), note: o.note ?? '' } })
     const address = addressOf(board, health)
     say(`published ${slug} v${board.versions.at(-1).n}: ${address}`, `Tell the person ${address.includes('\n') ? 'both kinds of address, as the first opens only on this machine' : 'the address'}, then run: talkboard wait ${slug}`, ...outdated(health))
-    const over = await drawnOver(board, source)
-    for (const line of over.length || !keys ? over : await lostMarks(board, keys)) say(line)
+    for (const line of [...await drawnOver(board, source, was), ...keys ? await lostMarks(board, keys) : []]) say(line)
   },
 
   async wait(boards, o) {
