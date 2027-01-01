@@ -53,9 +53,16 @@ function* objects(scope) {
   }
 }
 
+/** The words of an object as they read, with a space where a line or a cell ends. Keys do not use this: old comments would lose their marks. */
+const wordsOf = (el) => {
+  if (!(el instanceof SVGElement)) return el.innerText?.trim() || el.textContent // what is hidden has no innerText
+  return [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.nodeType !== 1 ? '' : n.matches('text, tspan[x], foreignObject') ? ` ${wordsOf(n)} ` : wordsOf(n))).join('')
+}
+
 const labelOf = (el) => {
-  const head = el.getAttribute('aria-label') ?? (el.matches('tb-slide') ? el.getAttribute('name') : null) ?? el.getAttribute('alt') ?? (el.matches('tb-chart') ? el.getAttribute('title') || el.getAttribute('type') : null) ?? el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > strong, :scope > title')?.textContent
-  return short(clean(head || el.textContent) || el.id)
+  const head = el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > strong, :scope > title')
+  const name = el.getAttribute('aria-label') ?? (el.matches('tb-slide') ? el.getAttribute('name') : null) ?? el.getAttribute('alt') ?? (el.matches('tb-chart') ? el.getAttribute('title') || el.getAttribute('type') : null) ?? (head && wordsOf(head))
+  return short(clean(name || wordsOf(el)) || el.id)
 }
 
 // ---------------------------------------------------------------- icons
@@ -298,6 +305,7 @@ async function drawMermaid() {
   probe.remove()
   await fontsFor(blocks) // not before `initialize`: until then Mermaid would start by itself when the page has loaded
   for (const [i, block] of blocks.entries()) {
+    for (const br of block.querySelectorAll('br')) br.replaceWith('<br/>') // the page made an element of it, Mermaid reads the letters
     const text = block.textContent
     const holder = document.createElement('div')
     holder.className = 'mermaid'

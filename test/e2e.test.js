@@ -107,6 +107,38 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await page.close()
 })
 
+for (const [name, screen] of Object.entries(SCREENS)) test(`the name of what was pointed at keeps its words apart, on a ${name}`, { timeout: 60000 }, async () => {
+  const slug = `names-${name}`
+  const names = {
+    '#cart': 'Cart collects 20 books', '#loan': 'Loan desk', '#late': 'Late 3 books', '#van': 'Van leaves at 9', '#sort': 'Sort by shelf',
+    '#again': 'Reopened today', '#parcel': 'Parcel', '~Returnsclose at 8': 'Returns close at 8', // the key stays, for the comments that have it
+  }
+  talkboard.store.show(slug, { source: `<h1>A library</h1>
+<div class="row"><div class="box" id="cart"><b>Cart</b><br>collects 20 books</div><div class="box" id="loan"><strong>Loan<br>desk</strong>lends</div><div class="box" id="again">Re<b>open</b>ed today</div></div>
+<div id="late" style="display: flex; gap: 24px"><b>Late</b><span>3 books</span></div><p>Returns<br>close at 8</p>
+<svg viewBox="0 0 400 100" width="300"><g id="van"><rect width="160" height="80" fill="#ddd"/><text x="10" y="30">Van</text><text x="10" y="60">leaves at 9</text></g><g id="parcel"><rect x="200" width="160" height="80" fill="#ddd"/><text x="210" y="40">Par<tspan font-weight="700">cel</tspan></text></g></svg>
+<pre class="mermaid">flowchart LR
+  sort[Sort<br/>by shelf] --> lend[Lend]</pre>` })
+  const page = await browser.newPage({ ...screen, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  await page.goto(`${base}/${slug}`)
+  const board = page.frameLocator('iframe')
+  await board.locator('html[data-ready]').waitFor({ state: 'attached' })
+  assert.deepEqual(await board.locator('[data-tb="#sort"] tspan[x]').allTextContents(), ['Sort', 'by shelf'], 'Mermaid draws two lines')
+  const shown = {}
+  for (const key of Object.keys(names)) {
+    await board.locator(`[data-tb="${key}"]`).first().click()
+    await page.getByLabel('Comment').last().fill('Why?')
+    shown[key] = await page.locator('aside h2').first().innerText()
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByText('Why?').first().waitFor()
+    await page.getByRole('button', { name: 'Close' }).click()
+  }
+  assert.deepEqual(shown, names)
+  assert.deepEqual(Object.fromEntries(talkboard.store.get(slug).threads.map((t) => [t.key, t.label])), names, 'the agent gets the same names')
+  await page.close()
+})
+
 test('an answer that also resolves the thread stays until the person has read it, and a thread the person resolves folds away', { timeout: 60000 }, async () => {
   const slug = 'answered', { store } = talkboard
   store.show(slug, { source: '<h1>Library</h1><div class="row"><div class="box" id="desk">Desk</div><div class="box" id="shelf">Shelf</div></div>', title: 'Library' })
