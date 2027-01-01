@@ -389,7 +389,7 @@ The list calls a board by its `--title`, or else its `<title>` or first `<h1>`. 
 
 A whiteboard is wiped when it is done with. Once the design is settled, ask whether the board can go, and delete it when the person agrees. Delete only the boards they agreed to: others in the list may belong to another agent's work. The person can mark a board as a favorite with the star in the list; `talkboard list` shows it as ★. A favorite cannot be deleted: leave it, and never take the star off yourself. A deleted board stays in the trash for 3 days, with its comments, and is then deleted for good. Until then `talkboard restore <board>` brings it back; if a new board has taken its name, it comes back as `<board>-2`.
 
-When the person wants to give a board to somebody who has no talkboard, `talkboard export <board>` writes one HTML file that opens in any browser without a network, or they press "Export" on the page. Comments are not in it, but everything on the board is: say so, pass on every `note:` it prints, and leave sending the file to the person.
+When the person wants to give a board to somebody who has no talkboard, `talkboard export <board>` writes one HTML file that opens in any browser without a network, or they press "Export" on the page. Comments are not in it, but everything on the board is, and so are words that only its source has (hidden with CSS, `/* … */` in CSS, `%%` in Mermaid): take out what should not go along, say so, pass on every `note:` it prints, and leave sending the file to the person.
 
 Start a new session on an old board with `talkboard source` and `talkboard comments`, so you redraw what is there instead of starting over.
 

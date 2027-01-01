@@ -1,7 +1,7 @@
 // A board as one file: the same picture, and nothing in it that is not on the board.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -98,7 +98,43 @@ test('an exported file holds no comment, answer, older version, note, key, addre
   const { html, out } = await exported('held', `<h1>Held</h1><!-- NOTE-TO-SELF --><p id="p" icon="no-such-icon">Words</p><svg viewBox="0 0 9 9" width="9" sodipodi:docname="FOLDER-A" inkscape:export-filename="FOLDER-B"><metadata>EDITOR-C</metadata><rect width="9" height="9"/></svg>`, 'Held')
   assert.ok(html.includes('Words'))
   for (const word of ['OLDER-WORDS', 'VERSION-NOTE', 'SAID-BY-PERSON', 'SAID-BY-AGENT', 'NOTE-TO-SELF', 'FOLDER-A', 'FOLDER-B', 'EDITOR-C', talkboard.key, dir, process.cwd(), base, '127.0.0.1']) assert.ok(!html.includes(word), word)
-  assert.match(out, /can read everything on the board/)
+  assert.match(out, /can read everything on the board, and what is only in its source/)
+})
+
+test('an exported file keeps what stands after a tag that closes itself, and loses the notes there', { timeout: 60000 }, async () => {
+  const { html } = await exported('closed', '<h1>Closed</h1><svg viewBox="0 0 9 9" width="9"><metadata/><style/><!-- NOTE-A --><rect width="9" height="9"/></svg><p id="p">BETWEEN</p><svg viewBox="0 0 9 9" width="9"><metadata about="a > b">NOTE-B</metadata></svg><style>p { color: teal }</style>')
+  assert.ok(html.includes('BETWEEN'))
+  for (const word of ['NOTE-A', 'NOTE-B']) assert.ok(!html.includes(word), word)
+})
+
+test('a drawing written into an address loses its notes as well, or the command says that it could not', { timeout: 60000 }, async () => {
+  const drawing = (note) => `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='16'%3E%3C!-- ${note} --%3E%3Crect width='24' height='16' fill='teal'/%3E%3C/svg%3E`
+  const { html, out } = await exported('address', `<h1>Address</h1><style>h1 { background: url("${drawing('NOTE-A')}") }</style><img id="one" alt="" src="${drawing('NOTE-B')}"><img id="two" alt="" srcset="${drawing('NOTE-C')} 2x"><p>An address such as data:image/svg+xml,… holds a picture</p>`)
+  for (const word of ['NOTE-A', 'NOTE-B', 'NOTE-C']) assert.ok(!html.includes(word), word)
+  assert.doesNotMatch(out, /cannot clean/)
+  const { page } = await open(html)
+  for (const [id, width] of [['one', 24], ['two', 12]]) assert.equal(await page.frameLocator('iframe').locator(`#${id}`).evaluate((el) => el.naturalWidth), width, id)
+  await page.close()
+  assert.match((await exported('entities', `<h1>Entities</h1><img alt="" src="${drawing('NOTE-D').replaceAll("'", '&quot;')}">`)).out, /note: 1 picture is of a kind that talkboard cannot clean/)
+})
+
+test('an exported file has the logos of the server, also when the command runs where they are not installed', { timeout: 60000 }, async () => {
+  const pack = join(dir, 'node_modules/@iconify-json/logos'), before = process.env.TALKBOARD_HOME
+  mkdirSync(pack, { recursive: true })
+  writeFileSync(join(pack, 'icons.json'), JSON.stringify({ width: 24, height: 24, icons: { 'parcel-post': { body: '<path id="LOGO-OF-SERVER" d="M0 0h24v24H0z"/>' } } }))
+  process.env.TALKBOARD_HOME = dir // of the server, which runs in this process
+  try {
+    talkboard.store.show('logo', { source: '<h1>Logo</h1><div class="box" id="a" icon="parcel-post">Parcel post</div>', title: 'Logo' })
+    const { code, out, err } = await run(['export', 'logo'], { TALKBOARD_HOME: join(dir, 'elsewhere'), TALKBOARD_KEY: talkboard.key })
+    assert.equal(code, 0, err)
+    assert.doesNotMatch(out, /note:/)
+    const html = readFileSync(join(dir, 'logo-export.html'), 'utf8'), live = html.indexOf('id="tb-export-live"')
+    assert.ok(html.slice(live).includes('LOGO-OF-SERVER'), 'in a browser')
+    assert.ok(html.slice(0, live).includes('LOGO-OF-SERVER'), 'where no scripts run')
+  } finally {
+    if (before === undefined) delete process.env.TALKBOARD_HOME
+    else process.env.TALKBOARD_HOME = before
+  }
 })
 
 test('scripts on a board do not run in an exported file either, and it leads nowhere by itself', { timeout: 60000 }, async () => {

@@ -125,10 +125,15 @@ function gif(b) {
   }
 }
 
+/** `tag` up to its end, or alone when it closes itself, as tags in a drawing may. */
+const whole = (tag, name) => `<${tag}(?![\\w-])(?:"[^"]*"|'[^']*'|[^"'>])*>(?:(?<=/>)|[^]*?</${name}\\s*>)`
 /** Notes, the folder a drawing was saved in, and tags that act without being seen: <meta> can lead to another page. */
-const unseen = (text) => text.replace(/(<(style|script)\b[\s\S]*?<\/\2\s*>)|<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<metadata\b[\s\S]*?<\/metadata\s*>|<(?:meta|link|base)(?![\w-])[^>]*>|\s(?:sodipodi:(?:docname|absref)|inkscape:export-filename)\s*=\s*(?:"[^"]*"|'[^']*')/gi, (_, kept) => kept ?? '')
+const UNSEEN = new RegExp([`(${whole('(style|script)', '\\2')})`, whole('metadata', 'metadata'),
+  /<!--(?:-?>|[^]*?(?:--!?>|$))|<(?:meta|link|base)(?![\w-])[^>]*>|\s(?:sodipodi:(?:docname|absref)|inkscape:export-filename)\s*=\s*(?:"[^"]*"|'[^']*')/.source].join('|'), 'gi')
+const unseen = (text) => text.replace(UNSEEN, (_, kept) => kept ?? '')
 
-const DATA = /(["'])\s*data:([^,"'()\s<>]*);base64,([\w+/=%\s-]+)\1|data:([^,"'()\s<>&]*);base64,([\w+/=%-]+)|(data:image\/svg\+xml[^,"'()\s<>]*,)([^"'()\s<>]+)/gi
+/** A drawing in quotes may hold spaces and the other quotes. It ends before a #part of it, and before the size in a srcset. */
+const DATA = /(["'])\s*data:([^,"'()\s<>]*);base64,([\w+/=%\s-]+)\1|data:([^,"'()\s<>&]*);base64,([\w+/=%-]+)|(?<=(["'])\s*)(data:image\/svg\+xml[^,"'()\s<>]*,)((?:(?!\6|#|\s[\d.]+[wx]\s*[,"'])[^])+)|(data:image\/svg\+xml[^,"'()\s<>]*,)([^"'()\s<>#&]+)/gi
 
 /** `kept` counts the pictures of a kind that cannot be cleaned here, such as AVIF. They stay as they are. */
 export function withoutTraces(source) {
@@ -148,11 +153,15 @@ export function withoutTraces(source) {
     if (type && !/^image\//i.test(type)) return null
     throw new Error('unknown')
   }
-  const clean = (text) => unseen(text).replace(DATA, (all, quote, quotedType, quoted, plainType, plain, head, drawing) => {
+  const clean = (text) => unseen(text).replace(DATA, (all, quote, quotedType, quoted, plainType, plain, _, quotedHead, quotedDrawing, plainHead, plainDrawing) => {
     try {
+      const drawing = quotedDrawing ?? plainDrawing
       if (drawing) {
         const before = decodeURIComponent(drawing), after = clean(before)
-        return before === after ? all : head + encodeURIComponent(after).replace(/['()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
+        if (/^\s*(?:<|&lt;)/.test(before) && !/<\/(?:\w+:)?svg\s*>/i.test(before)) throw new Error('not the whole drawing')
+        if (before === after) return all
+        if (/[&\\]/.test(drawing)) throw new Error('written in a way that HTML or CSS reads first')
+        return (quotedHead ?? plainHead) + encodeURIComponent(after).replace(/['()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
       }
       const type = quotedType ?? plainType, end = quoted?.match(/\s[\d.]+[wx]\s*$/)?.[0] ?? '' // of a srcset
       const bytes = Buffer.from((plain ?? quoted.slice(0, quoted.length - end.length)).replace(/%([\da-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))), 'base64')
