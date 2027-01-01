@@ -204,9 +204,8 @@ export function BoardPage({ slug }: { slug: string }) {
         {!threads.length && !drafts.length && !panel && <p className="soft">{t.hint}</p>}
         {drawn && drawn.changed.length > 0 && <Button size="lg" variant="ghost" label={t.changed(drawn.changed.length, visit + 1)} aria-pressed={showChanged} className="changed" onClick={nextChange} />}
         {threads.length > 0 && shown! > 1 && <p className="soft">{board.versions.find((v) => v.n === shown)?.note}</p>}
-        {drafts.length > 0 && !panel
-          ? <SendKept count={drafts.length} send={send} />
-          : <Button size="lg" label={news ? t.news(news) : t.talk(open.length)} onClick={() => (panel ? close() : setPanel(true))} aria-expanded={panel} />}
+        {(news > 0 || !drafts.length || panel) && <Button size="lg" label={news ? t.news(news) : t.talk(open.length)} onClick={() => (panel ? close() : setPanel(true))} aria-expanded={panel} />}
+        {drafts.length > 0 && !panel && <SendKept count={drafts.length} send={send} />}
       </footer>
 
       {panel && (
@@ -242,7 +241,7 @@ export function BoardPage({ slug }: { slug: string }) {
               ))}
               <Button label={t.wholeAsk} size="lg" onClick={() => setTarget({ key: null, label: '' })} />
               {threads.length > open.length && (
-                <details>
+                <details onToggle={(e) => e.currentTarget.open && markOpened(threads.filter((x) => !open.includes(x)))}>
                   <summary>{t.settled(threads.length - open.length)}</summary>
                   {threads.filter((x) => !open.includes(x)).map((x) => <div key={x.id} className="done"><h3>{x.key ? x.label : t.whole}</h3><Talk slug={slug} thread={x} setBoard={setBoard} /></div>)}
                 </details>

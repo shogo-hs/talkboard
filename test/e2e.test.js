@@ -410,6 +410,48 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`only a reply that wa
   await context.close()
 })
 
+for (const [name, screen] of Object.entries(SCREENS)) test(`a reply read among the resolved ones is not new once it is opened again, on a ${name}`, { timeout: 60000 }, async () => {
+  const { context, ask, reply, open, sees, listed } = await replies(`fold-${name}`, screen), page = await context.newPage()
+  ask()
+  await reply(2, 'On the left.', { done: true })
+  await open(page) // a browser that never had them open
+  await page.locator('footer button').last().click()
+  await page.getByText('Resolved 1').click()
+  await page.getByRole('button', { name: 'Reopen' }).click()
+  await page.locator('aside .row', { hasText: 'On the left.' }).waitFor()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.waitForTimeout(200)
+  assert.deepEqual([await sees(page), await listed(page)], [['Comments 3', []], 'Comments 3'])
+  await reply(2, 'One more answer.')
+  await open(page)
+  assert.deepEqual(await sees(page), ['New replies 1', ['shelf']])
+  await context.close()
+})
+
+for (const [name, screen] of Object.entries(SCREENS)) test(`new replies are counted under the board while a comment waits to be sent, on a ${name}`, { timeout: 60000 }, async () => {
+  const { context, board, ask, reply, open, read } = await replies(`waits-${name}`, screen), page = await context.newPage()
+  const buttons = () => page.locator('footer button:not(.changed)').allInnerTexts()
+  ask()
+  await open(page)
+  await board(page).locator('[data-tb="#desk"]').click()
+  await page.getByLabel('Reply').fill('Who sits there?')
+  await page.getByRole('button', { name: 'Send later' }).click()
+  const before = await buttons()
+  talkboard.store.show(`waits-${name}`, { source: '<h1>Library</h1><div class="col"><div class="box" id="desk">desk</div><div class="box" id="shelf">shelf with books</div><div class="box" id="loans">loans</div></div>', title: 'Library', note: 'The shelf says what stands on it' })
+  await reply(2, 'Where the books are.')
+  await page.locator('footer .changed').waitFor()
+  if (shots) await page.waitForTimeout(400), await page.screenshot({ path: join(shots, `${name}-waits.png`) })
+  assert.deepEqual([before, await buttons()], [['Send all 1'], ['New replies 1', 'Send all 1']])
+  const edges = await page.locator('footer > *').evaluateAll((all) => all.map((x) => x.getBoundingClientRect()).every((r) => r.left >= 0 && r.right <= innerWidth))
+  assert.ok(edges, 'all of it is on the screen')
+  await page.getByRole('button', { name: 'New replies 1' }).click()
+  assert.equal(await page.locator('aside .row > b').first().innerText(), 'shelf New')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await read(page, 'shelf')
+  assert.deepEqual(await buttons(), ['Send all 1'])
+  await context.close()
+})
+
 test('right after an update the old replies are not new, and the next one is', { timeout: 60000 }, async () => {
   // What an older page left in the browser: 0.16 counted the messages it had shown, those before it kept only the version.
   for (const [slug, left] of [['from-016', { seen: 1, met: { 1: 2, 2: 2, 3: 2 } }], ['from-015', { seen: 1 }]]) {
