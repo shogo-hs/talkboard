@@ -247,7 +247,7 @@ A schedule:
 - `ticks` names the months, and in brackets the weeks of each, as many as that month has. `--from`, `--to`, `--at` and `now` count those weeks from the left edge, from 0: the first week of May here is `--from: 4; --to: 5`. A day inside a week is a fraction: `--at: 9.4`. With months only, one month is one unit; for a finer count add `style="--span: 12"`, which the months then share evenly.
 - `--at` instead of `--from` and `--to` makes a diamond on one day: a deadline, a decision, a release. Its name stands beside it. It works without `arrows` too.
 - `now="5.5 today"` draws the line for today, with the name you give it. Write the name in the language of the board. The line is red, so give the work other colours.
-- What overlaps in one lane moves to a row below by itself, and a chevron too short for its words carries them underneath, so it also fits a phone. Up to three months with weeks read well there; for half a year the weeks shrink to bare numbers, so leave them out unless they matter. Keep the words short, and give one colour to one kind of work.
+- What overlaps in one lane moves to a row below by itself, and a chevron or a bar too short for its words carries them underneath, so it also fits a phone. A bar cannot do that when it holds a picture, or when an arrow starts or ends at it. On a slide with no room below, the words of a bar stay in it and a long word in a chevron is cut at the tip, which the check does not always report. Give those a word that fits. Up to three months with weeks read well there; for half a year the weeks shrink to bare numbers, so leave them out unless they matter. Keep the words short, and give one colour to one kind of work.
 
 ## Pictures
 
@@ -375,6 +375,7 @@ talkboard wait [board…] [--timeout seconds]                         wait for c
 talkboard reply <board>/<thread> "text" [--done]                    answer
 talkboard comments [board…] [--all]                                 open threads again, e.g. in a new session
 talkboard source <board> [version]                                  what is on the board now
+talkboard export <board> [file]                                     one HTML file for somebody without talkboard
 talkboard icons <word…>                                             names for icon="…"
 talkboard pics [word…]                                              words for pic="…"
 talkboard list                                                      all boards
@@ -384,9 +385,11 @@ talkboard trash                                                     what is in t
 talkboard restore <board>                                           take a board out of the trash
 ```
 
-The list calls a board by its `--title`, or else its `<title>` or first `<h1>`. The person can rename it there, and you can with `talkboard rename` when they ask. A name given that way stays when you draw again, even with `--title`. Commands and the address keep the old board name, so when the person says a name you do not know, look it up in `talkboard list`.
+The list calls a board by its `--title`, or else its `<title>` or first `<h1>`. The person can rename it there, and you can with `talkboard rename` when they ask. A name given that way stays when you draw again, even with `--title`. Commands and the address keep the old board name. The page shows that one as the board's ID, and the person can press it to copy it and hand it to you. When you are given an ID, or an address (the ID is its last part), you know the board: go straight to `talkboard source <ID>` and `talkboard comments <ID>`, without looking through the others. Only when the person says a name that no command knows, look it up in `talkboard list`.
 
 A whiteboard is wiped when it is done with. Once the design is settled, ask whether the board can go, and delete it when the person agrees. Delete only the boards they agreed to: others in the list may belong to another agent's work. The person can mark a board as a favorite with the star in the list; `talkboard list` shows it as ★. A favorite cannot be deleted: leave it, and never take the star off yourself. A deleted board stays in the trash for 3 days, with its comments, and is then deleted for good. Until then `talkboard restore <board>` brings it back; if a new board has taken its name, it comes back as `<board>-2`.
+
+When the person wants to give a board to somebody who has no talkboard, `talkboard export <board>` writes one HTML file that opens in any browser without a network, or they press "Export" on the page. Comments are not in it, but everything on the board is, and so are words that only its source has (hidden with CSS, `/* … */` in CSS, `%%` in Mermaid): take out what should not go along, say so, pass on every `note:` it prints, and leave sending the file to the person.
 
 Start a new session on an old board with `talkboard source` and `talkboard comments`, so you redraw what is there instead of starting over.
 
@@ -403,6 +406,7 @@ POST /api/boards/checkout/replies/3  {"text": "…", "done": false}
 GET  /api/comments?board=checkout    open threads again, without waiting
 GET  /api/boards/checkout            versions and threads
 GET  /api/boards/checkout/source     the board as text
+POST /api/boards/checkout/export/2   {}, version 2 as one file: {"html", "kept": pictures that could not be cleaned}
 PUT  /api/boards/checkout/title      {"title": "…"}, what the list calls it
 DELETE /api/boards/checkout          puts it in the trash
 GET  /api/trash                      what is there, and until when

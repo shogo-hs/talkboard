@@ -53,9 +53,54 @@ function* objects(scope) {
   }
 }
 
+const sources = new WeakMap() // what each Mermaid drawing was drawn from
+
+/** What Mermaid draws for #quot; #35; and &lt; in its source. */
+const decoded = (text) => {
+  const area = document.createElement('textarea')
+  area.innerHTML = text.replaceAll('<', '&lt;').replace(/#(\w+);/g, (_, name) => `&${/^\d/.test(name) ? '#' : ''}${name};`)
+  return area.value
+}
+
+/** Does this piece of an SVG text stand away from the words before it? Letters are also set piece by piece, and Mermaid cuts a long line anywhere where words have no spaces. */
+function apart(piece) {
+  const text = piece.closest('text'), walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT), near = []
+  while (walk.nextNode()) if (walk.currentNode.data.trim()) {
+    if (piece.contains(walk.currentNode)) {
+      near[1] = walk.currentNode
+      break
+    }
+    near[0] = walk.currentNode
+  }
+  if (!near[0] || !near[1]) return false
+  const source = sources.get(piece.closest('div.mermaid'))
+  if (source) return !source.includes(near[0].data.match(/\S*$/)[0].slice(-8) + near[1].data.match(/^\S*/)[0].slice(0, 8))
+  const [a, b] = near.map((node) => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    return range.getBoundingClientRect()
+  })
+  const high = Math.min(a.height, b.height)
+  return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < high / 2 || b.left - a.right > high / 5
+}
+
+/** The words of an object as they read, with a space where a line or a cell ends. Keys do not use this: old comments would lose their marks. */
+const wordsOf = (el) => {
+  if (!(el instanceof SVGElement)) {
+    // innerText has the capitals of text-transform, and the agent looks for the words it wrote. Only there: to change anything makes the browser paint again.
+    const changed = [el, ...el.querySelectorAll('*')].some((x) => getComputedStyle(x).textTransform !== 'none')
+    el.toggleAttribute('data-as-written', changed)
+    const words = el.innerText?.trim()
+    el.toggleAttribute('data-as-written', false)
+    return words || el.textContent // what is hidden has no innerText
+  }
+  return [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.nodeType !== 1 ? '' : n.matches('text, foreignObject') ? ` ${wordsOf(n)} ` : n.matches('text tspan[x]') && apart(n) ? ` ${wordsOf(n)}` : wordsOf(n))).join('')
+}
+
 const labelOf = (el) => {
-  const head = el.getAttribute('aria-label') ?? (el.matches('tb-slide') ? el.getAttribute('name') : null) ?? el.getAttribute('alt') ?? (el.matches('tb-chart') ? el.getAttribute('title') || el.getAttribute('type') : null) ?? el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > strong, :scope > title')?.textContent
-  return short(clean(head || el.textContent) || el.id)
+  const head = el.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > strong, :scope > title')
+  const name = el.getAttribute('aria-label') ?? (el.matches('tb-slide') ? el.getAttribute('name') : null) ?? el.getAttribute('alt') ?? (el.matches('tb-chart') ? el.getAttribute('title') || el.getAttribute('type') : null) ?? (head && wordsOf(head))
+  return short(clean(name || wordsOf(el)) || el.id)
 }
 
 // ---------------------------------------------------------------- icons
@@ -164,8 +209,121 @@ function placeWork(lanes) {
   }
 }
 
+/** How light a colour is, as a browser gives it: 0 is black, 255 is white. */
+const lightness = (color) => {
+  const [r, g, b] = color.match(/[\d.]+/g) ?? [] // "none" has no numbers, and is then not far from any other colour
+  return 0.3 * r + 0.59 * g + 0.11 * b
+}
+const farApart = (a, b) => Math.abs(lightness(a) - lightness(b)) > 128
+
+/** Words on the paper lose the colours that were meant for the bar: `own` is the colour for all of them, and the parts far from `color`, that of other words here, follow it. What brings its ground along stays as it was. */
+function colourOnPaper(words, color, own) {
+  const parts = [...words.querySelectorAll('*')]
+  for (const part of parts) {
+    part.removeAttribute('data-off-bar')
+    part.style.removeProperty('--off-bar')
+  }
+  const was = parts.map((part) => getComputedStyle(part).color)
+  words.style.color = own
+  for (const [i, part] of parts.entries()) {
+    let ground = part
+    while (ground !== words && !isPainted(getComputedStyle(ground))) ground = ground.parentElement
+    const keeps = ground === part && getComputedStyle(part).color !== was[i]
+    if (keeps) part.style.setProperty('--off-bar', was[i])
+    part.toggleAttribute('data-off-bar', keeps || (ground === words && farApart(was[i], color)))
+  }
+}
+
+/** Is a bar too narrow for its words? They pile up in four lines or more, a word is cut in two, or they stick out at the side. */
+function crushed(el) {
+  const css = getComputedStyle(el), room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+  const range = document.createRange(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let lines = 0, last, cut = false
+  const count = () => {
+    for (const r of range.getClientRects()) if (r.width > 0) {
+      const middle = (r.top + r.bottom) / 2
+      if (!(Math.abs(middle - last) < r.height / 2)) lines++
+      last = middle
+    }
+    return lines
+  }
+  while (walk.nextNode()) for (const m of walk.currentNode.data.matchAll(/[\p{Script=Latin}\p{M}\d]{2,}/gu)) {
+    range.setStart(walk.currentNode, m.index)
+    range.setEnd(walk.currentNode, m.index + m[0].length)
+    lines = 0
+    last = NaN
+    cut ||= count() > 1
+  }
+  lines = 0
+  last = NaN
+  walk.currentNode = el
+  while (walk.nextNode()) {
+    range.selectNodeContents(walk.currentNode)
+    count()
+  }
+  return cut || (lines >= 4 && room < 96) || (lines > 0 && el.scrollWidth > el.clientWidth + 2)
+}
+
+/** The bars without room for their words, but not where the board laid out the lane itself, nor where the words would be in the way under the bar. */
+function crushedBars(lanes) {
+  const joined = new Set([...root.querySelectorAll('tb-link')].flatMap((l) => [l.getAttribute('from'), l.getAttribute('to')]))
+  return [...lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now)')].flatMap((row) => {
+    const own = (el) => { const css = getComputedStyle(el); return /absolute|fixed/.test(css.position) || (css.gridRowStart !== 'auto' && !row.querySelector(':scope > .tb-mark')) }
+    const bars = [...row.children].slice(1).filter((el) => !el.matches('.tb-mark'))
+    if (getComputedStyle(row).display !== 'grid' || bars.some(own)) return []
+    return bars.filter((el) => getComputedStyle(el).overflow === 'visible' && getComputedStyle(el).writingMode === 'horizontal-tb' && !el.querySelector('svg, img, canvas, tb-chart') && !joined.has(el.id) && crushed(el))
+  })
+}
+
+/** Puts words back into their bars. */
+function wordsBack() {
+  for (const bar of root.querySelectorAll('tb-lanes .tb-under')) {
+    bar.classList.remove('tb-under')
+    bar.firstElementChild.replaceWith(...bar.firstElementChild.childNodes)
+  }
+  for (const row of root.querySelectorAll('tb-lanes > .tb-low')) {
+    row.classList.remove('tb-low')
+    for (const el of [...row.children].slice(1)) el.style.gridRow = ''
+  }
+}
+
+/** How far the content of a slide reaches over its source line. */
+function overSource(slide) {
+  const source = slide.querySelector(':scope > small:last-child')
+  return source ? Math.max(0, ...[...slide.children].filter((el) => el !== source && !el.matches('tb-band[side]')).map((el) => at(el).bottom - at(source).top)) : 0
+}
+
+/** Gives a function that finds which of the lanes no longer fit where they stand, as they did when this was asked. */
+function outgrown(all) {
+  const over = (lanes) => {
+    const place = lanes.closest('tb-slide') ?? root
+    return [overSource(place), ...[place, ...place.querySelectorAll(HTML)].map((el) => (el.clientHeight && !el.closest('tb-lanes') ? Math.max(0, el.scrollHeight - el.clientHeight) : 0))]
+  }
+  const before = all.map(over)
+  return () => all.filter((lanes, i) => over(lanes).some((x, j) => x > before[i][j] + 2))
+}
+
+/** Puts the words of crushed bars under them; gives a function that finds the lanes which then no longer fit where they stand. */
+function wordsUnder(stay) {
+  const found = [...root.querySelectorAll('tb-lanes:not([arrows])')].filter((lanes) => !stay.includes(lanes)).map((lanes) => [lanes, crushedBars(lanes)]).filter(([, bars]) => bars.length)
+  const tooHigh = outgrown(found.map(([lanes]) => lanes))
+  for (const [, bars] of found) for (const el of bars) {
+    const words = document.createElement('span'), { color } = getComputedStyle(el.parentElement)
+    words.className = 'tb-words'
+    words.style.color = getComputedStyle(el).color === color ? '' : color // white on a dark bar
+    words.append(...el.childNodes)
+    el.append(words)
+    el.classList.add('tb-under')
+    colourOnPaper(words, color, words.style.color)
+    el.parentElement.classList.add('tb-low')
+  }
+  return tooHigh
+}
+
 /** The words of a chevron that is too short for them stand under it, never past the edge; what would touch goes one row down. */
-function fitWords() {
+function fitWords(stay = [], whole = []) {
+  wordsBack()
+  const cut = new Set() // the lanes with a chevron that a word runs out of
   const width = (el) => el.getBoundingClientRect().width
   for (const row of root.querySelectorAll('.tb-ticks')) {
     // Weeks too narrow for "1w" show "1", or nothing.
@@ -179,9 +337,11 @@ function fitWords() {
     const lane = name.closest('tb-lanes').getBoundingClientRect(), x = name.parentElement.getBoundingClientRect().left, w = width(name)
     name.style.setProperty('--back', `${Math.min(Math.max(-w / 2, lane.left - x), lane.right - x - w)}px`)
   }
+  const tooHigh = wordsUnder(stay)
   for (const lane of root.querySelectorAll('tb-lanes > :has(> * > .tb-words)')) {
     const { left: start, right: edge } = lane.getBoundingClientRect(), rows = [], name = document.createRange()
     name.selectNodeContents(lane.firstElementChild)
+    const { color } = getComputedStyle(lane), onPaper = (el, words) => colourOnPaper(words, color, farApart(getComputedStyle(el).color, color) ? 'var(--t, var(--blue))' : '')
     const beside = lane.firstElementChild.querySelector(':scope > .tb-pic') ? 3 : 1 // the rows its name takes
     for (const el of lane.querySelectorAll(':scope > :not(:first-child)')) {
       const words = el.querySelector(':scope > .tb-words'), { left, right } = el.getBoundingClientRect()
@@ -194,7 +354,8 @@ function fitWords() {
           el.classList.toggle('tb-left', back)
           ;[from, to] = back ? [left - need, right] : [left, right + need]
         }
-        Object.assign(words.style, { width: '', maxWidth: '', whiteSpace: '' })
+        Object.assign(words.style, { width: '', maxWidth: '', whiteSpace: '', color: '' })
+        if (isPainted(getComputedStyle(words))) onPaper(el, words)
         el.style.minHeight = ''
         stand(false)
         if (to > edge) stand(true)
@@ -206,15 +367,35 @@ function fitWords() {
           stand(before > after)
           el.style.minHeight = `${Math.max(32, words.getBoundingClientRect().height)}px`
         }
+      } else if (el.matches('.tb-under')) {
+        const axis = lane.firstElementChild.getBoundingClientRect().right, after = edge - left - el.clientLeft
+        Object.assign(words.style, { maxWidth: '', whiteSpace: 'nowrap' })
+        words.style.setProperty('--back', '0px')
+        // Past the edge, words break between two of them if two lines are enough, or else move left, but never over the name of the lane.
+        const line = width(words), breakAt = (most) => { Object.assign(words.style, { maxWidth: `${most}px`, whiteSpace: 'normal' }); return words.scrollWidth <= words.clientWidth + 1 }
+        words.style.overflowWrap = 'normal'
+        if (line > after && !(after >= 56 && line <= after * 1.8 && breakAt(after))) {
+          words.style.overflowWrap = ''
+          breakAt(edge - axis)
+        }
+        const back = Math.min(0, after - width(words))
+        words.style.setProperty('--back', `${back}px`)
+        el.style.setProperty('--below', `${Math.ceil(words.getBoundingClientRect().height) + 4}px`)
+        from += back
+        to = Math.max(right, from + width(words) + 4)
       } else if (words) {
         const css = getComputedStyle(el)
         el.classList.remove('tb-short')
-        Object.assign(words.style, { maxWidth: '', whiteSpace: '' })
+        Object.assign(words.style, { maxWidth: '', whiteSpace: '', color: '' })
         el.style.whiteSpace = 'nowrap'
         const room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), wide = width(words)
         el.style.whiteSpace = ''
-        const short = wide > room && !(room >= 48 && wide <= room * 1.8)
+        // In two lines they fit only if each word does: what runs past the tip is paper on paper.
+        const lanes = lane.parentElement, twoLines = room >= 48 && wide <= room * 1.8, runsOut = wide > room && twoLines && width(words) > room + 6
+        if (runsOut && !stay.includes(lanes)) cut.add(lanes)
+        const short = wide > room && (!twoLines || (runsOut && whole.includes(lanes)))
         el.classList.toggle('tb-short', short)
+        if (short) onPaper(el, words)
         // Past the edge, words break into two lines if that is enough, or else move left.
         const past = short && width(words) > edge - left
         if (past && edge - left >= 56 && width(words) <= (edge - left) * 1.8) Object.assign(words.style, { maxWidth: `${edge - left}px`, whiteSpace: 'normal' })
@@ -228,29 +409,64 @@ function fitWords() {
       el.style.gridRow = row + 1
     }
   }
+  const high = tooHigh()
+  if (high.length) return fitWords([...stay, ...high], whole)
+  // Words under chevrons make the lanes higher, so they go there only where that fits.
+  const more = [...cut].filter((lanes) => !whole.includes(lanes))
+  if (!more.length) return
+  const tooMuch = outgrown(more)
+  fitWords(stay, [...whole, ...more])
+  const back = tooMuch()
+  if (back.length) fitWords([...stay, ...back], [...whole, ...more].filter((lanes) => !back.includes(lanes)))
+}
+
+/** How far the words of a name reach past the edge of their column, if they come within 3px of the work beside them. */
+function touchesWork(name) {
+  const lines = [], words = document.createRange(), walk = document.createTreeWalker(name, NodeFilter.SHOW_TEXT)
+  while (walk.nextNode()) {
+    words.selectNodeContents(walk.currentNode)
+    lines.push(...[...words.getClientRects()].filter((r) => r.width > 0))
+  }
+  const work = [...name.parentElement.children].slice(1).map(at)
+  return lines.some((r) => work.some((b) => b.right > r.right && b.left < r.right + 3 && b.top < r.bottom - 4 && b.bottom > r.top + 4)) && Math.max(0, Math.ceil(Math.max(...lines.map((r) => r.right)) - at(name).right))
+}
+
+/** Are all its columns where --name puts them? Rows with columns of their own would stay while the months and the line for today move. */
+function followsName(lanes) {
+  const now = undo.length
+  put(lanes, '--name', '1px')
+  const all = [...lanes.querySelectorAll(':scope > :not(.tb-now)')].every((row) => parseFloat(getComputedStyle(row).gridTemplateColumns) === 1)
+  backTo(now)
+  return all
 }
 
 /** A name with a word too long for its column ran on under the work. The column becomes as wide as that word, up to 40% of the lanes, and the same for all lanes in one place, so that their axes stay in line. */
 function fitNames() {
-  const free = [...root.querySelectorAll('tb-lanes')].filter((lanes) => seen(lanes) && !getComputedStyle(lanes).getPropertyValue('--name'))
+  const free = [...root.querySelectorAll('tb-lanes')].filter((lanes) => seen(lanes) && !getComputedStyle(lanes).getPropertyValue('--name') && followsName(lanes))
   for (const place of new Set(free.map((lanes) => lanes.parentElement))) {
     const all = free.filter((lanes) => lanes.parentElement === place), names = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now) > :first-child')])
-    const long = names.filter((el) => el.scrollWidth > el.clientWidth + 2).map((el) => el.scrollWidth + 8)
+    const long = names.filter((el) => el.scrollWidth > el.clientWidth + 2).map((el) => el.scrollWidth + 8), hidden = long.length > 0
+    if (!hidden) long.push(...names.map((el) => [el, touchesWork(el)]).filter(([, past]) => past !== false).map(([el, past]) => el.offsetWidth + past + 8))
     if (!long.length) continue
     const from = undo.length, spilled = spills(root), most = Math.min(...all.map((lanes) => lanes.clientWidth)) * 0.4
     const cells = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-now) > :not(:first-child, .tb-fine)')])
     // How far each goes past its own edge or, where its words stand under or beside it, over the name of its lane.
     const past = () => [document.documentElement.scrollWidth, ...cells.map((el) => {
+      if (el.matches('.tb-under')) return Math.max(0, el.firstElementChild.offsetHeight - 24) // one line under it is as good as in it
       if (!el.matches('.tb-short, .tb-mark')) return Math.max(0, el.scrollWidth - el.clientWidth)
       const name = el.parentElement.firstElementChild, words = at(el.querySelector(':scope > .tb-words'))
       const over = words.width && at(name).bottom > words.top ? Math.max(0, at(name).left + name.scrollWidth - words.left) : 0
       return over + (el.matches('.tb-mark') ? words.height : 0) // more lines than before are worse too
     })]
-    const before = past()
+    const before = past(), tooHigh = outgrown(all)
     for (const lanes of all) put(lanes, '--name', `${Math.min(Math.max(...long), most)}px`)
     fitWords()
-    // Not at the cost of the work, the months or what stands around the lanes.
-    if (past().every((x, i) => x <= before[i] + 0.5) && !spilled().some((el) => !el.closest('tb-lanes'))) continue
+    // In a wider column a name breaks elsewhere and may come as near to the work again.
+    const near = names.filter((name) => touchesWork(name) !== false)
+    for (const name of near) put(name, 'padding-right', '8px')
+    if (near.length) fitWords()
+    // Not at the cost of the work, the months or what stands around the lanes. Only a name that is hidden may make a slide fuller.
+    if (past().every((x, i) => x <= before[i] + 0.5) && !spilled().some((el) => !el.closest('tb-lanes')) && (hidden || !tooHigh().length)) continue
     backTo(from)
     fitWords()
   }
@@ -297,18 +513,30 @@ async function drawMermaid() {
   })
   probe.remove()
   await fontsFor(blocks) // not before `initialize`: until then Mermaid would start by itself when the page has loaded
-  for (const [i, block] of blocks.entries()) {
-    const text = block.textContent
+  const draw = async (i, text) => {
     const holder = document.createElement('div')
     holder.className = 'mermaid'
     try {
       holder.innerHTML = (await window.mermaid.render(`tb-mermaid-${i}`, text)).svg
+      sources.set(holder, decoded(text))
     } catch (e) {
       holder.className = 'tb-error'
       holder.textContent = `Mermaid: ${e.message}`
-      problem('mermaid', `Mermaid block ${i + 1} does not parse: ${e.message}`, 'error')
       document.getElementById(`dez-mermaid-${i}`)?.remove()
     }
+    return holder
+  }
+  const keys = (holder) => [...objects(holder)].map(([key]) => key).join('\n')
+  for (const [i, block] of blocks.entries()) {
+    let holder = await draw(i, block.textContent)
+    const breaks = block.querySelectorAll('br') // the page made elements of them, Mermaid reads the letters
+    if (breaks.length) {
+      for (const br of breaks) br.replaceWith('<br/>')
+      const broken = await draw(i, block.textContent)
+      // Some places in Mermaid take no <br/>, and some make a name of it: there the lines stay joined, or the drawing or the marks of old comments would be lost.
+      if (broken.matches('.mermaid') && (holder.matches('.tb-error') || keys(broken) === keys(holder))) holder = broken
+    }
+    if (holder.matches('.tb-error')) problem('mermaid', `Mermaid block ${i + 1} does not parse: ${holder.textContent.replace('Mermaid: ', '')}`, 'error')
     block.replaceWith(holder)
   }
 }
@@ -503,11 +731,13 @@ function spills(row) {
   return () => list().filter((el) => !had.has(el))
 }
 
+const isPainted = (css) => !/^(transparent|rgba\(.*, 0\))$/.test(css.backgroundColor) || css.backgroundImage !== 'none'
+
 /** What is only a colour or an outline, a lamp or a bar, and so has no words that would keep it wide. */
 const isShape = (el) => {
   if (el.childElementCount || clean(el.textContent) || el.matches('.tb-icon, br, hr, img, input, iframe, canvas, video, tb-link, style, script')) return false
   const css = getComputedStyle(el)
-  return !/^(transparent|rgba\(.*, 0\))$/.test(css.backgroundColor) || css.backgroundImage !== 'none' || !!(parseFloat(css.borderTopWidth) && parseFloat(css.borderLeftWidth))
+  return isPainted(css) || !!(parseFloat(css.borderTopWidth) && parseFloat(css.borderLeftWidth))
 }
 /** Its width was written, as a length or as nothing at all, so that it is as narrow as it should be. */
 const isSized = (el) => {
@@ -870,8 +1100,7 @@ export function check() {
     const out = Math.round(Math.max(...all.map((r) => Math.max(r.bottom - s.bottom, r.right - s.right, s.left - r.left, s.top - r.top))))
     // Half a diamond may stand out at the end of a schedule.
     for (const el of slide.children) if (el.scrollWidth > el.clientWidth + 11 && el.clientWidth) add('slide', `Something on slide "${labelOf(slide)}" is ${el.scrollWidth - el.clientWidth}px too wide for its margins`)
-    const source = slide.querySelector(':scope > small:last-child'), top = source?.getBoundingClientRect().top
-    if (source && [...slide.children].some((el) => el !== source && !el.matches('tb-band[side]') && el.getBoundingClientRect().bottom > top + 2)) add('slide', `The source line of slide "${labelOf(slide)}" is covered. Say less above it`)
+    if (overSource(slide) > 2) add('slide', `The source line of slide "${labelOf(slide)}" is covered. Say less above it`)
     if (out > 1) add('slide', `The content of slide "${labelOf(slide)}" goes ${out}px past its edge. Say less, or make two slides`)
   }
   checkLayout(add, screen)
@@ -949,7 +1178,7 @@ function paint() {
     if (!el) continue
     const r = box(el)
     const pin = layer.appendChild(document.createElement('button'))
-    pin.className = `tb-pin${mark.answered ? ' answered' : ''}`
+    pin.className = `tb-pin${mark.answered ? ' answered' : ''}${mark.old ? ' old' : ''}`
     pin.textContent = `${mark.answered ? '↩ ' : ''}${mark.count}`
     pin.setAttribute('aria-label', mark.title)
     const x = Math.min(Math.max(r.x + r.w - 4, 18 * size), root.clientWidth - 18 * size)
@@ -1000,6 +1229,13 @@ function mendTaps() {
   }, true)
 }
 
+/** The drawing as it stands, for a file that has to show something where no scripts run. */
+function still() {
+  const copy = root.cloneNode(true)
+  copy.querySelectorAll('script, #tb-marks').forEach((el) => el.remove())
+  return copy.outerHTML
+}
+
 function listen() {
   document.body.classList.add('tb-live')
   mendTaps()
@@ -1018,6 +1254,7 @@ function listen() {
     if (source !== parent || m?.tb !== 1) return
     if (m.type === 'state') Object.assign(state, m.state)
     if (m.type === 'scroll') return scrollTo(0, m.y)
+    if (m.type === 'still') return tell({ type: 'still', html: still() })
     root.querySelector('.tb-hover')?.classList.remove('tb-hover')
     if (m.type === 'reveal') byKey().get(m.key)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     paint()
@@ -1029,6 +1266,8 @@ function listen() {
     width = root.clientWidth
     layout(false)
   }).observe(root)
+  // A frame can open before it has a place on the page. Its words ask for their typeface when it gets one, and were measured in another.
+  document.fonts.addEventListener('loadingdone', () => layout(false))
 }
 
 function layout(first) {
@@ -1048,7 +1287,7 @@ drawIcons()
 drawPics()
 drawSchedule()
 await drawMermaid()
-await fontsFor([...root.querySelectorAll('tb-chart')])
+await fontsFor([...root.querySelectorAll('tb-chart, tb-link')]) // arrows measure their words as well
 keepReadable()
 void root.offsetWidth // words ask for their fonts when they are laid out
 await document.fonts.ready
@@ -1061,6 +1300,7 @@ if (document.fonts.status === 'loading') { // charts add words of their own
 }
 state.changed = changedKeys()
 globalThis.talkboardCheck = check
+globalThis.talkboardStill = still
 if (parent !== window) {
   listen()
   tell({ type: 'ready', keys: [...byKey().keys()], changed: state.changed, title: clean(root.querySelector('h1')?.textContent) })

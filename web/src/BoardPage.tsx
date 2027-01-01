@@ -2,18 +2,12 @@ import { Button } from '@astryxdesign/core/Button'
 import { Selector } from '@astryxdesign/core/Selector'
 import { TextArea } from '@astryxdesign/core/TextArea'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Failed, follow, getBoard, sendComments, settle, type Board, type Draft, type Thread } from './api.ts'
+import { Failed, follow, getBoard, kept, openedName, sendComments, settle, shownBefore, type Board, type Draft, type Thread } from './api.ts'
+import { BoardId } from './BoardId.tsx'
+import { Export } from './Export.tsx'
 import { t } from './words.ts'
 
 type Target = { key: string | null; label: string }
-
-function kept<T>(name: string, first: T): T {
-  try {
-    return JSON.parse(localStorage.getItem(name)!) ?? first
-  } catch {
-    return first
-  }
-}
 
 /** State kept in this browser, so half-written comments survive a reload. */
 function useKept<T>(name: string, first: T) {
@@ -37,6 +31,8 @@ export function BoardPage({ slug }: { slug: string }) {
   const [drafts, setDrafts] = useState(() => kept<Draft[]>(draftsName, []))
   const metName = `talkboard-met-${slug}`
   const [met, setMet] = useState(() => kept<Record<number, number>>(metName, {})) // how many messages of each thread this person had a chance to see
+  const [before] = useState(() => shownBefore(slug))
+  const [opened, setOpened] = useState(() => kept<Record<number, string>>(openedName(slug), {}))
   const [target, setTarget] = useState<Target>()
   const [panel, setPanel] = useState(false)
   const [drawn, setDrawn] = useState<{ keys: string[]; changed: string[] }>()
@@ -108,7 +104,33 @@ export function BoardPage({ slug }: { slug: string }) {
     localStorage.setItem(metName, JSON.stringify({ ...kept(metName, {}), ...counts }))
     return counts
   }
+  const fresh = (x: Thread) => x.messages.at(-1)!.by === 'agent' && (opened[x.id] ?? '') < x.messages.at(-1)!.at
+  const news = open.filter(fresh).length
+  /** Starts from what is stored, as another tab may have had more open, and newer. */
+  const markOpened = (list: Thread[]) => {
+    const all = kept<Record<number, string>>(openedName(slug), {})
+    for (const { id, messages } of list) if ((all[id] ?? '') < messages.at(-1)!.at) all[id] = messages.at(-1)!.at
+    localStorage.setItem(openedName(slug), JSON.stringify(all))
+    setOpened(all)
+  }
   useEffect(() => {
+    const sync = (e: StorageEvent) => (e.key === openedName(slug) || e.key === null) && setOpened(kept(openedName(slug), {}))
+    addEventListener('storage', sync)
+    return () => removeEventListener('storage', sync)
+  }, [slug])
+  useLayoutEffect(() => {
+    if (board && !localStorage.getItem(openedName(slug))) markOpened(threads.filter((x) => x.messages.length <= before(x.id)))
+  }, [board]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A conversation on the screen is read, and so is what the agent adds to it there; not while the person looks at another tab or app.
+  useEffect(() => {
+    if (!target) return
+    const look = () => document.visibilityState === 'visible' && markOpened(threads.filter((x) => x.key === target.key))
+    look()
+    document.addEventListener('visibilitychange', look)
+    return () => document.removeEventListener('visibilitychange', look)
+  }, [target?.key, board]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!board) return // shownBefore tells from what is stored whether the page has shown the board
     const counts = meet(threads.filter((x) => !x.done))
     setMet((old) => ({ ...old, ...counts }))
   }, [board]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -128,10 +150,13 @@ export function BoardPage({ slug }: { slug: string }) {
   }, [target?.key]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!drawn) return
-    const marks = [...Map.groupBy([...open.map((x) => ({ key: x.key, answered: x.messages.at(-1)!.by === 'agent' })), ...drafts.filter((d) => !d.thread).map((d) => ({ key: d.key, answered: false }))], (x) => x.key)]
-      .filter(([key]) => key).map(([key, list]) => ({ key, count: list.length, answered: list.every((x) => x.answered), title: t.talk(list.length) }))
+    const marks = [...Map.groupBy([...open.map((x) => ({ key: x.key, answered: x.messages.at(-1)!.by === 'agent', fresh: fresh(x) })), ...drafts.filter((d) => !d.thread).map((d) => ({ key: d.key, answered: false, fresh: false }))], (x) => x.key)]
+      .filter(([key]) => key).map(([key, list]) => {
+        const n = list.filter((x) => x.fresh).length, answered = n > 0 || list.every((x) => x.answered)
+        return { key, count: list.length, answered, old: answered && !n, title: n ? t.news(n) : t.talk(list.length) }
+      })
     tell({ type: 'state', state: { marks, picked: target?.key ?? null, showChanged, pin: Math.max(1, 1 / scale) } })
-  }, [drawn, board, met, drafts, target, showChanged, scale, tell]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [drawn, board, met, opened, drafts, target, showChanged, scale, tell]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (target?.key && panel) tell({ type: 'reveal', key: target.key })
   }, [target, panel, tell])
@@ -166,10 +191,12 @@ export function BoardPage({ slug }: { slug: string }) {
       <header>
         <a className="back" href="/">‹ {t.boards}</a>
         <h1>{board.title}</h1>
+        <BoardId slug={slug} />
         {board.versions.length > 1 && (
           <Selector label="version" isLabelHidden variant="ghost" value={String(shown)} onChange={(v) => (setChosen(Number(v) === latest ? undefined : Number(v)), setTarget(undefined))}
             options={[...board.versions].reverse().map((v) => ({ value: String(v.n), label: `${t.version(v.n)}${v.n === latest ? t.latest : ''}`, description: v.note || undefined }))} />
         )}
+        {shown && <Export slug={slug} n={shown} slides={!!slides} />}
       </header>
 
       <div className="stage" ref={stage}>
@@ -181,9 +208,8 @@ export function BoardPage({ slug }: { slug: string }) {
         {!threads.length && !drafts.length && !panel && <p className="soft">{t.hint}</p>}
         {drawn && drawn.changed.length > 0 && <Button size="lg" variant="ghost" label={t.changed(drawn.changed.length, visit + 1)} aria-pressed={showChanged} className="changed" onClick={nextChange} />}
         {threads.length > 0 && shown! > 1 && <p className="soft">{board.versions.find((v) => v.n === shown)?.note}</p>}
-        {drafts.length > 0 && !panel
-          ? <SendKept count={drafts.length} send={send} />
-          : <Button size="lg" label={t.talk(open.length)} onClick={() => (panel ? close() : setPanel(true))} aria-expanded={panel} />}
+        {(news > 0 || !drafts.length || panel) && <Button size="lg" label={news ? t.news(news) : t.talk(open.length)} onClick={() => (panel ? close() : setPanel(true))} aria-expanded={panel} />}
+        {drafts.length > 0 && !panel && <SendKept count={drafts.length} send={send} />}
       </footer>
 
       {panel && (
@@ -210,16 +236,16 @@ export function BoardPage({ slug }: { slug: string }) {
                 </section>
               )}
               {!open.length && !drafts.length && <p className="soft">{t.hint}</p>}
-              {open.map((x) => (
+              {[...open].sort((a, b) => Number(fresh(b)) - Number(fresh(a))).map((x) => (
                 <button key={x.id} className="row" onClick={() => goTo(x)}>
-                  <b>{x.key ? x.label : t.whole}</b>
+                  <b>{x.key ? x.label : t.whole}{fresh(x) && <> <span className="new">{t.fresh}</span></>}</b>
                   {x.key && drawn && !drawn.keys.includes(x.key) && <span className="soft">{t.gone(x.version)}</span>}
                   <span className={x.messages.at(-1)!.by === 'agent' ? 'say ai' : 'say shu'}>{x.messages.at(-1)!.text}</span>
                 </button>
               ))}
               <Button label={t.wholeAsk} size="lg" onClick={() => setTarget({ key: null, label: '' })} />
               {threads.length > open.length && (
-                <details>
+                <details onToggle={(e) => e.currentTarget.open && markOpened(threads.filter((x) => !open.includes(x)))}>
                   <summary>{t.settled(threads.length - open.length)}</summary>
                   {threads.filter((x) => !open.includes(x)).map((x) => <div key={x.id} className="done"><h3>{x.key ? x.label : t.whole}</h3><Talk slug={slug} thread={x} setBoard={setBoard} /></div>)}
                 </details>

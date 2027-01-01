@@ -75,7 +75,7 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   const { threads } = await waiting
   assert.deepEqual(threads.map((x) => [x.key, x.label, x.messages[0].text]), [['#api', 'Order API', 'Does it check the stock?'], ['#db', 'Orders', 'Which database?']])
-  await page.getByText('Read', { exact: false }).first().waitFor()
+  await page.locator('aside').getByText('Read', { exact: false }).first().waitFor()
 
   const json = (path, method, body) => fetch(`${base}/api/boards/${slug}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   await json('/replies/2', 'POST', { text: 'PostgreSQL, the one we already run.' })
@@ -104,6 +104,70 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await page.getByText('No longer on the board').waitFor()
   await shot('5-list')
   assert.deepEqual(errors, [])
+  await page.close()
+})
+
+for (const [name, screen] of Object.entries(SCREENS)) test(`the name of what was pointed at keeps its words apart, on a ${name}`, { timeout: 60000 }, async () => {
+  const slug = `names-${name}`
+  const names = {
+    '#cart': 'Cart collects 20 books', '#loan': 'Loan desk', '#late': 'Late 3 books', '#van': 'Van leaves at 9', '#sort': 'Sort by shelf',
+    '#again': 'Reopened today', '#parcel': 'Parcel', '~Returnsclose at 8': 'Returns close at 8', // the key stays, for the comments that have it
+    '#caps': 'Lost books', '#quote': '図書館で借りた"本を返却するとき"の手続#きの流れを説明する', // as in the source, not in the capitals of the CSS or cut where Mermaid cuts the line
+  }
+  talkboard.store.show(slug, { source: `<h1>A library</h1>
+<div class="row"><div class="box" id="cart"><b>Cart</b><br>collects 20 books</div><div class="box" id="loan"><strong>Loan<br>desk</strong>lends</div><div class="box" id="again">Re<b>open</b>ed today</div></div>
+<div id="late" style="display: flex; gap: 24px"><b>Late</b><span>3 books</span></div><p>Returns<br>close at 8</p><div class="box" id="caps" style="text-transform: uppercase">Lost books</div>
+<svg viewBox="0 0 400 100" width="300"><g id="van"><rect width="160" height="80" fill="#ddd"/><text x="10" y="30">Van</text><text x="10" y="60">leaves at 9</text></g><g id="parcel"><rect x="200" width="160" height="80" fill="#ddd"/><text x="210" y="40">Par<tspan font-weight="700">cel</tspan></text></g></svg>
+<pre class="mermaid">flowchart LR
+  sort[Sort<br/>by shelf] --> lend[Lend]</pre>
+<pre class="mermaid">flowchart LR
+  quote[図書館で借りた#quot;本を返却するとき#quot;の手続#35;きの流れを説明する]</pre>` })
+  const page = await browser.newPage({ ...screen, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  await page.goto(`${base}/${slug}`)
+  const board = page.frameLocator('iframe')
+  await board.locator('html[data-ready]').waitFor({ state: 'attached' })
+  assert.deepEqual(await board.locator('[data-tb="#sort"] tspan[x]').allTextContents(), ['Sort', 'by shelf'], 'Mermaid draws two lines')
+  const shown = {}
+  for (const key of Object.keys(names)) {
+    await board.locator(`[data-tb="${key}"]`).first().click()
+    await page.getByLabel('Comment').last().fill('Why?')
+    shown[key] = await page.locator('aside h2').first().innerText()
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByText('Why?').first().waitFor()
+    await page.getByRole('button', { name: 'Close' }).click()
+  }
+  assert.deepEqual(shown, names)
+  assert.deepEqual(Object.fromEntries(talkboard.store.get(slug).threads.map((t) => [t.key, t.label])), names, 'the agent gets the same names')
+  await page.close()
+})
+
+test('a break costs Mermaid neither the drawing nor a key, and a line cut by itself reads as one', { timeout: 60000 }, async () => {
+  const long = '図書館で借りた本を返却するときの手続きの流れを説明する'
+  const svg = (id, words) => `<svg viewBox="0 0 400 60" width="400"><g id="${id}"><text y="20">${words}</text></g></svg>`
+  // What is drawn, and [key, name] of what can be pointed at. The first five take no break, or make a name of it: there the words stay joined.
+  const cases = [
+    ['erDiagram\n A ||--o{ B : has<br/>many', ['~hasmany', 'hasmany']],
+    ['quadrantChart\n x-axis Low<br/>reach --> High\n Camp: [0.3, 0.6]', ['~Lowreach', 'Lowreach']],
+    ['requirementDiagram\n requirement r1 {\n id: 1\n text: must<br/>work\n risk: high\n verifymethod: test\n }', ['#r1', '<<Requirement>> r1 ID: 1 Text: mustwork…']],
+    ['mindmap\n root((books))\n  c<br/>d', ['#cd', 'cd']],
+    ['gitGraph\n commit id: "a<br/>b"', ['~ab', 'ab']],
+    ['erDiagram\n A ||--o{ B : "has<br/>many"', ['~hasmany', 'has many']],
+    ['sequenceDiagram\n participant A as Loan<br/>desk\n A->>A: ok', ['#A', 'Loan desk']],
+    [`flowchart LR\n a[${long}]`, ['#a', long]],
+    [`flowchart LR\n a[返却<br/>${long}]`, ['#a', `返却 ${long}`]],
+    ['flowchart LR\n a[The desk takes every book back]', ['#a', 'The desk takes every book back']],
+  ].map(([source, name]) => [`<pre class="mermaid">${source}</pre>`, name])
+  cases.push([svg('kern', '<tspan x="10">Par</tspan><tspan x="34">cel</tspan>'), ['#kern', 'Parcel']], [svg('lines', '<tspan x="10">Van</tspan><tspan x="10" dy="20">leaves</tspan>'), ['#lines', 'Van leaves']])
+  const page = await browser.newPage(SCREENS.pc)
+  for (const [i, [source, [key, label]]] of cases.entries()) {
+    talkboard.store.show(`break-${i}`, { source: `<h1>A library</h1>${source}` })
+    await page.goto(`${base}/break-${i}`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+    const { problems, objects } = await page.frames()[1].evaluate(() => globalThis.talkboardCheck())
+    assert.deepEqual(problems.filter((p) => p.kind === 'mermaid'), [], source)
+    assert.equal(objects.find((o) => o.key === key)?.label, label, source)
+  }
   await page.close()
 })
 
@@ -162,7 +226,7 @@ test('an answer that also resolves the thread stays until the person has read it
   await reply(3, 'Two days.', true)
   await open()
   assert.equal(await pins(), 1)
-  await button('Comments 1').click()
+  await button('New replies 1').click()
   await page.getByText('Resolved 2').waitFor()
   await page.locator('aside .row', { hasText: 'Two days.' }).click()
   assert.deepEqual(await talk(), ['For how long?', 'Two days.'])
@@ -185,7 +249,7 @@ async function reader(slug) {
   const { store } = talkboard, context = await browser.newContext({ ...SCREENS.phone, locale: 'en-US' })
   context.setDefaultTimeout(5000)
   store.show(slug, { source: '<h1>Library</h1><div class="row"><div class="box" id="desk">Desk</div><div class="box" id="shelf">Shelf</div></div>', title: 'Library' })
-  const comments = (page) => page.locator('footer button', { hasText: 'Comments' })
+  const comments = (page) => page.locator('footer button', { hasText: /Comments|New replies/ })
   const open = async (page) => {
     await page.goto(`${base}/${slug}`)
     await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
@@ -232,7 +296,7 @@ test('an answer that was read stays read, however the person leaves the page', {
     await open(page)
     counts.push([answer, before, await count(page)])
   }
-  assert.deepEqual(counts, ['then a reload', 'then back to the list', 'then the tab is closed'].map((answer) => [answer, 'Comments 1', 'Comments 0']))
+  assert.deepEqual(counts, ['then a reload', 'then back to the list', 'then the tab is closed'].map((answer) => [answer, 'New replies 1', 'Comments 0']))
   await context.close()
 })
 
@@ -241,7 +305,7 @@ test('what is read in one tab is read in the other, and an answer that comes whi
   const page = await context.newPage(), other = await context.newPage()
   await answered(page, SHELF, 'Two days.')
   await open(other)
-  assert.equal(await count(other), 'Comments 1')
+  assert.equal(await count(other), 'New replies 1')
   await read(page, 'Two days.')
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await other.locator('footer button', { hasText: 'Comments 0' }).waitFor().catch(() => {}) // the count below says what is there instead
@@ -250,7 +314,7 @@ test('what is read in one tab is read in the other, and an answer that comes whi
   await fetch(`${base}/api/boards/tabs/replies/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'The desk.' }) }) // both tabs hear of it and write down what they know
   await other.waitForTimeout(500)
   await open(other)
-  assert.deepEqual([there, await count(other)], ['Comments 0', 'Comments 1'])
+  assert.deepEqual([there, await count(other)], ['Comments 0', 'New replies 1'])
   await other.close()
 
   // Looking at another app and coming back leaves the conversation on the screen.
@@ -271,7 +335,176 @@ test('what is read in one tab is read in the other, and an answer that comes whi
   await settle('And on Sunday.')
   await page.evaluate(() => addEventListener('visibilitychange', (e) => e.stopImmediatePropagation(), true)) // a page that is hidden already is not told again when it goes
   await open(page)
-  assert.equal(await count(page), 'Comments 1')
+  assert.equal(await count(page), 'New replies 1')
+  await context.close()
+})
+
+/** A browser with two boards where the agent answers, and what a person sees of that without opening a conversation. */
+async function replies(slug, screen) {
+  const { store } = talkboard, context = await browser.newContext({ ...screen, locale: 'en-US' })
+  context.setDefaultTimeout(5000)
+  const IDS = ['desk', 'shelf', 'loans'], board = (page) => page.frameLocator('iframe')
+  const draw = (name) => store.show(name, { source: `<h1>Library</h1><div class="col">${IDS.map((id) => `<div class="box" id="${id}">${id}</div>`).join('')}</div>`, title: name })
+  const tell = (path, body) => fetch(`${base}/api/boards/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const api = {
+    context, draw, board,
+    ask: (name = slug) => IDS.forEach((id) => store.comment(name, [{ key: `#${id}`, label: id, text: `What is ${id}?`, version: 1 }])),
+    reply: async (id, text, { name = slug, done = false } = {}) => (await tell(`${name}/replies/${id}`, { text, done })).ok,
+    open: async (page, name = slug) => {
+      await page.goto(`${base}/${name}`)
+      await board(page).locator('html[data-ready]').waitFor({ state: 'attached' })
+      await page.waitForTimeout(400)
+    },
+    /** The button under the board, and the things with a dark mark of an answer. */
+    sees: async (page) => [await page.locator('footer button').last().innerText(), await board(page).locator('.tb-pin').evaluateAll((pins, ids) => pins.flatMap((pin, i) => pin.matches('.answered:not(.old)') ? [ids[i]] : []), IDS)],
+    read: async (page, id) => {
+      await board(page).locator(`[data-tb="#${id}"]`).first().click()
+      await page.locator('aside .talk').first().waitFor()
+      await page.waitForTimeout(200)
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.waitForTimeout(200)
+    },
+    listed: async (page, name = slug) => {
+      await page.goto(base)
+      return page.locator('li', { has: page.locator(`a[href="/${name}"]`) }).locator('.about .soft > :nth-child(3)').innerText()
+    },
+  }
+  draw(slug)
+  return api
+}
+
+for (const [name, screen] of Object.entries(SCREENS)) test(`only a reply that was not read looks new, on the board and in the list, on a ${name}`, { timeout: 60000 }, async () => {
+  const slug = `news-${name}`, other = `quiet-${name}`
+  const { context, draw, ask, reply, open, sees, read, listed } = await replies(slug, screen), page = await context.newPage()
+  draw(other)
+  for (const board of [slug, other]) {
+    ask(board)
+    for (const id of [1, 2, 3]) await reply(id, 'An answer.', { name: board })
+    await open(page, board)
+    for (const id of ['desk', 'shelf', 'loans']) await read(page, id)
+  }
+  await page.goto('about:blank')
+  await reply(2, 'One more answer.')
+  assert.deepEqual([await listed(page), await listed(page, other)], ['New replies 1', 'Comments 3'])
+  if (shots) await page.waitForTimeout(500), await page.screenshot({ path: join(shots, `${name}-news-home.png`) })
+  await open(page)
+  assert.deepEqual(await sees(page), ['New replies 1', ['shelf']])
+  if (shots) await page.screenshot({ path: join(shots, `${name}-news-board.png`) })
+  await page.locator('footer button').last().click()
+  assert.deepEqual(await page.locator('aside .row > b').allInnerTexts(), ['shelf New', 'desk', 'loans'])
+  if (shots) await page.waitForTimeout(400), await page.screenshot({ path: join(shots, `${name}-news-panel.png`) })
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await read(page, 'shelf')
+  assert.deepEqual(await sees(page), ['Comments 3', []])
+  await open(page)
+  assert.deepEqual(await sees(page), ['Comments 3', []], 'still read after a reload')
+  assert.equal(await listed(page), 'Comments 3')
+
+  // An answer that also resolves the thread is news as well, in both places.
+  await reply(1, 'It is settled.', { done: true })
+  assert.equal(await listed(page), 'New replies 1')
+  await open(page)
+  assert.deepEqual(await sees(page), ['New replies 1', ['desk']])
+  await read(page, 'desk')
+  assert.deepEqual([await sees(page), await listed(page)], [['Comments 2', []], 'Comments 2'])
+  await context.close()
+})
+
+for (const [name, screen] of Object.entries(SCREENS)) test(`a reply read among the resolved ones is not new once it is opened again, on a ${name}`, { timeout: 60000 }, async () => {
+  const { context, ask, reply, open, sees, listed } = await replies(`fold-${name}`, screen), page = await context.newPage()
+  ask()
+  await reply(2, 'On the left.', { done: true })
+  await open(page) // a browser that never had them open
+  await page.locator('footer button').last().click()
+  await page.getByText('Resolved 1').click()
+  await page.getByRole('button', { name: 'Reopen' }).click()
+  await page.locator('aside .row', { hasText: 'On the left.' }).waitFor()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.waitForTimeout(200)
+  assert.deepEqual([await sees(page), await listed(page)], [['Comments 3', []], 'Comments 3'])
+  await reply(2, 'One more answer.')
+  await open(page)
+  assert.deepEqual(await sees(page), ['New replies 1', ['shelf']])
+  await context.close()
+})
+
+for (const [name, screen] of Object.entries(SCREENS)) test(`new replies are counted under the board while a comment waits to be sent, on a ${name}`, { timeout: 60000 }, async () => {
+  const { context, board, ask, reply, open, read } = await replies(`waits-${name}`, screen), page = await context.newPage()
+  const buttons = () => page.locator('footer button:not(.changed)').allInnerTexts()
+  ask()
+  await open(page)
+  await board(page).locator('[data-tb="#desk"]').click()
+  await page.getByLabel('Reply').fill('Who sits there?')
+  await page.getByRole('button', { name: 'Send later' }).click()
+  const before = await buttons()
+  talkboard.store.show(`waits-${name}`, { source: '<h1>Library</h1><div class="col"><div class="box" id="desk">desk</div><div class="box" id="shelf">shelf with books</div><div class="box" id="loans">loans</div></div>', title: 'Library', note: 'The shelf says what stands on it' })
+  await reply(2, 'Where the books are.')
+  await page.locator('footer .changed').waitFor()
+  if (shots) await page.waitForTimeout(400), await page.screenshot({ path: join(shots, `${name}-waits.png`) })
+  assert.deepEqual([before, await buttons()], [['Send all 1'], ['New replies 1', 'Send all 1']])
+  const edges = await page.locator('footer > *').evaluateAll((all) => all.map((x) => x.getBoundingClientRect()).every((r) => r.left >= 0 && r.right <= innerWidth))
+  assert.ok(edges, 'all of it is on the screen')
+  await page.getByRole('button', { name: 'New replies 1' }).click()
+  assert.equal(await page.locator('aside .row > b').first().innerText(), 'shelf New')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await read(page, 'shelf')
+  assert.deepEqual(await buttons(), ['Send all 1'])
+  await context.close()
+})
+
+test('right after an update the old replies are not new, and the next one is', { timeout: 60000 }, async () => {
+  // What an older page left in the browser: 0.16 counted the messages it had shown, those before it kept only the version.
+  for (const [slug, left] of [['from-016', { seen: 1, met: { 1: 2, 2: 2, 3: 2 } }], ['from-015', { seen: 1 }]]) {
+    const { context, ask, reply, open, sees, listed } = await replies(slug, SCREENS.pc), page = await context.newPage()
+    ask()
+    for (const id of [1, 2, 3]) await reply(id, 'An old answer.')
+    await page.goto(`${base}/icon.svg`)
+    await page.evaluate(([slug, left]) => Object.entries(left).forEach(([k, v]) => localStorage.setItem(`talkboard-${k}-${slug}`, JSON.stringify(v))), [slug, left])
+    const before = await listed(page)
+    await open(page)
+    const old = await sees(page)
+    await page.goto('about:blank')
+    await reply(3, 'A new answer.')
+    assert.deepEqual([before, old, await listed(page)], ['Comments 3', ['Comments 3', []], 'New replies 1'], slug)
+    await open(page)
+    assert.deepEqual(await sees(page), ['New replies 1', ['loans']], slug)
+    await context.close()
+  }
+})
+
+test('a reply read in one tab is read in the others, and one that comes to a hidden tab is not', { timeout: 60000 }, async () => {
+  const slug = 'news-tabs', { context, draw, board, ask, reply, open, sees, read, listed } = await replies(slug, SCREENS.pc)
+  const one = await context.newPage(), two = await context.newPage(), list = await context.newPage()
+  await one.addInitScript(() => addEventListener('storage', (e) => e.stopImmediatePropagation(), true)) // a page that is frozen hears nothing of other tabs
+  ask()
+  for (const id of [1, 2, 3]) await reply(id, 'An answer.')
+  await open(one)
+  await open(two)
+  assert.equal(await listed(list), 'New replies 3')
+  await read(two, 'desk')
+  await read(one, 'shelf') // does not take back what the other tab wrote down
+  assert.deepEqual(await sees(two), ['New replies 1', ['loans']])
+  assert.equal(await list.locator('li', { has: list.locator(`a[href="/${slug}"]`) }).locator('.about .soft > :nth-child(3)').innerText(), 'New replies 1', 'the list follows without a reload')
+
+  const turn = (state) => two.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+  }, state)
+  await board(two).locator('[data-tb="#loans"]').click()
+  await two.locator('aside .talk').waitFor()
+  await turn('hidden')
+  await reply(3, 'While you were away.')
+  await two.waitForTimeout(500)
+  assert.equal(await listed(list), 'New replies 1')
+  await turn('visible') // the conversation is still on the screen
+  assert.equal(await listed(list), 'Comments 3')
+
+  // Drawn again under the same name, where the threads are numbered from 1 again.
+  talkboard.store.remove(slug)
+  draw(slug)
+  ask()
+  await reply(1, 'An answer on the new board.')
+  assert.equal(await listed(list), 'New replies 1')
   await context.close()
 })
 
@@ -364,6 +597,27 @@ test('a person renames a board from the list, and locks it with a star', { timeo
   await remove.click()
   await page.getByRole('alertdialog').waitFor()
   await context.close()
+})
+
+test('a person copies the ID of a board, also where the browser has no clipboard to offer, and a command takes it', { timeout: 60000 }, async () => {
+  talkboard.store.show('在庫-2', { source: '<h1>Stock</h1>', title: 'Stock room' })
+  for (const plain of [false, true]) { // plain: as over HTTP on the same Wi-Fi
+    const context = await browser.newContext({ ...SCREENS.phone, permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage()
+    page.setDefaultTimeout(5000)
+    for (const path of ['', '/在庫-2']) {
+      await page.goto(base + path)
+      await page.evaluate(() => navigator.clipboard.writeText('something else'))
+      if (plain) await page.evaluate(() => (window.real = navigator.clipboard, Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })))
+      const button = page.getByRole('button', { name: 'Copy ID: 在庫-2' })
+      await button.click()
+      await page.getByRole('status').filter({ hasText: /^Copied$/ }).waitFor()
+      assert.ok(await button.evaluate((el) => el === document.activeElement), 'the keyboard stays where it was')
+      const copied = await page.evaluate(() => (window.real ?? navigator.clipboard).readText())
+      assert.equal(copied, '在庫-2')
+      assert.equal((await fetch(`${base}/api/boards/${encodeURIComponent(copied)}/source`)).status, 200)
+    }
+    await context.close()
+  }
 })
 
 test('a person deletes a board from the list, and one with the same name starts clean', { timeout: 60000 }, async () => {

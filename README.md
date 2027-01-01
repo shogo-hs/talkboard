@@ -10,14 +10,14 @@ A long explanation in a terminal is hard to picture, and hard to answer: which p
 
 <img src="docs/phone-comment.en.png" alt="On a phone the boxes stack and the comment box opens below" width="300">
 
-- **Point instead of describing.** Tap a box, an arrow or a word in the drawing. The comment stays on it, even after a redraw.
+- **Point instead of describing.** Tap a box, an arrow or a word in the drawing. The comment stays on it, even after a redraw. A reply you have not read has a dark mark, which turns light once you open it in that browser.
 - **Readable on a phone.** On a narrow screen the boxes stack and the arrows are routed again.
 - **See what is still open.** Undecided parts look hand-sketched. Anything the agent has not verified is gray and marked "not checked".
 - **Any language on the board.** Write boards and comments in the language you think in. The interface itself is in English.
 - **See what changed.** Anything that changed since you last looked gets a dashed outline. Old versions are kept.
 - **Works with any agent that can run a command.** No MCP server to set up. Where the command is not available, plain HTTP does the same.
 
-talkboard is young: the first release was in December 2026, and commands may still change between 0.x versions. CI runs on Linux with Node.js 22 and 24.
+talkboard is young: the first release was in December 2026, and commands may still change between 0.x versions. CI runs all tests on Linux with Node.js 22 and 24. On Linux, Windows and macOS, with Node.js 24, it runs the commands of this page from the install to the first answer.
 
 ## Install
 
@@ -26,6 +26,8 @@ You need Node.js 22 or newer. With Chrome or Chromium installed, every drawing i
 ```bash
 npm install -g https://github.com/shogo-hs/talkboard/releases/latest/download/talkboard.tgz
 ```
+
+On Windows, type the commands of this page into Command Prompt (`cmd`). In Windows PowerShell, `curl` and `>` work differently, and some of the commands fail.
 
 Try it with the [example board](examples/checkout.en.html):
 
@@ -47,6 +49,12 @@ For Claude Code, install the skill:
 
 ```bash
 mkdir -p ~/.claude/skills/talkboard && talkboard guide --skill > ~/.claude/skills/talkboard/SKILL.md
+```
+
+On Windows:
+
+```bat
+mkdir "%USERPROFILE%\.claude\skills\talkboard" & talkboard guide --skill > "%USERPROFILE%\.claude\skills\talkboard\SKILL.md"
 ```
 
 For other agents, add a line to `AGENTS.md` or its equivalent:
@@ -163,13 +171,13 @@ We had an agent draw two subjects, twice each, in four notations. At phone width
 By default the server listens on `127.0.0.1` only. To reach it from your phone, stop the server that `talkboard show` started in the background:
 
 ```bash
-pkill -f "talkboard.* serve"
+pkill -f "[t]alkboard.* serve"
 ```
 
-That is for Linux and macOS. On Windows, in PowerShell:
+That is for Linux and macOS. On Windows, this ends whatever listens on port 4870, the one talkboard uses; if you chose another with `--port`, write that number instead:
 
-```powershell
-Stop-Process -Id (Get-NetTCPConnection -LocalPort 4870 -State Listen).OwningProcess
+```bat
+powershell -Command "Stop-Process -Id (Get-NetTCPConnection -LocalPort 4870 -State Listen).OwningProcess"
 ```
 
 Then start it again in one of these two ways, and keep it running. If it stops, the next `talkboard show` starts a local-only server again.
@@ -195,12 +203,22 @@ If the proxy already decides who gets in, `--no-key` drops the key. Then anyone 
 
 An agent on another machine can use the same server with `TALKBOARD_URL='https://…/?key=…'`.
 
+## Give it to somebody without talkboard
+
+Press "Export" at the top right of a board, or have your agent run `talkboard export checkout`. You get one HTML file, mostly of 1 to 7 MB. It opens in a browser without talkboard and without a network, on a PC or a phone, and looks as it does on your screen. Words can be selected; comments cannot be left.
+
+- **Whoever has the file can read everything on the board**, so look at the board once more before you hand it on. Words that are in its source but not in the picture can be read as well: those hidden with CSS, and notes in CSS (`/* … */`) and Mermaid (`%% …`). HTML comments are taken out. Ask your agent to look for the rest.
+- Comments, answers, older versions, your key and your addresses are not in it. Scripts that came with the board do not run.
+- From JPEG, PNG, WebP and GIF pictures it takes out what cameras and editors write into them, such as the place and the time of a photo. Where it cannot, as with AVIF, it says so before you save.
+- Some mail and chat apps preview a file without running scripts. They show the board as drawn for a phone. To make that picture, `talkboard export` needs Chrome or Chromium and tells you when it is missing; the button does not need it. It has not been tried on a real iPhone yet.
+
 ## What runs, and where your data stays
 
 - Scripts on a board do not run. Boards are shown in a sandboxed frame that cannot reach the network.
 - Requests from anywhere but this machine need the key. Other sites cannot call the API, neither to write nor to read.
 - Boards and comments are plain files in `~/.local/share/talkboard` (change it with `TALKBOARD_HOME`). Nothing is sent anywhere.
-- To give a board another name, press "Rename" in the list or run `talkboard rename <board> "new name"`. The name stays when the agent draws the board again, and the address does not change.
+- To tell an agent which board you mean, press its ID, in the list or at the top of the board, and paste it into your message. Every board has its own, and the agent finds the board by it without looking through the others.
+- To give a board another name, press "Rename" in the list or run `talkboard rename <board> "new name"`. The name stays when the agent draws the board again, and the address and the ID do not change.
 - The star on a board in the list makes it a favorite. A favorite cannot be deleted, by you or by an agent, until you take the star off.
 - When you are done with a board, press "Delete" in the list or run `talkboard delete <board>`. It goes to the trash with its comments. "Trash" at the top of the list, or `talkboard restore <board>`, brings it back. After 3 days in the trash its files are deleted for good.
 

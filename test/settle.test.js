@@ -311,6 +311,66 @@ test('a long word in the name of a lane is not covered by the work, which stays 
   }
 })
 
+test('a word too long for a short chevron stands under it and does not run past the tip', { timeout: 60000 }, async () => {
+  const source = `<h1>Move</h1><tb-lanes id="a" arrows ticks="Feb(1w 2w 3w 4w) Mar(1w 2w 3w 4w 5w) Apr(1w 2w 3w 4w)"><div><b>Staff</b>${work(6, 7, 'afternoon 1')}${work(7, 8, 'afternoon 2')}${work(8, 9, 'one two')}</div></tb-lanes>`
+  const page = await open('long-word', source)
+  const found = await page.evaluate(() => [...document.querySelectorAll('#a .tb-words')].map((words) => {
+    const bar = words.parentElement.getBoundingClientRect(), r = words.getBoundingClientRect()
+    return [words.textContent, r.top >= bar.top + 32 ? 'under' : r.right <= bar.right - 5 ? 'inside' : 'cut']
+  }))
+  assert.deepEqual(found, [['afternoon 1', 'under'], ['afternoon 2', 'under'], ['one two', 'inside']])
+  assert.deepEqual(await problems(page), [])
+  await page.close()
+})
+
+test('the name of a lane does not touch the work beside it, and takes no more room where nothing is beside it', { timeout: 60000 }, async () => {
+  const plan = (id, from) => `<section><tb-lanes id="${id}" style="--span: 6"><div><b>Request A</b>${work(from, 4, 'reads')}</div><div><b>Shop</b>${work(2, 6, 'sells')}</div></tb-lanes></section>`
+  for (const [screen, width] of [['wide', 1280], ['phone', 390]]) {
+    const page = await open(`touch-${screen}`, `<h1>One copy</h1>${plan('beside', 0)}${plan('apart', 1)}`, { viewport: { width, height: 800 } })
+    const [beside, apart] = await page.evaluate(() => ['beside', 'apart'].map((id) => {
+      const name = document.querySelector(`#${id} b`), words = document.createRange()
+      words.selectNodeContents(name)
+      return { gap: Math.round(name.nextElementSibling.getBoundingClientRect().left - words.getBoundingClientRect().right), column: name.offsetWidth }
+    }))
+    assert.equal(beside.gap >= 6, true, `${beside.gap}px between the name and the work at ${width}px`)
+    assert.equal(apart.column, 72)
+    await page.close()
+  }
+})
+
+test('long words go under the chevrons of a slide only where the schedule then still fits', { timeout: 60000 }, async () => {
+  const lanes = (count) => Array.from({ length: count }, (_, i) => `<div><b>Team ${i + 1}</b>${work(0, 2, 'requirements')}${work(2, 4, 'documentation 1')}${work(4, 6, 'implementation')}${work(6, 8, 'review')}</div>`).join('')
+  const slide = (count) => `<tb-slide><h2>Move</h2><tb-lanes arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w) Jun(1w 2w 3w 4w)">${lanes(count)}</tb-lanes><tb-band>Ready in June</tb-band><small>An example</small></tb-slide>`
+  const under = {}
+  for (const count of [2, 4]) {
+    const page = await open(`chevrons-${count}`, slide(count), { viewport: { width: 1000, height: 700 } })
+    assert.deepEqual(await problems(page), [], `${count} lanes`)
+    const [band, source] = [await box(page, 'tb-band'), await box(page, 'tb-slide > small')]
+    assert.equal(band.bottom <= source.top, true, `the band of ${count} lanes ends at ${band.bottom}, the source starts at ${source.top}`)
+    under[count] = await page.locator('.tb-short').count()
+    await page.close()
+  }
+  assert.deepEqual(under, { 2: 6, 4: 0 })
+})
+
+test('only the words of a name count as near the work, and they keep their distance in the wider column', { timeout: 60000 }, async () => {
+  const plan = (id, ...names) => `<section><tb-lanes id="${id}" arrows ticks="Apr May Jun">${names.map((name) => `<div>${name}${work(0, 1, 'asks')}</div>`).join('')}</tb-lanes></section>`
+  const page = await open('name-parts', `<h1>Move</h1>${plan('pic', '<b pic="person">Shop</b>', '<b>Van</b>')}${plan('block', '<div><div>Shop</div><small style="display: block">north</small></div>')}${plan('wraps', '<b>営業チームの担当者</b>', '<b>Web担当者たち</b>')}`)
+  const found = await page.evaluate(() => Object.fromEntries(['pic', 'block', 'wraps'].map((id) => {
+    const names = [...document.querySelectorAll(`#${id} > :not(.tb-ticks) > :first-child`)]
+    const gaps = names.map((name) => {
+      const words = document.createRange()
+      words.selectNodeContents([...name.childNodes].findLast((n) => n.nodeType === 3) ?? name)
+      return name.nextElementSibling.getBoundingClientRect().left - Math.max(...[...words.getClientRects()].map((r) => r.right))
+    })
+    return [id, { column: names[0].offsetWidth, near: gaps.some((gap) => gap < 6) }]
+  })))
+  assert.equal(found.pic.column, 72)
+  assert.equal(found.block.column, 72)
+  assert.equal(found.wraps.near, false, 'a name that wraps stays clear of the work')
+  await page.close()
+})
+
 test('two schedules under each other keep one axis when a name in one of them is long', { timeout: 60000 }, async () => {
   const plan = (id, name) => `<tb-lanes id="${id}" arrows ticks="Apr May Jun"><div><b>${name}</b>${work(0, 2, 'by van')}</div></tb-lanes>`
   const page = await open('one-axis', `<h1>Move</h1><h2>Now</h2>${plan('now', 'Packing')}<h2>Later</h2>${plan('later', 'Transportation')}`)
@@ -324,6 +384,16 @@ test('names of lanes take no room where they fit, where a width was written, or 
   for (const [slug, source, column] of [['fits', plan('The shop in town', 'Apr May Jun'), 72], ['written', plan('Transportation', 'Apr May Jun', '--name: 5em'), 80], ['months', plan('Transportation', 'August October November'), 72]]) {
     const page = await open(`room-${slug}`, source, SCREENS.phone)
     assert.equal((await lanes(page, 'a', 3))[0].column, column, slug)
+    await page.close()
+  }
+})
+
+test('today and the months stay in line with the work where the lanes have columns of their own', { timeout: 60000 }, async () => {
+  const source = `<style>.own > :not(.tb-ticks, .tb-now) { grid-template-columns: 4.5em repeat(12, minmax(0, 1fr)) }</style><h1>Move</h1><tb-lanes class="own" arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w) Jun(1w 2w 3w 4w)" now="4 today"><div><b>Request A</b>${work(0, 4, 'reads')}<span id="may" style="--from: 4; --to: 8">writes</span></div></tb-lanes>`
+  for (const width of [1200, 390]) {
+    const page = await open(`own-columns-${width}`, source, { viewport: { width, height: 800 } })
+    const work = (await box(page, '#may')).left, today = (await box(page, '.tb-now')).left
+    assert.equal(Math.abs(today - work) < 1, true, `today is ${Math.round(today - work)}px from the work of that day at ${width}px`)
     await page.close()
   }
 })
@@ -370,6 +440,156 @@ test('work that the board puts somewhere itself stays there as a bar, whatever -
   }
 })
 
+/** What is hard to read in the lanes: words cut in two or piled up, on each other or past the end of the axis, and bars that left their time. */
+const hardToRead = (page) => page.evaluate(() => [...document.querySelectorAll('tb-lanes')].flatMap((lanes) => {
+  const axis = lanes.getBoundingClientRect(), range = document.createRange(), found = [], words = []
+  const rects = (node, from = 0, to = node.length) => { range.setStart(node, from); range.setEnd(node, to); return [...range.getClientRects()].filter((r) => r.width > 1) }
+  const lines = (all) => new Set(all.map((r) => Math.round(r.bottom / 8))).size
+  for (const el of lanes.querySelectorAll('b, span[style*="--from"]')) {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), all = []
+    while (walk.nextNode()) {
+      all.push(...rects(walk.currentNode))
+      for (const m of walk.currentNode.data.matchAll(/[a-z0-9]+/gi)) if (lines(rects(walk.currentNode, m.index, m.index + m[0].length)) > 1) found.push(`"${m[0]}" is cut`)
+    }
+    if (lines(all) > 3) found.push(`"${el.textContent}" stands in a pile`)
+    if (all.some((r) => r.left < axis.left - 1 || r.right > axis.right + 1)) found.push(`"${el.textContent}" leaves the axis`)
+    words.push(...all.map((r) => ({ el, r })))
+    if (!el.matches('b')) {
+      const r = el.getBoundingClientRect(), [from, to, name] = [...['--from', '--to'].map((n) => Number(el.style.getPropertyValue(n))), lanes.querySelector('b').getBoundingClientRect().right], unit = (axis.right - name) / 12
+      // A bar is never narrower than its padding and its border, 12px.
+      if (Math.abs(r.left - name - from * unit) > 1 || Math.abs(r.width - Math.max(12, (to - from) * unit)) > 1) found.push(`"${el.textContent}" left its time`)
+    }
+  }
+  for (const [i, a] of words.entries()) for (const b of words.slice(i + 1)) if (a.el !== b.el && a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 2 && b.r.top < a.r.bottom - 2) found.push(`"${a.el.textContent}" lies on "${b.el.textContent}"`)
+  return found
+}))
+const narrowBars = `<tb-lanes style="--span: 12">
+  <div><b>Buyer A</b>${work(0, 0.5, '1 row changed: confirmed')}${work(0.5, 6, 'pays')}${work(11, 12, 'unchangeable')}</div>
+  <div><b>Shop</b>${work(1, 2, '注文を取り消す')}${work(2, 3, '<strong>21:04</strong> tries again')}${work(11.5, 12, 'waits until the other order is through, then looks at the shelf again')}</div>
+</tb-lanes>`
+
+for (const [name, width] of [['a pc', 1280], ['a phone', 390]]) test(`words that have no room in a bar stand whole under it, and the bar stays at its time, on ${name}`, { timeout: 60000 }, async () => {
+  const page = await open(`narrow-bars-${width}`, `<h1>One order</h1>${narrowBars}<div class="group">${narrowBars}</div>`, { viewport: { width, height: 800 } })
+  assert.deepEqual(await hardToRead(page), [])
+  assert.deepEqual(await problems(page), [])
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+  await page.close()
+})
+
+test('words that left a dark bar can be read where they stand, also those with a colour of their own', { timeout: 60000 }, async () => {
+  const dark = (from, words) => `<span style="--from: ${from}; --to: ${from + 1}; background: #14315c">${words}</span>`
+  const source = `<h1>One order</h1><tb-lanes style="--span: 12"><div><b>Shop</b>${dark(0, '<b id="white" style="color: #fff">cancelled</b>')}${dark(3, '<span id="badge" style="background: #14315c; color: #fff">cancelled</span>')}${work(6, 7, 'money <span id="red" style="color: #a3322a">refunded</span>')}</div></tb-lanes>`
+  const page = await open('dark-bars', source, { viewport: { width: 390, height: 800 } })
+  const colour = (q) => page.locator(q).evaluate((el) => getComputedStyle(el).color)
+  assert.equal(await page.locator('.tb-under').count(), 3)
+  assert.equal(await colour('#white'), await colour('h1'))
+  assert.equal(await colour('#badge'), 'rgb(255, 255, 255)', 'it brings its own ground')
+  assert.equal(await colour('#red'), 'rgb(163, 50, 42)', 'it can be read here as well')
+  await page.close()
+
+  // Back in the bar, the words have the colour that was written.
+  const outer = await browser.newPage({ viewport: { width: 390, height: 800 } })
+  await outer.goto(`${base}/dark-bars`)
+  const frame = await (await outer.waitForSelector('iframe')).contentFrame()
+  await frame.waitForSelector('.tb-under #white')
+  await outer.setViewportSize({ width: 1280, height: 800 })
+  await frame.waitForFunction(() => !document.querySelector('.tb-under'), null, { timeout: 5000 })
+  assert.equal(await frame.locator('#white').evaluate((el) => getComputedStyle(el).color), 'rgb(255, 255, 255)')
+  await outer.close()
+})
+
+test('words under a chevron or beside a diamond can be read on the paper, whatever colour they had on the chevron', { timeout: 60000 }, async () => {
+  const own = (from, style, words) => `<span style="--from: ${from}; --to: ${from + 1}; ${style}">${words}</span>`
+  const source = `<h1>Move</h1><tb-lanes arrows ticks="Feb(1w 2w 3w 4w) Mar(1w 2w 3w 4w 5w) Apr(1w 2w 3w 4w)">
+    <div><b>Staff</b>${own(0, '', 'plain words')}${own(3, 'color: #fff', 'afternoon 1')}${own(6, '', '<b style="color: #fff">afternoon 2</b>')}${own(9, '', '<i style="background: #14315c; color: #fff">badge here</i>')}</div>
+    <div><b>Shop</b>${own(0, '--t: #ffd54a; color: #222', 'yellow ground')}<span style="--at: 5; color: #fff">opens</span><span style="--at: 9"><b style="color: #fff">closes</b></span></div></tb-lanes>`
+  const colours = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll(':is(.tb-short, .tb-mark) > .tb-words')].map((el) => [el.textContent, getComputedStyle(el.firstElementChild ?? el).color])))
+  const white = 'rgb(255, 255, 255)'
+  for (const width of [1200, 390]) {
+    const light = await open(`chevron-colours-${width}`, source, { viewport: { width, height: 800 } }), found = await colours(light), tone = found['plain words']
+    assert.deepEqual(found, { 'plain words': tone, 'afternoon 1': tone, 'afternoon 2': tone, 'badge here': white, 'yellow ground': 'rgb(34, 34, 34)', opens: tone, closes: tone }, `${width}px`)
+    assert.notEqual(tone, white)
+    await light.close()
+    const dark = await open(`chevron-colours-${width}`, null, { viewport: { width, height: 800 }, colorScheme: 'dark' }), there = await colours(dark)
+    assert.deepEqual([there['afternoon 1'], there['yellow ground'], there.opens], [white, 'rgb(255, 213, 74)', white], `${width}px in the dark`)
+    await dark.close()
+  }
+})
+
+test('a part with a ground of its own keeps its colour when the words around it lose theirs', { timeout: 60000 }, async () => {
+  const words = 'cancelled <i style="background: #14315c">refunded</i>'
+  const source = `<h1>Move</h1><tb-lanes style="--span: 12"><div><b>Shop</b><span style="--from: 0; --to: 1; background: #14315c"><b style="color: #fff">${words}</b></span></div></tb-lanes>
+    <tb-lanes arrows ticks="Apr May Jun" style="--span: 12"><div><b>Shop</b><span style="--from: 0; --to: 1; color: #fff">${words}</span><span style="--from: 6; --to: 7"><b style="color: #fff">${words}</b></span></div></tb-lanes>`
+  const page = await open('grounds', source, { viewport: { width: 390, height: 800 } })
+  const white = 'rgb(255, 255, 255)', found = await page.evaluate(() => [...document.querySelectorAll('.tb-words i')].map((el) => [getComputedStyle(el).color, getComputedStyle(el.parentElement).color]))
+  assert.equal(found.length, 3)
+  assert.deepEqual(found.map(([badge, around]) => [badge === white, around === white]), [[true, false], [true, false], [true, false]])
+  await page.close()
+})
+
+test('a colour without numbers in a narrow bar does not stop the board', { timeout: 60000 }, async () => {
+  talkboard.store.show('no-numbers', { source: `<h1>Move</h1><tb-lanes style="--span: 12"><div><b>Shop</b>${work(0, 1, '<b style="color: color(srgb none none none)">cancelled</b>')}</div></tb-lanes>`, title: 'no-numbers' })
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } })
+  await page.goto(`${base}/frame/no-numbers/1`)
+  const ready = await page.waitForSelector('html[data-ready]', { state: 'attached', timeout: 8000 }).then(() => true, () => false)
+  assert.equal(ready, true)
+  await page.close()
+})
+
+test('words stay in their bar where they would push a slide over its source line', { timeout: 60000 }, async () => {
+  const slide = (height) => `<tb-slide><h2>One order</h2><div class="box" style="flex: none; height: ${height}px">Shelf</div><tb-lanes style="--span: 12"><div><b>Shop</b>${work(0, 1, 'cancelled')}${work(1, 6, 'packs')}</div><div><b>Van</b>${work(0, 1, 'unchangeable')}${work(1, 6, 'drives')}</div></tb-lanes><small>An example</small></tb-slide>`
+  const under = {}
+  for (const height of [130, 226, 238]) {
+    const page = await open(`full-slide-${height}`, slide(height), { viewport: { width: 1040, height: 700 } })
+    assert.deepEqual(await problems(page), [], `${height}px`)
+    under[height] = await page.locator('.tb-under').count()
+    await page.close()
+  }
+  assert.deepEqual(under, { 130: 2, 226: 0, 238: 0 })
+})
+
+test('a bar that was written from top to bottom keeps its words', { timeout: 60000 }, async () => {
+  const page = await open('upright', '<h1>注文</h1><tb-lanes style="--span: 12"><div><b>店</b><span style="--from: 0; --to: 1; writing-mode: vertical-rl">注文を取り消して倉庫に戻す</span></div></tb-lanes>', { viewport: { width: 390, height: 800 } })
+  assert.equal(await page.locator('.tb-under').count(), 0)
+  assert.ok((await box(page, 'tb-lanes span')).height > 150)
+  await page.close()
+})
+
+test('words go back into their bar when there is room, and lanes that fit or that the board laid out itself stay as they are', { timeout: 60000 }, async () => {
+  const lanes = (...rows) => `<h1>One order</h1><tb-lanes style="--span: 12">${rows.map((row) => `<div><b>Shop</b>${row}</div>`).join('')}</tb-lanes>`
+  const under = (page) => page.evaluate(() => [...document.querySelectorAll('.tb-under, .tb-low, tb-lanes [style*="grid-row"]')].map((el) => el.id || el.textContent))
+  const own = {
+    fits: lanes(work(0, 6, 'takes the order') + work(6, 12, 'packs it')),
+    rows: lanes('<span style="--from: 0; --to: 1; grid-area: 2 / 2">cancelled</span>'),
+    joined: `${lanes('<span id="a" style="--from: 0; --to: 1">cancelled</span>', '<span id="b" style="--from: 6; --to: 12">packs it</span>')}<tb-link from="a" to="b"></tb-link>`,
+    high: `<h1>One order</h1><div style="height: 64px">${lanes(Array.from({ length: 6 }, (_, i) => work(i, i + 1, 'cancelled')).join('')).slice(18)}</div>`,
+  }
+  for (const [slug, source] of Object.entries(own)) {
+    const page = await open(`as-it-was-${slug}`, source, SCREENS.phone)
+    assert.deepEqual((await under(page)).filter((x) => slug !== 'rows' || !/Shop/.test(x) && x !== 'cancelled'), [], slug)
+    await page.close()
+  }
+
+  talkboard.store.show('room-again', { source: `<h1>One order</h1>${narrowBars.replace('1 row changed: confirmed', 'ok')}`, title: 'room-again' })
+  const visit = async (width) => {
+    const page = await browser.newPage({ viewport: { width, height: 800 } })
+    await page.goto(`${base}/room-again`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+    return page
+  }
+  const places = (page) => page.frameLocator('iframe').locator('body').evaluate(async () => {
+    for (let i = 0; i < 6; i++) await (i === 3 ? document.fonts.ready : new Promise((r) => requestAnimationFrame(r)))
+    return [...document.querySelectorAll('tb-lanes b, tb-lanes [style*="--from"], .tb-words')].map((el) => [el.textContent, el.className, ...Object.values(el.getBoundingClientRect().toJSON()).slice(0, 4).map(Math.round)].join(' '))
+  })
+  const page = await visit(390), fresh = await visit(1280)
+  const narrow = await places(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.waitForFunction((width) => document.querySelector('iframe').clientWidth === width, await fresh.evaluate(() => document.querySelector('iframe').clientWidth))
+  const wide = await places(page)
+  assert.deepEqual(wide, await places(fresh))
+  assert.ok(wide.filter((x) => /tb-under/.test(x)).length < narrow.filter((x) => /tb-under/.test(x)).length, 'some words went back')
+})
+
 test('words of a diamond too long for either side break into lines, and are one line again when there is room', { timeout: 60000 }, async () => {
   const source = '<h1>Move</h1><tb-lanes arrows ticks="Mon Tue Wed Thu"><div><b>Warehouse</b><span id="day" style="--at: 2">back on the road with a new driver</span></div><div><b>Shop</b><span style="--from: 0; --to: 4">open</span></div></tb-lanes>'
   const phone = await open('long-moment', source, { viewport: { width: 390, height: 900 } })
@@ -390,6 +610,30 @@ test('words of a diamond too long for either side break into lines, and are one 
   await page.close()
 })
 
+test('words that were measured before their typeface came are measured again', { timeout: 60000 }, async () => {
+  const words = 'bring back what was not used'
+  const first = await open('late-letters', `<h1>Move</h1><tb-lanes arrows ticks="Apr May Jun"><div><b>Shop</b>${work(2, 3, words)}</div></tb-lanes>`, { viewport: { width: 420, height: 800 } })
+  const at = (page) => page.locator('tb-lanes .tb-words').evaluate((el) => Math.round(el.getBoundingClientRect().left))
+  const right = await at(first)
+  await first.close()
+  // A browser asks for the typeface only when the words are laid out, and a frame can open before it has a place on the page.
+  const page = await browser.newPage({ viewport: { width: 800, height: 800 } })
+  await page.goto(`${base}/late-letters`)
+  await page.evaluate(() => {
+    const late = Object.assign(document.createElement('iframe'), { id: 'late', src: '/frame/late-letters/1' })
+    late.setAttribute('sandbox', 'allow-scripts')
+    late.style.cssText = 'position: fixed; inset: 0 auto auto 0; border: 0; display: none'
+    document.body.append(late)
+  })
+  const frame = await (await page.waitForSelector('#late', { state: 'attached' })).contentFrame()
+  await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+  await page.evaluate(() => Object.assign(document.querySelector('#late').style, { display: 'block', width: '420px', height: '800px' }))
+  await frame.waitForFunction(() => innerWidth === 420 && [...document.fonts].some((f) => f.status === 'loaded'))
+  await frame.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)) })
+  assert.equal(await at(frame), right)
+  await page.close()
+})
+
 test('a schedule looks the same after the window was narrower as it does when it is opened', { timeout: 60000 }, async () => {
 const words = ['take it all back', 'bring back the rest', 'bring back what is left', 'bring back what was not used']
   const source = `<h1>Move</h1><tb-lanes arrows ticks="Apr May Jun">${words.map((w) => `<div><b>Shop</b>${work(2, 3, w)}</div>`).join('')}</tb-lanes>`
@@ -401,7 +645,7 @@ const words = ['take it all back', 'bring back the rest', 'bring back what is le
     return page
   }
   const places = (page) => page.frameLocator('iframe').locator('body').evaluate(async () => {
-    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+    for (let i = 0; i < 6; i++) await (i === 3 ? document.fonts.ready : new Promise((r) => requestAnimationFrame(r)))
     return [...document.querySelectorAll('tb-lanes b, tb-lanes .tb-words')].map((el) => {
       const r = el.getBoundingClientRect()
       return [el.textContent, el.parentElement.className, ...[r.left, r.top, r.width, r.height].map(Math.round)].join(' ')

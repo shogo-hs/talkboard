@@ -5,8 +5,10 @@ import { networkInterfaces } from 'node:os'
 import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createGzip, gzipSync } from 'node:zlib'
+import { exportHtml } from './export.js'
 import { frameHtml, policy } from './frame.js'
 import { Refused, Store } from './store.js'
+import { withoutTraces } from './traces.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 /** The version on disk. After an update it is no longer the one that a running server was started from. */
@@ -83,13 +85,13 @@ function zippedFile(path, body) {
   return kept.get(path).zipped
 }
 
-async function body(req) {
+async function body(req, most = 20_000_000) {
   // A JSON content type cannot be sent across sites without a preflight, which this server never grants.
   if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Refused(415, 'Send application/json')
   const parts = []
   let size = 0
   for await (const part of req) {
-    if ((size += part.length) > 20_000_000) throw new Refused(413, 'The request is larger than 20 MB')
+    if ((size += part.length) > most) throw new Refused(413, `The request is larger than ${most / 1e6} MB`)
     parts.push(part)
   }
   try {
@@ -232,6 +234,8 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
       const n = Number(frame[2])
       const since = Number(url.searchParams.get('since')) || n - 1
       const prev = since > 0 && since < n ? store.source(frame[1], since) : null
+      // For the picture in an exported file: Mermaid fixes its colours while it draws, and a scroll bar would move the arrows.
+      if (url.searchParams.has('still')) return picture(frameHtml(withoutTraces(store.source(frame[1], n)).source).replace('</head>', '<style>:root { color-scheme: light; overflow: hidden; }</style></head>'))
       return picture(frameHtml(store.source(frame[1], n), prev, undefined, url.searchParams.has('small')))
     }
     const old = path.match(/^\/frame\/trash\/([^/]+)$/)?.[1]
@@ -252,7 +256,7 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
       res.on('close', () => (clearInterval(beat), streams.delete(res)))
       return
     }
-    if (path === '/api/boards' && method === 'GET') return json(res, store.list().map((b) => ({ ...view(b), threads: undefined, open: b.threads.filter((t) => !t.done).length, answered: b.threads.filter((t) => !t.done && t.messages.at(-1).by === 'agent').length })))
+    if (path === '/api/boards' && method === 'GET') return json(res, store.list().map((b) => ({ ...view(b), threads: undefined, open: b.threads.filter((t) => !t.done).length, replies: b.threads.filter((t) => t.messages.at(-1).by === 'agent').map((t) => ({ id: t.id, count: t.messages.length, at: t.messages.at(-1).at, done: t.done })) })))
 
     if (path === '/api/trash' && method === 'GET') return json(res, store.trash().map(({ threads, ...b }) => b))
     const back = path.match(/^\/api\/trash\/([^/]+)\/restore$/)?.[1]
@@ -262,7 +266,7 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
       return emit(board.slug)
     }
 
-    const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done|title|favorite)(?:\/(\d+))?)?$/) ?? []
+    const [, slug, rest = '', id] = path.match(/^\/api\/boards\/([^/]+)(?:\/(source|comments|replies|done|title|favorite|export)(?:\/(\d+))?)?$/) ?? []
     if (slug) {
       if (method === 'GET' && !rest) return json(res, view(store.get(slug)))
       if (method === 'DELETE' && !rest) {
@@ -272,6 +276,10 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
       if (method === 'GET' && rest === 'source') {
         const source = store.source(slug, id ? Number(id) : store.get(slug).versions.at(-1).n)
         return send(res, 200, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }, source)
+      }
+      if (method === 'POST' && rest === 'export') {
+        const { still } = await body(req, 100_000_000) // the drawing, with every picture of the board in it
+        return json(res, exportHtml(store.source(slug, Number(id)), store.get(slug).title, typeof still === 'string' ? still : ''))
       }
       const act = {
         'PUT ': (b) => store.show(slug, b),

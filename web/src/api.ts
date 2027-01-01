@@ -1,7 +1,9 @@
 export type Message = { by: 'person' | 'agent'; text: string; at: string }
 export type Thread = { id: number; key: string | null; label: string; version: number; read: boolean; done: boolean; messages: Message[] }
 export type Board = { slug: string; title: string; favorite?: boolean; updated: string; watched: boolean; versions: { n: number; at: string; note: string; slides?: true }[]; threads: Thread[] }
-export type Listed = Omit<Board, 'threads'> & { open: number; answered: number }
+export type Listed = Omit<Board, 'threads'> & { open: number; replies?: Reply[] } // none from a server that has run since before they were sent
+/** A thread that the agent spoke in last, and when. */
+type Reply = { id: number; count: number; at: string; done: boolean }
 export type Trashed = Omit<Board, 'threads' | 'watched'> & { id: string; until: string }
 export type Draft = { key: string | null; label: string; text: string; version: number; thread?: number }
 
@@ -26,10 +28,36 @@ export const restoreBoard = (id: string) => call<Board>(`/api/trash/${encodeURIC
 export const getBoard = (slug: string) => call<Board>(at(slug))
 export const sendComments = (slug: string, comments: Draft[]) => call<Board>(`${at(slug)}/comments`, { comments })
 export const settle = (slug: string, id: number, done: boolean) => call<Board>(`${at(slug)}/done/${id}`, { done })
+/** One HTML file of a version. `still` is the drawing as the frame of this page gives it; `kept` counts the pictures that could not be cleaned. */
+export const exportBoard = (slug: string, n: number, still: string) => call<{ html: string; kept: number }>(`${at(slug)}/export/${n}`, { still })
 export const renameBoard = (slug: string, title: string) => call<Board>(`${at(slug)}/title`, { title }, 'PUT')
 export const setFavorite = (slug: string, favorite: boolean) => call<Board>(`${at(slug)}/favorite`, { favorite }, 'PUT')
 /** Also forgets what this browser kept for the board, so that a new one with the same name starts clean. */
 export const deleteBoard = (slug: string) => call(at(slug), undefined, 'DELETE').then(() => ['seen', 'kept', 'met'].forEach((k) => localStorage.removeItem(`talkboard-${k}-${slug}`)))
+
+export function kept<T>(name: string, first: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(name)!) ?? first
+  } catch {
+    return first
+  }
+}
+
+/**
+ * For each thread, when its last message that was open in this browser was written. A time, not a count: a board drawn again under the same name numbers its threads from 1 again.
+ * Nothing is kept here until the page of the board has been open once.
+ */
+export const openedName = (slug: string) => `talkboard-opened-${slug}`
+/** How many messages of a thread count as read where `openedName` has nothing yet: those the page had shown, or all of them if it was a page from before 0.16, which did not count. */
+export function shownBefore(slug: string) {
+  const met = kept<Record<number, number> | null>(`talkboard-met-${slug}`, null), rest = !met && kept(`talkboard-seen-${slug}`, 0) ? Infinity : 0
+  return (id: number) => met?.[id] ?? rest
+}
+/** How many replies are marked as new on the page of this board, for the list. */
+export function countNew({ slug, replies = [] }: Listed) {
+  const met = kept<Record<number, number>>(`talkboard-met-${slug}`, {}), opened = kept<Record<number, string> | null>(openedName(slug), null), before = shownBefore(slug)
+  return replies.filter((x) => (!x.done || x.count > (met[x.id] ?? Infinity)) && (opened ? (opened[x.id] ?? '') < x.at : x.count > before(x.id))).length
+}
 
 /** Calls `onChange` when a board changes and after every reconnection, since events sent meanwhile are gone. */
 export function follow(onChange: () => void, onLine: (up: boolean) => void) {

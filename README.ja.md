@@ -10,14 +10,14 @@
 
 <img src="docs/phone-comment.ja.png" alt="スマホでは箱が縦に並び直し、下にコメント欄が出る" width="300">
 
-- **場所を言葉で説明しなくてよい。** 箱、矢印、図の中の文字、どれでも押せばそこにコメントが付きます。描き直してもコメントは同じ物に付いたままです。
+- **場所を言葉で説明しなくてよい。** 箱、矢印、図の中の文字、どれでも押せばそこにコメントが付きます。描き直してもコメントは同じ物に付いたままです。まだ読んでいない返事の印は濃い色で、そのブラウザで開いて読むと薄い色に変わります。
 - **スマホで読める。** 狭い画面では箱が縦に並び直し、矢印も引き直されます。
 - **決まっていない所が分かる。** まだ決めていない物は手描き風に、エージェントが確かめていない物は灰色で「not checked」（未確認）と出ます。
 - **図とコメントは日本語で書ける。** 画面のボタンや案内だけは英語です。
 - **変わった所が分かる。** 前に見た版から変わった物を点線で囲みます。前の版も全部残ります。
 - **コマンドを打てるエージェントなら使える。** MCP サーバーの設定は要りません。コマンドが使えない環境からは HTTP で同じことができます。
 
-2026 年 12 月に最初の版を出したばかりで、0.x のあいだはコマンドが変わることがあります。CI は Linux の Node.js 22 と 24 で流しています。
+2026 年 12 月に最初の版を出したばかりで、0.x のあいだはコマンドが変わることがあります。CI は、すべてのテストを Linux の Node.js 22 と 24 で流しています。Linux・Windows・macOS の Node.js 24 では、英語版のこのページのコマンドを、インストールから最初の返事まで流しています。
 
 ## 入れて試す
 
@@ -26,6 +26,8 @@ Node.js 22 以上が要ります。Chrome か Chromium があると、見せる�
 ```bash
 npm install -g https://github.com/shogo-hs/talkboard/releases/latest/download/talkboard.tgz
 ```
+
+Windows では、このページのコマンドをコマンドプロンプト（`cmd`）に打ってください。Windows PowerShell では `curl` と `>` の働きが違い、うまく動かないコマンドがあります。
 
 [例の図](examples/checkout.ja.html)を出してみます。
 
@@ -47,6 +49,12 @@ Claude Code なら、スキルとして置きます。
 
 ```bash
 mkdir -p ~/.claude/skills/talkboard && talkboard guide --skill > ~/.claude/skills/talkboard/SKILL.md
+```
+
+Windows では次を流します。
+
+```bat
+mkdir "%USERPROFILE%\.claude\skills\talkboard" & talkboard guide --skill > "%USERPROFILE%\.claude\skills\talkboard\SKILL.md"
 ```
 
 ほかのエージェントには、`AGENTS.md` などに次の 1 行を足します。
@@ -163,13 +171,13 @@ sequenceDiagram
 サーバーは、何もしなければ `127.0.0.1` だけで待ちます。スマホから開くには、`talkboard show` が裏で起動したサーバーをまず止めます。
 
 ```bash
-pkill -f "talkboard.* serve"
+pkill -f "[t]alkboard.* serve"
 ```
 
-これは Linux と macOS のコマンドです。Windows では PowerShell で次を流します。
+これは Linux と macOS のコマンドです。Windows では次を流します。talkboard が使うポート 4870 で待っているプログラムを止めるコマンドなので、`--port` で別の番号にしたときは、その番号に書き換えてください。
 
-```powershell
-Stop-Process -Id (Get-NetTCPConnection -LocalPort 4870 -State Listen).OwningProcess
+```bat
+powershell -Command "Stop-Process -Id (Get-NetTCPConnection -LocalPort 4870 -State Listen).OwningProcess"
 ```
 
 次のどちらかで起動し直し、動かしたままにします。止まると、次の `talkboard show` が、同じマシンからしか開けないサーバーをまた起動します。
@@ -195,12 +203,22 @@ talkboard serve --public-url https://<マシンの名前>.<tailnet>.ts.net:8456
 
 別のマシンのエージェントからは、`TALKBOARD_URL='https://…/?key=…'` を渡すと同じサーバーを使えます。
 
+## talkboard を入れていない人に渡す
+
+図の画面の右上の「Export」を押すか、エージェントに `talkboard export checkout` を流してもらうと、HTML ファイルが 1 つできます。大きさはたいてい 1〜7 MB です。受け取った人は、talkboard もネットワークも無しで、PC でもスマホでもブラウザで開けます。見た目は talkboard の画面と同じです。文字は選べますが、コメントは付けられません。
+
+- **ファイルを持っている人は、図に書いてあることを全部読めます。** 渡す前に、図をもう一度見てください。絵に出ていなくても、図のソースにある言葉は読めます。CSS で隠した言葉と、CSS（`/* … */`）や Mermaid（`%% …`）のメモです。HTML のコメントは消します。残りは、エージェントに探してもらってください。
+- コメントと返事、前の版、鍵、アドレスは入りません。図に混ざったスクリプトは動きません。
+- JPEG・PNG・WebP・GIF の画像からは、撮影した場所や日時など、カメラや編集ソフトが書き込んだ情報を消します。AVIF のように消せない形式のときは、保存の前に知らせます。
+- メールやチャットのアプリには、スクリプトを動かさずにファイルを開くものがあります。そこでは、スマホの幅で描いた絵が出ます。この絵を作るのに `talkboard export` は Chrome か Chromium を使い、無いときはそのことを伝えます。ボタンから作るときは要りません。iPhone の実機ではまだ試していません。
+
 ## 何が動き、データはどこに残るか
 
 - 図の中の script は動きません。図は、外と通信できない枠（iframe の sandbox と CSP）の中に表示します。
 - `127.0.0.1` 以外から来た要求には鍵が要ります。ほかのサイトからは、API を読むことも書くこともできません。
 - 図とコメントは `~/.local/share/talkboard` に普通のファイルで残ります（`TALKBOARD_HOME` で変えられます）。外には何も送りません。
-- 図の名前は、一覧の画面の「Rename」か `talkboard rename <図の名前> "新しい名前"` で変えられます。変えた名前はエージェントが描き直しても残り、アドレスは変わりません。
+- どの図のことかをエージェントに伝えるには、一覧か図の画面の上にある ID を押してコピーし、メッセージに貼ります。ID は図ごとに違うので、エージェントはほかの図を見て回らずに、その図を開けます。
+- 図の名前は、一覧の画面の「Rename」か `talkboard rename <図の名前> "新しい名前"` で変えられます。変えた名前はエージェントが描き直しても残り、アドレスと ID は変わりません。
 - 一覧の図の星を押すと、お気に入りになります。お気に入りの図は、星を外すまで、あなたにもエージェントにも消せません。
 - いらなくなった図は、一覧の画面の「Delete」か `talkboard delete <図の名前>` で消せます。消した図はコメントごとゴミ箱に入り、一覧の上の「Trash」か `talkboard restore <図の名前>` で戻せます。ゴミ箱に入って 3 日たつと、ファイルも完全に消えます。
 

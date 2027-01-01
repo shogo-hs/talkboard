@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { MARK } from './export.js'
 import { frameHtml, isSlides, readBoard, titleOf } from './frame.js'
 import { picWords, searchPics } from '../board/pics.js'
 import { searchIcons } from './icons.js'
-import { look } from './look.js'
+import { look, takeStill } from './look.js'
 import { createTalkboard, elsewhere, loadKey, versionOnDisk } from './server.js'
 import { home, toSlug } from './store.js'
 
@@ -22,6 +23,7 @@ const HELP = `talkboard — draw a board, let a person point at it, read what th
   talkboard comments [board…] [--all]                                 print open threads again
   talkboard look <file | board>                                       only check and take screenshots; of slides, one 1920×1080 PNG each
   talkboard source <board> [version]                                  print the source of a board
+  talkboard export <board> [file]                                     one HTML file that opens without talkboard and without a network
   talkboard icons <word…>                                             names to use in icon="…"
   talkboard pics [word…]                                              words to use in pic="…": people, robots, faces, things
   talkboard list                                                      boards and their addresses
@@ -123,23 +125,25 @@ function addressOf(board, health) {
 
 // ---------------------------------------------------------------- checking a board before anyone sees it
 
-/** Serves one draft on a private port, just for the browser that checks it. */
-async function inspect(source, name, dark) {
+/** Serves one document on a private port, just for the browser that `use` opens there. */
+async function serving(html, use) {
   const types = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' }
   const server = createServer((req, res) => {
     const asset = req.url.match(/^\/assets\/([\w.-]+)$/)?.[1]
-    if (!asset) return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(frameHtml(source))
+    if (!asset) return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html)
     const path = ['dist/board', 'board'].map((d) => join(ROOT, d, asset)).find((p) => existsSync(p))
     res.writeHead(path ? 200 : 404, { 'content-type': types[extname(asset)] ?? 'text/plain' }).end(path && readFileSync(path))
   })
   await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok))
   try {
-    return await look(`http://127.0.0.1:${server.address().port}/`, join(mkdtempSync(join(tmpdir(), 'talkboard-')), name), { dark, slides: isSlides(source) })
+    return await use(`http://127.0.0.1:${server.address().port}/`)
   } finally {
     server.close()
     server.closeAllConnections()
   }
 }
+
+const inspect = (source, name, dark) => serving(frameHtml(source), (url) => look(url, join(mkdtempSync(join(tmpdir(), 'talkboard-')), name), { dark, slides: isSlides(source) }))
 
 const keysOf = (result) => new Set(Object.values(result).flatMap((r) => r.objects.map((o) => o.key)))
 
@@ -270,6 +274,36 @@ const commands = {
     if (!slug) throw new Stop('Which board? talkboard source <board>')
     await ready()
     process.stdout.write(await call(`/api/boards/${encodeURIComponent(slug)}/source${version ? `/${version}` : ''}`))
+  },
+
+  async export([slug, file = `${slug}-export.html`], o) {
+    if (!slug) throw new Stop('Which board? talkboard export <board> [file]')
+    const health = await ready()
+    const path = resolve(file)
+    const unless = (act) => {
+      try {
+        return act()
+      } catch (e) {
+        throw forbidden(e) ? e : new Stop(`Cannot write ${path}: ${e.message}`)
+      }
+    }
+    if (!o.force && existsSync(path) && !unless(() => readFileSync(path, 'utf8')).startsWith(MARK)) throw new Stop(`${path} exists and is not an exported board. Name another file, or add --force to write over it`)
+    const { versions } = await call(`/api/boards/${encodeURIComponent(slug)}`), { n } = versions.at(-1)
+    let still, why
+    try {
+      const html = await call(`/frame/${encodeURIComponent(slug)}/${n}?still`) // from the server, which may have icons that this machine has not
+      still = await serving(html, (url) => takeStill(url, isSlides(html)))
+    } catch (e) {
+      why = e.message.split('\n')[0].replace('run talkboard look outside it to have the board checked', 'run talkboard export outside it')
+    }
+    const { html, kept } = await call(`/api/boards/${encodeURIComponent(slug)}/export/${n}`, { method: 'POST', body: { still } }).catch((e) => {
+      throw e instanceof Stop ? new Stop([e.message, ...outdated(health)].join('\n')) : e
+    })
+    unless(() => writeFileSync(path, html))
+    say(`exported ${slug} v${n}: ${path} (${(Buffer.byteLength(html) / 1e6).toFixed(1)} MB)`,
+      'Whoever gets this file can read everything on the board, and what is only in its source, such as hidden words and notes in CSS or Mermaid. Comments, replies and older versions are not in it. Tell the person, and let them decide whom it goes to.',
+      ...(why ? [`note: the file shows nothing where scripts do not run, as in the preview of some mail and chat apps, because the picture for that could not be made: ${why}. In a browser it opens as usual. The Export button on the page of the board makes a file with that picture`] : []),
+      ...(kept ? [`note: ${kept} picture${kept > 1 ? 's are' : ' is'} of a kind that talkboard cannot clean. What a camera or an editor wrote there, such as the place of a photo, is still in the file. To have it taken out, use JPEG, PNG, WebP or GIF on the board, and SVG in base64`] : []))
   },
 
   async list() {

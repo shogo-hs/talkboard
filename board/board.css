@@ -18,6 +18,7 @@
   --o: light-dark(#22303c, #93a3b1);         /* outlines of a pic */
 }
 * { box-sizing: border-box; }
+[data-as-written], [data-as-written] * { text-transform: none !important; } /* only while a name is read */
 html { font-family: 'talkboard letters', 'talkboard marks', 'talkboard', sans-serif; -webkit-text-size-adjust: 100%; }
 html[lang=ja] { font-family: 'talkboard letters', 'talkboard', sans-serif; }
 body { margin: 0; background: var(--paper); color: var(--ink); font-size: 16px; line-height: 1.5; line-break: strict; }
@@ -46,7 +47,7 @@ img, svg { max-width: 100%; }
 .box, .db, .person { max-width: 300px; }
 .grid > * { max-width: none; }
 .box > strong:first-child, .db > strong:first-child, .person > strong:first-child { display: block; }
-.group { border-style: solid; border-color: transparent; background: var(--tb, var(--ground)); border-radius: 14px; padding: 16px 20px 20px; }
+.group { --under: var(--tb, var(--ground)); border-style: solid; border-color: transparent; background: var(--tb, var(--ground)); border-radius: 14px; padding: 16px 20px 20px; }
 .group > h3 { color: var(--t, var(--soft)); }
 .group > .row { margin: 0; }
 .note { border-width: 0 0 0 4px; border-radius: 0; background: none; padding: 4px 0 4px 14px; max-width: 42em; }
@@ -157,6 +158,13 @@ tb-lanes > * > .tb-mark.tb-mark:not(:first-child)::before { content: ""; positio
 .tb-mark > .tb-words { position: absolute; top: 50%; left: calc(100% + 2px); translate: 0 -50%; background: var(--paper); text-align: left; }
 tb-lanes:not([arrows], [ticks], [now]) .tb-mark > .tb-words { background: none; } /* no line to cover */
 .tb-mark.tb-left > .tb-words { right: calc(100% + 2px); left: auto; text-align: right; }
+/* A bar too narrow for its words keeps its look and the height of one line; the words stand under it. */
+tb-lanes > .tb-low > :not(:first-child) { align-self: start; }
+tb-lanes > * > .tb-under.tb-under:not(:first-child) { position: relative; margin-bottom: var(--below); }
+.tb-under::before { content: "\200b"; }
+.tb-under > .tb-words { position: absolute; top: calc(100% + 4px); left: var(--back, 0); width: max-content; background: var(--under, var(--paper)); font-size: 14px; text-align: left; overflow-wrap: anywhere; }
+tb-lanes:not([ticks], [now]) .tb-under > .tb-words { background: none; }
+:is(.tb-under, .tb-short, .tb-mark) > .tb-words [data-off-bar] { color: var(--off-bar, inherit) !important; }
 .tb-short > .tb-words { display: inline-block; background: var(--paper); margin-left: var(--back, 0); }
 /* Each one stands higher than the one before; its words are on the step. */
 tb-stairs { display: flex; align-items: flex-end; margin: 24px 0; }
@@ -318,6 +326,7 @@ tb-slide.cover small { color: inherit; }
 .tb-pin { scale: var(--pin, 1); position: absolute; min-width: 28px; height: 28px; margin: -14px 0 0 -14px; padding: 0 8px; border: 2px solid var(--paper); border-radius: 14px 14px 14px 3px; background: var(--shu); color: var(--paper); font: inherit; font-weight: 700; font-size: 14px; line-height: 1; cursor: pointer; white-space: nowrap; }
 .tb-pin::after { content: ""; position: absolute; inset: -9px; }
 .tb-pin.answered { background: var(--ai); }
+.tb-pin.old { background: var(--paper); color: var(--ai); border-color: var(--edge); font-weight: 400; } /* read, so that a new answer stands out */
 @media (max-width: 640px) {
   #tb-board { padding: 16px 16px 120px; }
   .row > tb-chart { flex: none; margin-inline: 0; }

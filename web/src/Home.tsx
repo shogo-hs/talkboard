@@ -3,7 +3,8 @@ import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { useEffect, useState } from 'react'
-import { deleteBoard, Failed, follow, listBoards, listTrash, renameBoard, restoreBoard, setFavorite, type Listed, type Trashed } from './api.ts'
+import { countNew, deleteBoard, Failed, follow, listBoards, listTrash, renameBoard, restoreBoard, setFavorite, type Listed, type Trashed } from './api.ts'
+import { BoardId } from './BoardId.tsx'
 import { t } from './words.ts'
 
 /** A list that follows the server. */
@@ -53,6 +54,12 @@ export function Home() {
   const [leaving, setLeaving] = useState<Listed>() // the board the person is asked about
   const star = (b: Listed) => setFavorite(b.slug, !b.favorite).then(({ favorite }) => setBoards((all) => all?.map((x) => (x.slug === b.slug ? { ...x, favorite } : x))), () => setProblem(t.favoriteFailed))
   const [naming, setNaming] = useState<Listed>() // the board the person gives another name
+  const [, redraw] = useState({})
+  useEffect(() => {
+    const sync = () => redraw({}) // a reply was read in another tab
+    addEventListener('storage', sync)
+    return () => removeEventListener('storage', sync)
+  }, [])
   return (
     <main className="home">
       <div className="top"><h1>{t.boards}</h1><Button variant="secondary" size="lg" label={t.trash} href="/?trash" /></div>
@@ -66,11 +73,12 @@ export function Home() {
               <Name>{b.title}</Name>
             </a>
             <Button className="star" variant="ghost" size="lg" isIconOnly icon={<Star />} label={`${t.favorite}: ${b.title}`} aria-pressed={!!b.favorite} clickAction={() => star(b)} />
+            <BoardId slug={b.slug} />
             <div className="about">
               <span className="soft">
                 <span>{t.version(b.versions.length)}</span>
                 <span>{when(b.updated)}</span>
-                {b.answered > 0 ? <b className="ai">{t.answered(b.answered)}</b> : b.open > 0 && <b className="shu">{t.open(b.open)}</b>}
+                {countNew(b) ? <b className="new">{t.news(countNew(b))}</b> : b.open > 0 && <b className={b.replies?.some((x) => !x.done) ? 'read' : 'shu'}>{t.open(b.open)}</b>}
               </span>
               <Button variant="secondary" size="lg" label={t.rename} aria-label={`${t.rename}: ${b.title}`} onClick={() => setNaming(b)} />
               {b.favorite ? <span className="locked">{t.locked}</span> : <Button variant="secondary" size="lg" label={t.remove} aria-label={`${t.remove}: ${b.title}`} onClick={() => setLeaving(b)} />}
