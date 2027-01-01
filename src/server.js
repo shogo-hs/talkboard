@@ -175,7 +175,14 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
         watchers.delete(me)
         return json(res, { error: `Board "${gone}" was deleted, so nobody will comment on it. Stop waiting for it` }, 410)
       }
-      const threads = store.unread(slugs)
+      let threads
+      try {
+        threads = store.unread(slugs)
+      } catch (e) { // a record was damaged meanwhile: that ends this wait, and nobody else's
+        clearTimeout(timer)
+        watchers.delete(me)
+        return fail(res, e)
+      }
       if (threads.length) finish(threads)
     } }
     const timer = setTimeout(() => finish([]), seconds * 1000)
@@ -231,7 +238,7 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
     if (path === '/api/health' && method === 'GET') {
       const renewing = Boolean(renew) && updated()
       if (renewing) res.once('finish', renew)
-      return json(res, { talkboard: 1, version: VERSION, renewing, publicUrl: publicUrl ?? null, elsewhere: server.listening ? elsewhere(server) : [] })
+      return json(res, { talkboard: 1, version: VERSION, renewing, publicUrl: publicUrl ?? null, elsewhere: server.listening ? elsewhere(server) : [], damaged: store.damaged() })
     }
     if (path === '/api/wait' && method === 'GET') return wait(req, res, url)
     if (path === '/api/comments' && method === 'GET') return json(res, { threads: store.look(url.searchParams.getAll('board'), url.searchParams.has('all')) })
@@ -286,13 +293,15 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
     return file(res, join(ROOT, 'dist', 'index.html'), { 'cache-control': 'no-cache', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'referrer-policy': 'no-referrer' })
   }
 
+  function fail(res, e) {
+    if (res.headersSent) return res.destroy()
+    const status = e.status ?? (e instanceof URIError ? 400 : 500)
+    if (status === 500) console.error(e)
+    json(res, { error: status === 500 && !(e instanceof Refused) ? 'The server failed; see its log' : e.message }, status)
+  }
+
   const server = createServer((req, res) => {
-    handle(req, res).catch((e) => {
-      if (res.headersSent) return res.destroy()
-      const status = e.status ?? (e instanceof URIError ? 400 : 500)
-      if (status === 500) console.error(e)
-      json(res, { error: status === 500 ? 'The server failed; see its log' : e.message }, status)
-    })
+    handle(req, res).catch((e) => fail(res, e))
   })
   return { server, store, key }
 }

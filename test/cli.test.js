@@ -474,3 +474,34 @@ test('mistakes are explained in one line', async () => {
     assert.match(err, /^talkboard: .+\n$/, args.join(' '))
   }
 })
+
+test('one damaged record hides no other board, is named with its place, and is left as it is', { timeout: 60000 }, async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'talkboard-damaged-')), own = createTalkboard({ dir: home })
+  await new Promise((r) => own.server.listen(0, '127.0.0.1', r))
+  t.after(() => (own.server.close(), own.server.closeAllConnections(), rmSync(home, { recursive: true, force: true })))
+  const ask = (...args) => new Promise((done) => execFile(process.execPath, [BIN, ...args], { cwd: home, env: { ...env, TALKBOARD_HOME: home, TALKBOARD_URL: `http://127.0.0.1:${own.server.address().port}` } }, (e, out, err) => done({ code: e?.code ?? 0, out, err })))
+  for (const slug of ['orders', 'stock', 'routes', 'library']) own.store.show(slug, { source: `<p id="x">${slug}</p>`, title: slug })
+  const file = join(own.store.dir, 'library', 'board.json'), whole = readFileSync(file, 'utf8')
+  const { threads, ...part } = JSON.parse(whole)
+
+  for (const [how, record] of Object.entries({ empty: '', 'cut off': whole.slice(0, whole.length / 2), 'without its threads': JSON.stringify(part) })) {
+    writeFileSync(file, record)
+    own.store.comment('orders', [{ key: '#x', label: 'x', text: `When it is ${how}?` }])
+
+    const list = await ask('list')
+    assert.deepEqual([list.code, ...list.out.matchAll(/^(\w+) {2}v1/gm)].map((m) => m[1] ?? m), [0, 'orders', 'routes', 'stock'], `${how}: the others are listed`)
+    const comments = await ask('comments'), waited = await ask('wait', '--timeout', '1')
+    for (const { out } of [comments, waited]) assert.match(out, new RegExp(`person: When it is ${how}\\?`))
+    for (const { out } of [list, comments, waited]) assert.match(out, /"library" cannot be read.*boards\/library\/board\.json/, `${how}: somebody hears of it`)
+
+    for (const args of [['comments', 'library'], ['wait', 'library', '--timeout', '1'], ['delete', 'library']]) assert.match((await ask(...args)).err, /"library" cannot be read/, `${how}: ${args[0]}`)
+    writeFileSync(join(home, 'library.html'), '<p>drawn again</p>')
+    assert.match((await ask('show', 'library.html', '--no-look')).err, /"library" cannot be read/)
+    assert.equal(readFileSync(file, 'utf8'), record, `${how}: the file stays for whoever repairs it`)
+  }
+
+  writeFileSync(file, whole)
+  const mended = await ask('list')
+  assert.match(mended.out, /^library {2}v1/m)
+  assert.doesNotMatch(mended.out, /cannot be read/)
+})
