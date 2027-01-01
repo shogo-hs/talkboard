@@ -53,10 +53,34 @@ function* objects(scope) {
   }
 }
 
+const sources = new WeakMap() // what each Mermaid drawing was drawn from
+
+/** Does this piece of an SVG text stand away from the words before it? Letters are also set piece by piece, and Mermaid cuts a long line anywhere where words have no spaces. */
+function apart(piece) {
+  const text = piece.closest('text'), walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT), near = []
+  while (walk.nextNode()) if (walk.currentNode.data.trim()) {
+    if (piece.contains(walk.currentNode)) {
+      near[1] = walk.currentNode
+      break
+    }
+    near[0] = walk.currentNode
+  }
+  if (near.length < 2 || !near[0]) return false
+  const source = sources.get(piece.closest('div.mermaid'))
+  if (source) return !source.includes(near[0].data.match(/\S*$/)[0].slice(-8) + near[1].data.match(/^\S*/)[0].slice(0, 8))
+  const [a, b] = near.map((node) => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    return range.getBoundingClientRect()
+  })
+  const high = Math.min(a.height, b.height)
+  return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < high / 2 || b.left - a.right > high / 5
+}
+
 /** The words of an object as they read, with a space where a line or a cell ends. Keys do not use this: old comments would lose their marks. */
 const wordsOf = (el) => {
   if (!(el instanceof SVGElement)) return el.innerText?.trim() || el.textContent // what is hidden has no innerText
-  return [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.nodeType !== 1 ? '' : n.matches('text, tspan[x], foreignObject') ? ` ${wordsOf(n)} ` : wordsOf(n))).join('')
+  return [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.nodeType !== 1 ? '' : n.matches('text, foreignObject') ? ` ${wordsOf(n)} ` : n.matches('tspan[x]') && apart(n) ? ` ${wordsOf(n)}` : wordsOf(n))).join('')
 }
 
 const labelOf = (el) => {
@@ -304,19 +328,30 @@ async function drawMermaid() {
   })
   probe.remove()
   await fontsFor(blocks) // not before `initialize`: until then Mermaid would start by itself when the page has loaded
-  for (const [i, block] of blocks.entries()) {
-    for (const br of block.querySelectorAll('br')) br.replaceWith('<br/>') // the page made an element of it, Mermaid reads the letters
-    const text = block.textContent
+  const draw = async (i, text) => {
     const holder = document.createElement('div')
     holder.className = 'mermaid'
     try {
       holder.innerHTML = (await window.mermaid.render(`tb-mermaid-${i}`, text)).svg
+      sources.set(holder, text)
     } catch (e) {
       holder.className = 'tb-error'
       holder.textContent = `Mermaid: ${e.message}`
-      problem('mermaid', `Mermaid block ${i + 1} does not parse: ${e.message}`, 'error')
       document.getElementById(`dez-mermaid-${i}`)?.remove()
     }
+    return holder
+  }
+  const keys = (holder) => [...objects(holder)].map(([key]) => key).join('\n')
+  for (const [i, block] of blocks.entries()) {
+    let holder = await draw(i, block.textContent)
+    const breaks = block.querySelectorAll('br') // the page made elements of them, Mermaid reads the letters
+    if (breaks.length) {
+      for (const br of breaks) br.replaceWith('<br/>')
+      const broken = await draw(i, block.textContent)
+      // Some places in Mermaid take no <br/>, and some make a name of it: there the lines stay joined, or the drawing or the marks of old comments would be lost.
+      if (broken.matches('.mermaid') && (holder.matches('.tb-error') || keys(broken) === keys(holder))) holder = broken
+    }
+    if (holder.matches('.tb-error')) problem('mermaid', `Mermaid block ${i + 1} does not parse: ${holder.textContent.replace('Mermaid: ', '')}`, 'error')
     block.replaceWith(holder)
   }
 }

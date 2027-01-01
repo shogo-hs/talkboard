@@ -139,6 +139,35 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the name of what was
   await page.close()
 })
 
+test('a break costs Mermaid neither the drawing nor a key, and a line cut by itself reads as one', { timeout: 60000 }, async () => {
+  const long = '図書館で借りた本を返却するときの手続きの流れを説明する'
+  const svg = (id, words) => `<svg viewBox="0 0 400 60" width="400"><g id="${id}"><text y="20">${words}</text></g></svg>`
+  // What is drawn, and [key, name] of what can be pointed at. The first five take no break, or make a name of it: there the words stay joined.
+  const cases = [
+    ['erDiagram\n A ||--o{ B : has<br/>many', ['~hasmany', 'hasmany']],
+    ['quadrantChart\n x-axis Low<br/>reach --> High\n Camp: [0.3, 0.6]', ['~Lowreach', 'Lowreach']],
+    ['requirementDiagram\n requirement r1 {\n id: 1\n text: must<br/>work\n risk: high\n verifymethod: test\n }', ['#r1', '<<Requirement>> r1 ID: 1 Text: mustwork…']],
+    ['mindmap\n root((books))\n  c<br/>d', ['#cd', 'cd']],
+    ['gitGraph\n commit id: "a<br/>b"', ['~ab', 'ab']],
+    ['erDiagram\n A ||--o{ B : "has<br/>many"', ['~hasmany', 'has many']],
+    ['sequenceDiagram\n participant A as Loan<br/>desk\n A->>A: ok', ['#A', 'Loan desk']],
+    [`flowchart LR\n a[${long}]`, ['#a', long]],
+    [`flowchart LR\n a[返却<br/>${long}]`, ['#a', `返却 ${long}`]],
+    ['flowchart LR\n a[The desk takes every book back]', ['#a', 'The desk takes every book back']],
+  ].map(([source, name]) => [`<pre class="mermaid">${source}</pre>`, name])
+  cases.push([svg('kern', '<tspan x="10">Par</tspan><tspan x="34">cel</tspan>'), ['#kern', 'Parcel']], [svg('lines', '<tspan x="10">Van</tspan><tspan x="10" dy="20">leaves</tspan>'), ['#lines', 'Van leaves']])
+  const page = await browser.newPage(SCREENS.pc)
+  for (const [i, [source, [key, label]]] of cases.entries()) {
+    talkboard.store.show(`break-${i}`, { source: `<h1>A library</h1>${source}` })
+    await page.goto(`${base}/break-${i}`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+    const { problems, objects } = await page.frames()[1].evaluate(() => globalThis.talkboardCheck())
+    assert.deepEqual(problems.filter((p) => p.kind === 'mermaid'), [], source)
+    assert.equal(objects.find((o) => o.key === key)?.label, label, source)
+  }
+  await page.close()
+})
+
 test('an answer that also resolves the thread stays until the person has read it, and a thread the person resolves folds away', { timeout: 60000 }, async () => {
   const slug = 'answered', { store } = talkboard
   store.show(slug, { source: '<h1>Library</h1><div class="row"><div class="box" id="desk">Desk</div><div class="box" id="shelf">Shelf</div></div>', title: 'Library' })
