@@ -200,7 +200,7 @@ const wordsOf = (source) => new Set([...new Intl.Segmenter(undefined, { granular
 /**
  * What to do when this board was published over one of somebody else: every project on a machine shares one list, and agents like to call a board "architecture".
  * Measured: boards of two projects share up to two fifths of the words of the shorter one, and one board drawn again more than half. Boards about related things can share as much, and then nothing is said. Nor is it when this very drawing was here before: that is somebody putting a board back.
- * `was` is the board as it stood before, with the name that the list showed.
+ * `was` is the board as it stood before, with the name that the list showed. That name alone could mislead: one given by a person stays when other work is drawn over it, so the drawing's own title comes first.
  */
 async function drawnOver({ slug, versions }, source, was) {
   const earlier = versions.slice(0, -1).reverse(), now = wordsOf(source)
@@ -208,9 +208,9 @@ async function drawnOver({ slug, versions }, source, was) {
   if (!earlier.length) return []
   const [{ n }] = earlier, old = await sourceOf(earlier[0]), before = wordsOf(old), least = Math.min(before.size, now.size)
   if (least < 12 || now.intersection(before).size / least > 0.5) return [] // too few words to tell, or the same board
-  for (const version of earlier.slice(1)) if (await sourceOf(version) === source) return []
-  const title = (was?.versions.at(-1).n === n && was.title) || titleOf(old) || slug
-  return [`note: this may have replaced another board. Until now "${slug}" showed "${title}" (v${n}), which has few words in common with yours. If yours is that board drawn anew, go on. If not, it belongs to other work, and so do its comments: answer none of them. Before you give out the address or wait, publish yours under a name of its own, such as --board <project>-${slug}, and put the other one back: talkboard source ${slug} ${n} > ${slug}-v${n}.html, then talkboard show ${slug}-v${n}.html --board ${slug}`]
+  for (const version of earlier.slice(1)) if (await sourceOf(version) === source.replace(/^\uFEFF/, '')) return [] // `call` reads without that mark, a file may have it
+  const own = titleOf(old) || slug, listed = was?.versions.at(-1).n === n ? was.title : own // the same file shown once more: by now the list names that one
+  return [`note: this may have replaced another board. Until now "${slug}" showed "${own}" (v${n}${listed === own ? '' : `, "${listed}" in the list`}), which has few words in common with yours. If yours is that board drawn anew, go on. If not, it belongs to other work, and so do its comments: answer none of them. Before you give out the address or wait, publish yours under a name of its own, such as --board <project>-${slug}, and put the other one back: talkboard source ${slug} ${n} > ${slug}-v${n}.html, then talkboard show ${slug}-v${n}.html --board ${slug}`]
 }
 
 function load(file) {
