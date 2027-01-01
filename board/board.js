@@ -1057,6 +1057,13 @@ function mendTaps() {
   }, true)
 }
 
+/** The drawing as it stands, for a file that has to show something where no scripts run. */
+function still() {
+  const copy = root.cloneNode(true)
+  copy.querySelectorAll('script, #tb-marks').forEach((el) => el.remove())
+  return copy.outerHTML
+}
+
 function listen() {
   document.body.classList.add('tb-live')
   mendTaps()
@@ -1075,6 +1082,7 @@ function listen() {
     if (source !== parent || m?.tb !== 1) return
     if (m.type === 'state') Object.assign(state, m.state)
     if (m.type === 'scroll') return scrollTo(0, m.y)
+    if (m.type === 'still') return tell({ type: 'still', html: still() })
     root.querySelector('.tb-hover')?.classList.remove('tb-hover')
     if (m.type === 'reveal') byKey().get(m.key)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     paint()
@@ -1105,7 +1113,7 @@ drawIcons()
 drawPics()
 drawSchedule()
 await drawMermaid()
-await fontsFor([...root.querySelectorAll('tb-chart')])
+await fontsFor([...root.querySelectorAll('tb-chart, tb-link')]) // arrows measure their words as well
 keepReadable()
 void root.offsetWidth // words ask for their fonts when they are laid out
 await document.fonts.ready
@@ -1118,6 +1126,7 @@ if (document.fonts.status === 'loading') { // charts add words of their own
 }
 state.changed = changedKeys()
 globalThis.talkboardCheck = check
+globalThis.talkboardStill = still
 if (parent !== window) {
   listen()
   tell({ type: 'ready', keys: [...byKey().keys()], changed: state.changed, title: clean(root.querySelector('h1')?.textContent) })
