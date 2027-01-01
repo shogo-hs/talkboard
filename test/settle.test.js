@@ -338,6 +338,39 @@ test('the name of a lane does not touch the work beside it, and takes no more ro
   }
 })
 
+test('long words go under the chevrons of a slide only where the schedule then still fits', { timeout: 60000 }, async () => {
+  const lanes = (count) => Array.from({ length: count }, (_, i) => `<div><b>Team ${i + 1}</b>${work(0, 2, 'requirements')}${work(2, 4, 'documentation 1')}${work(4, 6, 'implementation')}${work(6, 8, 'review')}</div>`).join('')
+  const slide = (count) => `<tb-slide><h2>Move</h2><tb-lanes arrows ticks="Apr(1w 2w 3w 4w) May(1w 2w 3w 4w) Jun(1w 2w 3w 4w)">${lanes(count)}</tb-lanes><tb-band>Ready in June</tb-band><small>An example</small></tb-slide>`
+  const under = {}
+  for (const count of [2, 4]) {
+    const page = await open(`chevrons-${count}`, slide(count), { viewport: { width: 1000, height: 700 } })
+    assert.deepEqual(await problems(page), [], `${count} lanes`)
+    const [band, source] = [await box(page, 'tb-band'), await box(page, 'tb-slide > small')]
+    assert.equal(band.bottom <= source.top, true, `the band of ${count} lanes ends at ${band.bottom}, the source starts at ${source.top}`)
+    under[count] = await page.locator('.tb-short').count()
+    await page.close()
+  }
+  assert.deepEqual(under, { 2: 6, 4: 0 })
+})
+
+test('only the words of a name count as near the work, and they keep their distance in the wider column', { timeout: 60000 }, async () => {
+  const plan = (id, ...names) => `<section><tb-lanes id="${id}" arrows ticks="Apr May Jun">${names.map((name) => `<div>${name}${work(0, 1, 'asks')}</div>`).join('')}</tb-lanes></section>`
+  const page = await open('name-parts', `<h1>Move</h1>${plan('pic', '<b pic="person">Shop</b>', '<b>Van</b>')}${plan('block', '<div><div>Shop</div><small style="display: block">north</small></div>')}${plan('wraps', '<b>営業チームの担当者</b>', '<b>Web担当者たち</b>')}`)
+  const found = await page.evaluate(() => Object.fromEntries(['pic', 'block', 'wraps'].map((id) => {
+    const names = [...document.querySelectorAll(`#${id} > :not(.tb-ticks) > :first-child`)]
+    const gaps = names.map((name) => {
+      const words = document.createRange()
+      words.selectNodeContents([...name.childNodes].findLast((n) => n.nodeType === 3) ?? name)
+      return name.nextElementSibling.getBoundingClientRect().left - Math.max(...[...words.getClientRects()].map((r) => r.right))
+    })
+    return [id, { column: names[0].offsetWidth, near: gaps.some((gap) => gap < 6) }]
+  })))
+  assert.equal(found.pic.column, 72)
+  assert.equal(found.block.column, 72)
+  assert.equal(found.wraps.near, false, 'a name that wraps stays clear of the work')
+  await page.close()
+})
+
 test('two schedules under each other keep one axis when a name in one of them is long', { timeout: 60000 }, async () => {
   const plan = (id, name) => `<tb-lanes id="${id}" arrows ticks="Apr May Jun"><div><b>${name}</b>${work(0, 2, 'by van')}</div></tb-lanes>`
   const page = await open('one-axis', `<h1>Move</h1><h2>Now</h2>${plan('now', 'Packing')}<h2>Later</h2>${plan('later', 'Transportation')}`)

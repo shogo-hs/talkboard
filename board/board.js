@@ -274,14 +274,20 @@ function overSource(slide) {
   return source ? Math.max(0, ...[...slide.children].filter((el) => el !== source && !el.matches('tb-band[side]')).map((el) => at(el).bottom - at(source).top)) : 0
 }
 
-/** Puts the words of crushed bars under them; gives a function that finds the lanes which then no longer fit where they stand. */
-function wordsUnder(stay) {
-  const found = [...root.querySelectorAll('tb-lanes:not([arrows])')].filter((lanes) => !stay.includes(lanes)).map((lanes) => [lanes, crushedBars(lanes)]).filter(([, bars]) => bars.length)
-  const over = ([lanes]) => {
+/** Gives a function that finds which of the lanes no longer fit where they stand, as they did when this was asked. */
+function outgrown(all) {
+  const over = (lanes) => {
     const place = lanes.closest('tb-slide') ?? root
     return [overSource(place), ...[place, ...place.querySelectorAll(HTML)].map((el) => (el.clientHeight && !el.closest('tb-lanes') ? Math.max(0, el.scrollHeight - el.clientHeight) : 0))]
   }
-  const before = found.map(over)
+  const before = all.map(over)
+  return () => all.filter((lanes, i) => over(lanes).some((x, j) => x > before[i][j] + 2))
+}
+
+/** Puts the words of crushed bars under them; gives a function that finds the lanes which then no longer fit where they stand. */
+function wordsUnder(stay) {
+  const found = [...root.querySelectorAll('tb-lanes:not([arrows])')].filter((lanes) => !stay.includes(lanes)).map((lanes) => [lanes, crushedBars(lanes)]).filter(([, bars]) => bars.length)
+  const tooHigh = outgrown(found.map(([lanes]) => lanes))
   for (const [, bars] of found) for (const el of bars) {
     const words = document.createElement('span'), { color } = getComputedStyle(el.parentElement)
     words.className = 'tb-words'
@@ -297,12 +303,13 @@ function wordsUnder(stay) {
     el.classList.add('tb-under')
     el.parentElement.classList.add('tb-low')
   }
-  return () => found.filter((one, i) => over(one).some((x, j) => x > before[i][j] + 2)).map(([lanes]) => lanes)
+  return tooHigh
 }
 
 /** The words of a chevron that is too short for them stand under it, never past the edge; what would touch goes one row down. */
-function fitWords(stay = []) {
+function fitWords(stay = [], whole = []) {
   wordsBack()
+  const cut = new Set() // the lanes with a chevron that a word runs out of
   const width = (el) => el.getBoundingClientRect().width
   for (const row of root.querySelectorAll('.tb-ticks')) {
     // Weeks too narrow for "1w" show "1", or nothing.
@@ -368,7 +375,9 @@ function fitWords(stay = []) {
         const room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), wide = width(words)
         el.style.whiteSpace = ''
         // In two lines they fit only if each word does: what runs past the tip is paper on paper.
-        const short = wide > room && !(room >= 48 && wide <= room * 1.8 && width(words) <= room + 6)
+        const lanes = lane.parentElement, twoLines = room >= 48 && wide <= room * 1.8, runsOut = wide > room && twoLines && width(words) > room + 6
+        if (runsOut && !stay.includes(lanes)) cut.add(lanes)
+        const short = wide > room && (!twoLines || (runsOut && whole.includes(lanes)))
         el.classList.toggle('tb-short', short)
         // Past the edge, words break into two lines if that is enough, or else move left.
         const past = short && width(words) > edge - left
@@ -384,16 +393,25 @@ function fitWords(stay = []) {
     }
   }
   const high = tooHigh()
-  if (high.length) fitWords([...stay, ...high])
+  if (high.length) return fitWords([...stay, ...high], whole)
+  // Words under chevrons make the lanes higher, so they go there only where that fits.
+  const more = [...cut].filter((lanes) => !whole.includes(lanes))
+  if (!more.length) return
+  const tooMuch = outgrown(more)
+  fitWords(stay, [...whole, ...more])
+  const back = tooMuch()
+  if (back.length) fitWords([...stay, ...back], [...whole, ...more].filter((lanes) => !back.includes(lanes)))
 }
 
-/** How wide the column of a lane must be for its name: nothing if it has enough, that is, if no word sticks out of it and none touches the work beside it. */
-function nameNeeds(name) {
-  const words = document.createRange(), edge = at(name).right
-  words.selectNodeContents(name)
-  const lines = [...words.getClientRects()], right = Math.max(...lines.map((r) => r.right))
-  const touches = [...name.parentElement.children].slice(1).map(at).some((b) => lines.some((r) => b.right > r.right && b.left < r.right + 3 && b.top < r.bottom - 4 && b.bottom > r.top + 4))
-  return name.scrollWidth > name.clientWidth + 2 ? name.scrollWidth + 8 : touches ? Math.ceil(right - edge) + name.offsetWidth + 8 : 0
+/** How far the words of a name reach past the edge of their column, if they come within 3px of the work beside them. */
+function touchesWork(name) {
+  const lines = [], words = document.createRange(), walk = document.createTreeWalker(name, NodeFilter.SHOW_TEXT)
+  while (walk.nextNode()) {
+    words.selectNodeContents(walk.currentNode)
+    lines.push(...[...words.getClientRects()].filter((r) => r.width > 0))
+  }
+  const work = [...name.parentElement.children].slice(1).map(at)
+  return lines.some((r) => work.some((b) => b.right > r.right && b.left < r.right + 3 && b.top < r.bottom - 4 && b.bottom > r.top + 4)) && Math.max(0, Math.ceil(Math.max(...lines.map((r) => r.right)) - at(name).right))
 }
 
 /** A name with a word too long for its column ran on under the work. The column becomes as wide as that word, up to 40% of the lanes, and the same for all lanes in one place, so that their axes stay in line. */
@@ -401,7 +419,8 @@ function fitNames() {
   const free = [...root.querySelectorAll('tb-lanes')].filter((lanes) => seen(lanes) && !getComputedStyle(lanes).getPropertyValue('--name'))
   for (const place of new Set(free.map((lanes) => lanes.parentElement))) {
     const all = free.filter((lanes) => lanes.parentElement === place), names = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now) > :first-child')])
-    const long = names.map(nameNeeds).filter(Boolean)
+    const long = names.filter((el) => el.scrollWidth > el.clientWidth + 2).map((el) => el.scrollWidth + 8), hidden = long.length > 0
+    if (!hidden) long.push(...names.map((el) => [el, touchesWork(el)]).filter(([, past]) => past !== false).map(([el, past]) => el.offsetWidth + past + 8))
     if (!long.length) continue
     const from = undo.length, spilled = spills(root), most = Math.min(...all.map((lanes) => lanes.clientWidth)) * 0.4
     const cells = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-now) > :not(:first-child, .tb-fine)')])
@@ -413,11 +432,15 @@ function fitNames() {
       const over = words.width && at(name).bottom > words.top ? Math.max(0, at(name).left + name.scrollWidth - words.left) : 0
       return over + (el.matches('.tb-mark') ? words.height : 0) // more lines than before are worse too
     })]
-    const before = past()
+    const before = past(), tooHigh = outgrown(all)
     for (const lanes of all) put(lanes, '--name', `${Math.min(Math.max(...long), most)}px`)
     fitWords()
-    // Not at the cost of the work, the months or what stands around the lanes.
-    if (past().every((x, i) => x <= before[i] + 0.5) && !spilled().some((el) => !el.closest('tb-lanes'))) continue
+    // In a wider column a name breaks elsewhere and may come as near to the work again.
+    const near = names.filter((name) => touchesWork(name) !== false)
+    for (const name of near) put(name, 'padding-right', '8px')
+    if (near.length) fitWords()
+    // Not at the cost of the work, the months or what stands around the lanes. Only a name that is hidden may make a slide fuller.
+    if (past().every((x, i) => x <= before[i] + 0.5) && !spilled().some((el) => !el.closest('tb-lanes')) && (hidden || !tooHigh().length)) continue
     backTo(from)
     fitWords()
   }
