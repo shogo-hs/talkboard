@@ -569,6 +569,26 @@ test('the check names work that cannot be drawn where its numbers say, and is qu
   await page.close()
 })
 
+test('the check names work with its own grid-column in a lane with a fraction, and only there', { timeout: 60000 }, async () => {
+  const lane = (to, style) => `<h1>Plan</h1><tb-lanes style="--span: 12"><div><b>Till</b><span style="--from: 0; --to: ${to}">old till</span><span id="new" style="${style}">new till</span></div></tb-lanes>`
+  const page = await browser.newPage({ ...SCREENS.pc })
+  const drawn = async (slug, source) => {
+    talkboard.store.show(slug, { source, title: 'Plan' })
+    await page.goto(`${base}/frame/${slug}/1`)
+    await page.waitForSelector('html[data-ready]', { state: 'attached' })
+    return page.evaluate(() => {
+      const { left, width } = document.querySelector('tb-lanes').getBoundingClientRect(), r = document.getElementById('new').getBoundingClientRect(), week = (x) => Math.round(((x - left - 72) / (width - 72)) * 120) / 10 // 72px: the name, 4.5em
+      return { weeks: [week(r.left), week(r.right)], problems: globalThis.talkboardCheck().problems.map((p) => p.message) }
+    })
+  }
+  assert.deepEqual(await drawn('own-whole', lane(2, 'grid-column: 6 / 9')), { weeks: [4, 7], problems: [] })
+  const { problems } = await drawn('own-fraction', lane(2.5, 'grid-column: 6 / 9'))
+  assert.equal(problems.length, 1, `gives ${JSON.stringify(problems)}`)
+  assert.match(problems[0], /"new till" has its own grid-column.* Write --from and --to instead/)
+  assert.deepEqual(await drawn('own-mended', lane(2.5, '--from: 4; --to: 7')), { weeks: [4, 7], problems: [] })
+  await page.close()
+})
+
 test('slides keep their layout on every screen, and can be pointed at', { timeout: 60000 }, async () => {
   const slide = (id, name, inside) => `<tb-slide id="${id}" ${name ? `name="${name}"` : ''}><h2>Less is built twice</h2>${inside}</tb-slide>`
   const source = slide('a', 'A  a scene', '<div class="row"><div id="late" pic="woman angry"><strong>late</strong></div><div id="early" pic="woman point"><strong>early</strong></div></div>') + slide('b', '', '<div><div class="box" style="height: 520px">too much</div></div>') + slide('c', '', '<div><div style="width: 900px">wide</div></div>')
