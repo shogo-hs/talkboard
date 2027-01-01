@@ -2,7 +2,7 @@
 // For CI only. It installs the package for real, writes the skill into the home folder, and stops every talkboard server of this user.
 import assert from 'node:assert/strict'
 import { execFileSync, execSync } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, renameSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -49,4 +49,6 @@ const stopped = async () => {
 }
 await stopped()
 assert.match(run('talkboard comments checkout --all'), /person: Who pays – 誰\?\n {2}agent: The customer, 客\./, 'the next command starts it again, with the board and its comments')
+renameSync(cwd, `${cwd}-done`) // Windows refuses this while the server runs in the folder
+renameSync(`${cwd}-done`, cwd)
 await stopped()

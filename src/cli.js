@@ -90,6 +90,13 @@ function startServer() {
   closeSync(out)
 }
 
+/** Leaves the folder of the command that started this server: a folder that a process runs in cannot be removed on Windows, and its drive cannot be unmounted. */
+function leaveFolder() {
+  process.env.TALKBOARD_HOME = resolve(home()) // both may be relative to the folder that is left
+  if (process.env.TALKBOARD_BROWSER) process.env.TALKBOARD_BROWSER = resolve(process.env.TALKBOARD_BROWSER)
+  process.chdir(home())
+}
+
 /** What the server says about itself. Waits for one that is being replaced, and starts a local one when none is running. A server given by TALKBOARD_URL is never started. */
 async function ready() {
   const { base, remote } = target()
@@ -345,6 +352,7 @@ const commands = {
     const host = o.host ?? '127.0.0.1', port = Number(o.port ?? PORT), publicUrl = o['public-url']
     if (publicUrl && !URL.canParse(publicUrl)) throw new Stop('--public-url takes a full address such as https://talkboard.example.com')
     if (o['no-key'] && !publicUrl) throw new Stop('--no-key only applies to --public-url')
+    if (how === 'background') leaveFolder()
     const renew = () => {
       if (!server.listening) return // two commands may ask at once
       server.close(() => (startServer(), process.exit(0)))
