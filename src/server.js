@@ -217,6 +217,8 @@ export function createTalkboard({ dir, publicUrl, open = false, renew }) {
       res.writeHead(303, { location: encodeURI(path) + url.search, 'set-cookie': `talkboard=${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secure ? '; Secure' : ''}`, 'referrer-policy': 'no-referrer' })
       return res.end()
     }
+    // Reading has effects too: waiting for comments marks them as read. Commands send no such header, a typed address sends `none`.
+    if (path.startsWith('/api/') && !['same-origin', 'none', undefined].includes(req.headers['sec-fetch-site'])) throw new Refused(403, 'Requests from other sites are refused')
     if (method !== 'GET') {
       const origin = req.headers.origin
       if (origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.host)) throw new Refused(403, 'Requests from other sites are refused')

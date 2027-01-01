@@ -198,7 +198,7 @@ An agent on another machine can use the same server with `TALKBOARD_URL='https:/
 ## What runs, and where your data stays
 
 - Scripts on a board do not run. Boards are shown in a sandboxed frame that cannot reach the network.
-- Requests from anywhere but this machine need the key. Writes from other sites are refused.
+- Requests from anywhere but this machine need the key. Other sites cannot call the API, neither to write nor to read.
 - Boards and comments are plain files in `~/.local/share/talkboard` (change it with `TALKBOARD_HOME`). Nothing is sent anywhere.
 - To give a board another name, press "Rename" in the list or run `talkboard rename <board> "new name"`. The name stays when the agent draws the board again, and the address does not change.
 - The star on a board in the list makes it a favorite. A favorite cannot be deleted, by you or by an agent, until you take the star off.
