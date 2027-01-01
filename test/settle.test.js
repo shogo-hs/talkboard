@@ -689,6 +689,34 @@ test('words that were measured before their typeface came are measured again', {
   await page.close()
 })
 
+test('slides drawn before their frame had its size look the same as slides that were opened at once', { timeout: 60000 }, async () => {
+  talkboard.store.show('unplaced', { source: `<tb-slide name="A draft with a name so long that it needs two lines over the slide, and then some more words"><h2>Rain</h2><div class="row"><div class="box" id="dry">Dry: 1 day</div><div class="box" id="wet">Rain: 2 days</div></div><tb-link from="dry" to="wet">becomes</tb-link>
+<div class="row"><div pic="person" id="Ana">Ana</div><div pic="person" id="Ben">Ben</div></div><tb-link from="Ana" to="Ben" carry="letter"></tb-link></tb-slide>
+<tb-slide><h2>Van</h2><pre class="mermaid">flowchart LR\n  a[Van] --> b[Door]</pre></tb-slide>`, title: 'unplaced' })
+  for (const screen of Object.values(SCREENS)) {
+    const looks = []
+    for (const first of ['', 'width: 0 !important; height: 0 !important', 'width: 300px !important']) {
+      const page = await browser.newPage(screen)
+      await page.addInitScript((css) => {
+        if (window !== top) return
+        const sheet = new CSSStyleSheet()
+        sheet.replaceSync(`iframe { ${css} }`)
+        document.adoptedStyleSheets = [sheet]
+      }, first)
+      await page.goto(`${base}/unplaced`)
+      const frame = await (await page.waitForSelector('iframe', { state: 'attached' })).contentFrame()
+      await frame.waitForSelector('html[data-ready]', { state: 'attached' })
+      await page.evaluate(() => (document.adoptedStyleSheets = []))
+      await page.waitForTimeout(500)
+      looks.push(await frame.evaluate(() => [...document.querySelectorAll('#tb-board *')].map((el) => [el.tagName, el.id, ...Object.values(el.getBoundingClientRect().toJSON()).map(Math.round)].join(' '))))
+      await page.close()
+    }
+    assert.ok(looks[0].length > 30)
+    assert.deepEqual(looks[1], looks[0], 'no size at first')
+    assert.deepEqual(looks[2], looks[0], 'narrow at first')
+  }
+})
+
 test('a schedule looks the same after the window was narrower as it does when it is opened', { timeout: 60000 }, async () => {
 const words = ['take it all back', 'bring back the rest', 'bring back what is left', 'bring back what was not used']
   const source = `<h1>Move</h1><tb-lanes arrows ticks="Apr May Jun">${words.map((w) => `<div><b>Shop</b>${work(2, 3, w)}</div>`).join('')}</tb-lanes>`

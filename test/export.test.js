@@ -53,6 +53,15 @@ const BOARD = `<h1>A parcel finds nobody at home</h1>
 <pre class="mermaid">flowchart LR\n  a[Van] --> b[Door]</pre>`
 const SLIDES = '<title>Late parcels</title><tb-slide id="rain"><h2>On rainy days a parcel takes twice as long</h2><div class="row"><div class="box" id="dry">Dry: 1 day</div><div class="box" id="wet">Rain: 2 days</div></div><tb-link from="dry" to="wet">becomes</tb-link></tb-slide>'
 
+/** Paints all of a drawing anew. Where the browser painted it bit by bit as it loaded, a rounded corner can differ by 1 in 255 from one that was painted at once. */
+const repaint = async () => {
+  const { style } = document.documentElement, frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  style.visibility = 'hidden'
+  await frames()
+  style.visibility = ''
+  await frames()
+}
+
 test('an exported file looks the same as the page, on a pc and on a phone', { timeout: 180000 }, async () => {
   for (const [slug, source] of Object.entries({ parcel: BOARD, rain: SLIDES })) {
     const { html } = await exported(slug, source)
@@ -65,6 +74,7 @@ test('an exported file looks the same as the page, on a pc and on a phone', { ti
       let same = false
       for (let i = 0; i < 10 && !same; i++) { // the page settles for a moment after it is ready
         await file.waitForTimeout(300)
+        for (const p of [page, file]) await p.frames()[1].evaluate(repaint)
         same = (await stage.screenshot({ animations: 'disabled' })).equals(await file.screenshot({ animations: 'disabled' }))
       }
       assert.ok(same, `${slug} on a ${name}, ${colorScheme}`)
