@@ -47,7 +47,7 @@ export function Export({ slug, n, slides }: { slug: string; n: number; slides: b
       <DropdownMenu button={{ size: 'lg', variant: 'ghost', label: t.export }} hasChevron={false} alignment="end" menuWidth={180}
         items={(['pdf', 'html'] as const).map((k) => ({ id: k, label: k === 'pdf' ? t.exportPdf : t.exportHtml, onClick: () => (setKind(k), setOpen(true)) }))} />
       <AlertDialog isOpen={open} onOpenChange={setOpen} title={kind === 'pdf' ? t.exportPdfAsk : t.exportAsk} cancelLabel={t.cancel} actionVariant="primary"
-        description={failed ?? [kind === 'pdf' ? t.exportPdfNote(slides) : t.exportNote, made && t.exportSize(made.file.size), made?.kept && t.exportKept(made.kept)].filter(Boolean).join(' ')}
+        description={failed ?? [kind === 'pdf' ? t.exportPdfNote(slides) : t.exportNote, making && kind === 'pdf' && t.exportPdfMaking, made && t.exportSize(made.file.size), made?.kept && t.exportKept(made.kept)].filter(Boolean).join(' ')}
         actionLabel={failed ? t.again : t.exportYes} isActionLoading={making} onAction={failed ? () => setFailed(undefined) : save} />
       {/* Drawn once more at the width of a phone: what the file shows where no scripts run. In view, or browsers let it wait. */}
       {making && kind === 'html' && <iframe ref={frame} src={`/frame/${encodeURIComponent(slug)}/${n}?still`} sandbox="allow-scripts" title={t.export} className="still" style={{ width: slides ? 1000 : 390 }} aria-hidden tabIndex={-1} />}

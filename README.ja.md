@@ -207,7 +207,7 @@ talkboard serve --public-url https://<マシンの名前>.<tailnet>.ts.net:8456
 
 図の画面の右上の「Export」を押して、PDF か Web ページ（HTML）を選びます。エージェントに頼んでも、どちらも作れます。
 
-**PDF**（`talkboard export checkout checkout.pdf`）: スライドは 1 枚が 1 ページ（13.33 × 7.5 インチ）になり、スライドでない図は、PC の幅で描いた長い 1 ページになります。見た目は画面と同じで、文字は選べ、拡大しても線はぼけません。スライドの案の名前と、スライドの外に書いたものは入りません。作るには、talkboard を動かしているマシンに Chrome か Chromium が要ります。
+**PDF**（`talkboard export checkout checkout.pdf`）: スライドは 1 枚が 1 ページ（13.33 × 7.5 インチ）になり、スライドでない図は、PC の幅で描いた長い 1 ページになります（横にスクロールする所があれば、全部見える幅まで広げます）。見た目は画面と同じで、文字は選べ、拡大しても線はぼけません。スライドの案の名前と、スライドの外に書いたものは入りません。作るには、talkboard を動かしているマシンに Chrome か Chromium が要ります。
 
 **Web ページ**（`talkboard export checkout`）: HTML ファイルが 1 つできます。大きさはたいてい 1〜7 MB です。受け取った人は、talkboard もネットワークも無しで、PC でもスマホでもブラウザで開けます。見た目は talkboard の画面と同じです。文字は選べますが、コメントは付けられません。
 

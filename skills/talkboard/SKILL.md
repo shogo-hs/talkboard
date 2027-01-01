@@ -391,7 +391,7 @@ A whiteboard is wiped when it is done with. Once the design is settled, ask whet
 
 When the person wants to give a board to somebody who has no talkboard, `talkboard export <board>` writes one HTML file that opens in any browser without a network, or they press "Export" on the page. Comments are not in it, but everything on the board is, and so are words that only its source has (hidden with CSS, `/* … */` in CSS, `%%` in Mermaid): take out what should not go along, say so, pass on every `note:` it prints, and leave sending the file to the person.
 
-When they want a PDF, most often of slides, name the file so: `talkboard export <board> <board>.pdf`. Every slide becomes a page of 13.33 × 7.5 inches; the names of drafts and whatever stands outside the slides are not in it. Any other board becomes one page as long as the board, drawn as on a PC. Words can be selected, and nothing blurs when it is enlarged. The server draws it, so Chrome or Chromium has to be there.
+When they want a PDF, most often of slides, name the file so: `talkboard export <board> <board>.pdf`. Every slide becomes a page of 13.33 × 7.5 inches; the names of drafts and whatever stands outside the slides are not in it. Any other board becomes one page as long as the board, drawn as on a PC, and wider where the person would have to scroll sideways. Words can be selected, and nothing blurs when it is enlarged. The server draws it, so Chrome or Chromium has to be there.
 
 Start a new session on an old board with `talkboard source` and `talkboard comments`, so you redraw what is there instead of starting over.
 

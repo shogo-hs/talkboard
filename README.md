@@ -207,7 +207,7 @@ An agent on another machine can use the same server with `TALKBOARD_URL='https:/
 
 Press "Export" at the top right of a board and choose between a PDF and a web page, or ask your agent for either.
 
-**PDF** (`talkboard export checkout checkout.pdf`): each slide is a page of 13.33 × 7.5 inches, and a board without slides is one long page, drawn as on a PC. It looks as it does on your screen; words can be selected, and lines stay sharp when you zoom in. Names of drafts and anything outside the slides are left out. The machine where talkboard runs needs Chrome or Chromium for it.
+**PDF** (`talkboard export checkout checkout.pdf`): each slide is a page of 13.33 × 7.5 inches, and a board without slides is one long page, drawn as on a PC, and wider where you would have to scroll sideways. It looks as it does on your screen; words can be selected, and lines stay sharp when you zoom in. Names of drafts and anything outside the slides are left out. The machine where talkboard runs needs Chrome or Chromium for it.
 
 **Web page** (`talkboard export checkout`): you get one HTML file, mostly of 1 to 7 MB. It opens in a browser without talkboard and without a network, on a PC or a phone, and looks as it does on your screen. Words can be selected; comments cannot be left.
 

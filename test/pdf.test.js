@@ -51,6 +51,26 @@ test('a board without slides is one page, however long', { timeout: 60000 }, asy
   assert.ok(Number(long[0].split('x')[1]) <= 14400, long[0])
 })
 
+test('what is around the slides, and the word for a slide in a comment, change no page', { timeout: 60000 }, async () => {
+  const two = '<tb-slide><h2>One</h2></tb-slide><svg width="300" height="300"></svg><tb-slide><h2>Two</h2></tb-slide>'
+  for (const [name, source] of Object.entries({ wrapped: `<main style="padding: 40px"><section>${two}</section><p>Outside</p></main>`, first: `<svg width="0" height="0"><defs></defs></svg>${two}`, paper: `<style>@page { size: A4; margin: 2cm }</style>${two}` })) assert.deepEqual(pages(await printed(name, source)), ['960x540', '960x540'], name)
+  const words = await printed('words', '<h1>No slides</h1><!-- <tb-slide> would fit here --><p title="<tb-slide>">Words</p>')
+  assert.match(pages(words)[0], /^960x[1-3]\d\d$/)
+  assert.match(words, /\/FontFile2/, 'the words are in it')
+})
+
+test('a board without slides stays one page that shows all of it', { timeout: 60000 }, async () => {
+  const size = async (name, source) => {
+    const [page, ...more] = pages(await printed(name, source))
+    assert.deepEqual(more, [], name)
+    return page.split('x').map(Number)
+  }
+  assert.ok((await size('screen', '<div style="min-height: 100vh">A screen</div><p>Below it</p>'))[1] > 600)
+  assert.ok((await size('low', '<h1>Low</h1><div style="position: absolute; top: 3000px">Far down</div>'))[1] > 2250)
+  await size('breaks', '<style>p { break-before: page }</style><h1>Breaks</h1><p>One</p><p>Two</p>')
+  assert.ok((await size('wide', `<h1>Wide</h1><div style="overflow-x: auto"><p style="width: 2400px; max-width: none">The end is far away</p></div>`))[0] >= 1800)
+})
+
 test('a PDF holds no place of a photo, runs no script of the board and fetches nothing', { timeout: 60000 }, async () => {
   const asked = [], other = createServer((req, res) => (asked.push(req.url), res.end()))
   await new Promise((r) => other.listen(0, '127.0.0.1', r))
@@ -98,7 +118,7 @@ test('the Export button saves a PDF, and says what is missing where no browser c
     if (before === undefined) delete process.env.TALKBOARD_BROWSER
     else process.env.TALKBOARD_BROWSER = before
     await ask.getByRole('button', { name: 'Try again' }).click()
-    await ask.getByText(/Each slide is a page.*Size: [\d.]+ MB/).waitFor()
+    await ask.getByText(/One page per slide.*Size: [\d.]+ MB/).waitFor()
     const coming = page.waitForEvent('download')
     await ask.getByRole('button', { name: 'Save file' }).click()
     assert.equal((await coming).suggestedFilename(), 'button.pdf')
