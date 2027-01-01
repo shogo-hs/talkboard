@@ -211,8 +211,27 @@ function placeWork(lanes) {
 
 /** How light a colour is, as a browser gives it: 0 is black, 255 is white. */
 const lightness = (color) => {
-  const [r, g, b] = color.match(/[\d.]+/g)
+  const [r, g, b] = color.match(/[\d.]+/g) ?? [] // "none" has no numbers, and is then not far from any other colour
   return 0.3 * r + 0.59 * g + 0.11 * b
+}
+const farApart = (a, b) => Math.abs(lightness(a) - lightness(b)) > 128
+
+/** Words on the paper lose the colours that were meant for the bar: `own` is the colour for all of them, and the parts far from `color`, that of other words here, follow it. What brings its ground along stays as it was. */
+function colourOnPaper(words, color, own) {
+  const parts = [...words.querySelectorAll('*')]
+  for (const part of parts) {
+    part.removeAttribute('data-off-bar')
+    part.style.removeProperty('--off-bar')
+  }
+  const was = parts.map((part) => getComputedStyle(part).color)
+  words.style.color = own
+  for (const [i, part] of parts.entries()) {
+    let ground = part
+    while (ground !== words && !isPainted(getComputedStyle(ground))) ground = ground.parentElement
+    const keeps = ground === part && getComputedStyle(part).color !== was[i]
+    if (keeps) part.style.setProperty('--off-bar', was[i])
+    part.toggleAttribute('data-off-bar', keeps || (ground === words && farApart(was[i], color)))
+  }
 }
 
 /** Is a bar too narrow for its words? They pile up in four lines or more, a word is cut in two, or they stick out at the side. */
@@ -291,16 +310,11 @@ function wordsUnder(stay) {
   for (const [, bars] of found) for (const el of bars) {
     const words = document.createElement('span'), { color } = getComputedStyle(el.parentElement)
     words.className = 'tb-words'
-    if (getComputedStyle(el).color !== color) words.style.color = color // white on a dark bar
-    // The same for a part with a colour of its own, unless it brings its ground along or is about as dark or as light as other words here.
-    for (const part of el.querySelectorAll('*')) {
-      let ground = part
-      while (ground !== el && !isPainted(getComputedStyle(ground))) ground = ground.parentElement
-      part.toggleAttribute('data-off-bar', ground === el && Math.abs(lightness(getComputedStyle(part).color) - lightness(color)) > 128)
-    }
+    words.style.color = getComputedStyle(el).color === color ? '' : color // white on a dark bar
     words.append(...el.childNodes)
     el.append(words)
     el.classList.add('tb-under')
+    colourOnPaper(words, color, words.style.color)
     el.parentElement.classList.add('tb-low')
   }
   return tooHigh
@@ -327,6 +341,7 @@ function fitWords(stay = [], whole = []) {
   for (const lane of root.querySelectorAll('tb-lanes > :has(> * > .tb-words)')) {
     const { left: start, right: edge } = lane.getBoundingClientRect(), rows = [], name = document.createRange()
     name.selectNodeContents(lane.firstElementChild)
+    const { color } = getComputedStyle(lane), onPaper = (el, words) => colourOnPaper(words, color, farApart(getComputedStyle(el).color, color) ? 'var(--t, var(--blue))' : '')
     const beside = lane.firstElementChild.querySelector(':scope > .tb-pic') ? 3 : 1 // the rows its name takes
     for (const el of lane.querySelectorAll(':scope > :not(:first-child)')) {
       const words = el.querySelector(':scope > .tb-words'), { left, right } = el.getBoundingClientRect()
@@ -339,7 +354,8 @@ function fitWords(stay = [], whole = []) {
           el.classList.toggle('tb-left', back)
           ;[from, to] = back ? [left - need, right] : [left, right + need]
         }
-        Object.assign(words.style, { width: '', maxWidth: '', whiteSpace: '' })
+        Object.assign(words.style, { width: '', maxWidth: '', whiteSpace: '', color: '' })
+        if (isPainted(getComputedStyle(words))) onPaper(el, words)
         el.style.minHeight = ''
         stand(false)
         if (to > edge) stand(true)
@@ -370,7 +386,7 @@ function fitWords(stay = [], whole = []) {
       } else if (words) {
         const css = getComputedStyle(el)
         el.classList.remove('tb-short')
-        Object.assign(words.style, { maxWidth: '', whiteSpace: '' })
+        Object.assign(words.style, { maxWidth: '', whiteSpace: '', color: '' })
         el.style.whiteSpace = 'nowrap'
         const room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), wide = width(words)
         el.style.whiteSpace = ''
@@ -379,6 +395,7 @@ function fitWords(stay = [], whole = []) {
         if (runsOut && !stay.includes(lanes)) cut.add(lanes)
         const short = wide > room && (!twoLines || (runsOut && whole.includes(lanes)))
         el.classList.toggle('tb-short', short)
+        if (short) onPaper(el, words)
         // Past the edge, words break into two lines if that is enough, or else move left.
         const past = short && width(words) > edge - left
         if (past && edge - left >= 56 && width(words) <= (edge - left) * 1.8) Object.assign(words.style, { maxWidth: `${edge - left}px`, whiteSpace: 'normal' })
@@ -414,9 +431,18 @@ function touchesWork(name) {
   return lines.some((r) => work.some((b) => b.right > r.right && b.left < r.right + 3 && b.top < r.bottom - 4 && b.bottom > r.top + 4)) && Math.max(0, Math.ceil(Math.max(...lines.map((r) => r.right)) - at(name).right))
 }
 
+/** Are all its columns where --name puts them? Rows with columns of their own would stay while the months and the line for today move. */
+function followsName(lanes) {
+  const now = undo.length
+  put(lanes, '--name', '1px')
+  const all = [...lanes.querySelectorAll(':scope > :not(.tb-now)')].every((row) => parseFloat(getComputedStyle(row).gridTemplateColumns) === 1)
+  backTo(now)
+  return all
+}
+
 /** A name with a word too long for its column ran on under the work. The column becomes as wide as that word, up to 40% of the lanes, and the same for all lanes in one place, so that their axes stay in line. */
 function fitNames() {
-  const free = [...root.querySelectorAll('tb-lanes')].filter((lanes) => seen(lanes) && !getComputedStyle(lanes).getPropertyValue('--name'))
+  const free = [...root.querySelectorAll('tb-lanes')].filter((lanes) => seen(lanes) && !getComputedStyle(lanes).getPropertyValue('--name') && followsName(lanes))
   for (const place of new Set(free.map((lanes) => lanes.parentElement))) {
     const all = free.filter((lanes) => lanes.parentElement === place), names = all.flatMap((lanes) => [...lanes.querySelectorAll(':scope > :not(.tb-ticks, .tb-now) > :first-child')])
     const long = names.filter((el) => el.scrollWidth > el.clientWidth + 2).map((el) => el.scrollWidth + 8), hidden = long.length > 0
