@@ -1,6 +1,6 @@
 // The whole loop in a real browser: point → comment → the agent reads it → redraws → the person sees what changed.
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -774,4 +774,18 @@ test('the page says an agent is waiting only while one is', { timeout: 180000 },
   assert.equal((await last).threads.length, 1)
   await says('Your agent has read your comments')
   await page.close()
+})
+
+for (const [name, screen] of Object.entries(SCREENS)) test(`the page of a damaged board does not blame the connection on a ${name}`, { timeout: 60000 }, async () => {
+  const slug = `damaged-${name}`
+  talkboard.store.show(slug, { source: V1 })
+  writeFileSync(join(talkboard.store.dir, slug, 'board.json'), '')
+  const page = await browser.newPage({ ...screen, locale: 'en-US' })
+  await page.goto(`${base}/${slug}`)
+  const problem = page.locator('.problem', { hasText: /\w/ })
+  await problem.waitFor()
+  if (shots) await page.screenshot({ path: join(shots, `${name}-damaged.png`) })
+  assert.equal(await problem.innerText(), 'The server cannot read the record of this board. Ask your agent to run talkboard list, which says how to mend it')
+  await page.close()
+  rmSync(join(talkboard.store.dir, slug), { recursive: true })
 })
