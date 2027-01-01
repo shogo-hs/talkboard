@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createTalkboard, elsewhere } from '../src/server.js'
@@ -433,6 +433,22 @@ test('after an update, the server that a command started is replaced, and nobody
 
   await fetch(`${url}/api/boards/loans/comments`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comments: [{ key: '#desk', label: 'Desk', text: 'Who sits there?', version: 1 }] }) })
   assert.match(await waiting, /person: Who sits there\?/)
+})
+
+test('the server that a command started does not stay in the folder of that command, and finds its boards there all the same', { timeout: 60000, skip: !existsSync('/proc/self/cwd') && 'only Linux shows the folder of a process as a file' }, async (t) => {
+  const { talk, update, servers } = await installed(t)
+  const project = mkdtempSync(join(dir, 'project-')), records = join(project, 'records')
+  writeFileSync(join(dir, 'parcels.html'), '<h1>Parcels</h1>')
+  const set = { TALKBOARD_HOME: join(relative(dir, project), 'records'), TALKBOARD_BROWSER: 'bin/chrome' } // relative to the folder of the command
+  const runsIn = () => readlinkSync(`/proc/${servers().at(-1)}/cwd`)
+  assert.match(await talk(['show', 'parcels.html', '--no-look'], set), /published parcels v1/)
+  assert.equal(runsIn(), realpathSync(records))
+
+  update()
+  assert.match(await talk(['list'], set), /^parcels {2}v1/)
+  assert.equal(servers().length, 2, 'it was replaced')
+  assert.equal(runsIn(), realpathSync(records))
+  assert.ok(readFileSync(`/proc/${servers().at(-1)}/environ`, 'utf8').split('\0').includes(`TALKBOARD_BROWSER=${join(dir, 'bin/chrome')}`), 'the next server finds the browser too')
 })
 
 test('a server started by hand is left alone after an update, and show says that it is older', { timeout: 60000 }, async (t) => {
