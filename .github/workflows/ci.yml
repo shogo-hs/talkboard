@@ -21,3 +21,36 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm pack --dry-run
+  pack: # the file people install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm pack && mv talkboard-*.tgz talkboard.tgz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: talkboard.tgz
+          if-no-files-found: error
+          retention-days: 1
+  first-run: # the README, from the install to the first answer
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - run: node scripts/first-run.js talkboard.tgz
