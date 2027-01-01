@@ -17,7 +17,7 @@
 - **変わった所が分かる。** 前に見た版から変わった物を点線で囲みます。前の版も全部残ります。
 - **コマンドを打てるエージェントなら使える。** MCP サーバーの設定は要りません。コマンドが使えない環境からは HTTP で同じことができます。
 
-2026 年 12 月に最初の版を出したばかりで、0.x のあいだはコマンドが変わることがあります。CI は Linux の Node.js 22 と 24 で流しています。
+2026 年 12 月に最初の版を出したばかりで、0.x のあいだはコマンドが変わることがあります。CI は、すべてのテストを Linux の Node.js 22 と 24 で流しています。Linux・Windows・macOS の Node.js 24 では、英語版のこのページのコマンドを、インストールから最初の返事まで流しています。
 
 ## 入れて試す
 
@@ -26,6 +26,8 @@ Node.js 22 以上が要ります。Chrome か Chromium があると、見せる�
 ```bash
 npm install -g https://github.com/shogo-hs/talkboard/releases/latest/download/talkboard.tgz
 ```
+
+Windows では、このページのコマンドをコマンドプロンプト（`cmd`）に打ってください。Windows PowerShell では `curl` と `>` の働きが違い、うまく動かないコマンドがあります。
 
 [例の図](examples/checkout.ja.html)を出してみます。
 
@@ -47,6 +49,12 @@ Claude Code なら、スキルとして置きます。
 
 ```bash
 mkdir -p ~/.claude/skills/talkboard && talkboard guide --skill > ~/.claude/skills/talkboard/SKILL.md
+```
+
+Windows では次を流します。
+
+```bat
+mkdir "%USERPROFILE%\.claude\skills\talkboard" & talkboard guide --skill > "%USERPROFILE%\.claude\skills\talkboard\SKILL.md"
 ```
 
 ほかのエージェントには、`AGENTS.md` などに次の 1 行を足します。
@@ -163,13 +171,13 @@ sequenceDiagram
 サーバーは、何もしなければ `127.0.0.1` だけで待ちます。スマホから開くには、`talkboard show` が裏で起動したサーバーをまず止めます。
 
 ```bash
-pkill -f "talkboard.* serve"
+pkill -f "[t]alkboard.* serve"
 ```
 
-これは Linux と macOS のコマンドです。Windows では PowerShell で次を流します。
+これは Linux と macOS のコマンドです。Windows では次を流します。talkboard が使うポート 4870 で待っているプログラムを止めるコマンドなので、`--port` で別の番号にしたときは、その番号に書き換えてください。
 
-```powershell
-Stop-Process -Id (Get-NetTCPConnection -LocalPort 4870 -State Listen).OwningProcess
+```bat
+powershell -Command "Stop-Process -Id (Get-NetTCPConnection -LocalPort 4870 -State Listen).OwningProcess"
 ```
 
 次のどちらかで起動し直し、動かしたままにします。止まると、次の `talkboard show` が、同じマシンからしか開けないサーバーをまた起動します。

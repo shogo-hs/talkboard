@@ -17,7 +17,7 @@ A long explanation in a terminal is hard to picture, and hard to answer: which p
 - **See what changed.** Anything that changed since you last looked gets a dashed outline. Old versions are kept.
 - **Works with any agent that can run a command.** No MCP server to set up. Where the command is not available, plain HTTP does the same.
 
-talkboard is young: the first release was in December 2026, and commands may still change between 0.x versions. CI runs on Linux with Node.js 22 and 24.
+talkboard is young: the first release was in December 2026, and commands may still change between 0.x versions. CI runs all tests on Linux with Node.js 22 and 24. On Linux, Windows and macOS, with Node.js 24, it runs the commands of this page from the install to the first answer.
 
 ## Install
 
@@ -26,6 +26,8 @@ You need Node.js 22 or newer. With Chrome or Chromium installed, every drawing i
 ```bash
 npm install -g https://github.com/shogo-hs/talkboard/releases/latest/download/talkboard.tgz
 ```
+
+On Windows, type the commands of this page into Command Prompt (`cmd`). In Windows PowerShell, `curl` and `>` work differently, and some of the commands fail.
 
 Try it with the [example board](examples/checkout.en.html):
 
@@ -47,6 +49,12 @@ For Claude Code, install the skill:
 
 ```bash
 mkdir -p ~/.claude/skills/talkboard && talkboard guide --skill > ~/.claude/skills/talkboard/SKILL.md
+```
+
+On Windows:
+
+```bat
+mkdir "%USERPROFILE%\.claude\skills\talkboard" & talkboard guide --skill > "%USERPROFILE%\.claude\skills\talkboard\SKILL.md"
 ```
 
 For other agents, add a line to `AGENTS.md` or its equivalent:
@@ -163,13 +171,13 @@ We had an agent draw two subjects, twice each, in four notations. At phone width
 By default the server listens on `127.0.0.1` only. To reach it from your phone, stop the server that `talkboard show` started in the background:
 
 ```bash
-pkill -f "talkboard.* serve"
+pkill -f "[t]alkboard.* serve"
 ```
 
-That is for Linux and macOS. On Windows, in PowerShell:
+That is for Linux and macOS. On Windows, this ends whatever listens on port 4870, the one talkboard uses; if you chose another with `--port`, write that number instead:
 
-```powershell
-Stop-Process -Id (Get-NetTCPConnection -LocalPort 4870 -State Listen).OwningProcess
+```bat
+powershell -Command "Stop-Process -Id (Get-NetTCPConnection -LocalPort 4870 -State Listen).OwningProcess"
 ```
 
 Then start it again in one of these two ways, and keep it running. If it stops, the next `talkboard show` starts a local-only server again.
