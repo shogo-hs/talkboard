@@ -357,6 +357,19 @@ test('one moment on a plain time axis is a diamond at its time, its words beside
   }
 })
 
+test('work that the board puts somewhere itself stays there as a bar, whatever --at it has', { timeout: 60000 }, async () => {
+  const lanes = (own, at) => `<h1>Round</h1><tb-lanes style="--span: 12"><div style="position: relative; ${at}"><b>Van</b><span id="work" style="${own}">loads</span></div></tb-lanes>`
+  for (const [i, own] of ['grid-column: 10 / span 2', 'position: absolute; left: 60%; top: 0'].entries()) for (const [width, screen] of Object.entries(SCREENS)) {
+    const places = []
+    for (const [j, source] of [lanes(own, ''), lanes(`--at: 8; ${own}`, ''), lanes(own, '--at: 8')].entries()) {
+      const page = await open(`own-place-${i}-${j}-${width}`, source, screen)
+      places.push(await box(page, '#work'))
+      await page.close()
+    }
+    assert.deepEqual(places.slice(1), [places[0], places[0]], `${own} on ${width}`)
+  }
+})
+
 test('words of a diamond too long for either side break into lines, and are one line again when there is room', { timeout: 60000 }, async () => {
   const source = '<h1>Move</h1><tb-lanes arrows ticks="Mon Tue Wed Thu"><div><b>Warehouse</b><span id="day" style="--at: 2">back on the road with a new driver</span></div><div><b>Shop</b><span style="--from: 0; --to: 4">open</span></div></tb-lanes>'
   const phone = await open('long-moment', source, { viewport: { width: 390, height: 900 } })
