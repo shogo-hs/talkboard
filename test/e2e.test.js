@@ -180,6 +180,49 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`what is being talked
   await page.close()
 })
 
+for (const [name, screen] of Object.entries(SCREENS)) test(`a redraw that adds or removes the same words does not move the reader to another thing, on a ${name}`, { timeout: 60000 }, async () => {
+  const slug = `same-words-${name}`, same = '<div class="box">Same</div>', note = '<p>The parcel waits here until somebody has looked at it.</p>'
+  const source = (above, between = same) => `<h1>A parcel</h1>${above}${note.repeat(12)}${between}<div class="box" id="here">Here</div>${same}${note.repeat(30)}`
+  talkboard.store.show(slug, { source: source(''), title: 'A parcel' })
+  const page = await browser.newPage({ ...screen, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  await page.goto(`${base}/${slug}`)
+  const board = page.frameLocator('iframe')
+  let n = 1
+  const drawn = () => page.waitForFunction((v) => document.querySelector('.stage iframe')?.src.includes(`/${v}`), n).then(() => board.locator('html[data-ready] .tb-picked').waitFor({ state: 'attached' }))
+  const at = () => board.locator('#here').evaluate(async (el) => {
+    let last
+    for (let same = 0; same < 10; await new Promise((r) => setTimeout(r, 30))) {
+      const now = `${scrollY} ${el.getBoundingClientRect().top} ${innerHeight}`
+      same = now === last ? same + 1 : 0
+      last = now
+    }
+    return { y: Math.round(scrollY), top: Math.round(el.getBoundingClientRect().top) }
+  })
+  const redraw = async (text) => {
+    await fetch(`${base}/api/boards/${slug}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: text }) })
+    n++
+    await drawn()
+    return at()
+  }
+  await board.locator('.box', { hasText: 'Same' }).first().click()
+  await drawn()
+  const before = await at()
+  assert.ok(before.y > 100, `the board is scrolled: ${before.y}`)
+
+  // With as many of them as before, the words still say which one it was.
+  const moved = await redraw(source(note.repeat(3)))
+  assert.ok(Math.abs(moved.top - before.top) <= 1 && moved.y > before.y, JSON.stringify({ before, moved }))
+
+  // One more, far above: the first of them is now another box. One less: so is the one that is left.
+  assert.equal((await redraw(source(same + note.repeat(3)))).y, moved.y)
+  await board.locator('.box', { hasText: 'Same' }).nth(1).click()
+  await board.locator('[data-tb="~Same@2"].tb-picked').waitFor()
+  const { y } = await at()
+  assert.equal((await redraw(source(same + note.repeat(3), ''))).y, y)
+  await page.close()
+})
+
 for (const [name, screen] of Object.entries(SCREENS)) test(`the name of what was pointed at keeps its words apart, on a ${name}`, { timeout: 60000 }, async () => {
   const slug = `names-${name}`
   const names = {
