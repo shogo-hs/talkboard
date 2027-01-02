@@ -864,6 +864,35 @@ test('a name of several lines stands under the picture of who says it, clear of 
   }
 })
 
+test('a name of several lines stays clear of what comes right under it, and the drawing keeps its width and its size', { timeout: 60000 }, async () => {
+  const four = ['box rgb(200,220,250) Our side', 'actor P0 as Shop', 'actor P1 as Customer support desk', 'end', 'participant P2 as Orders', 'participant P3 as Mail']
+  const written = ['title: Every order', 'actor P0 as Customer<br/>support<br/>desk', 'participant P1 as Web shop', 'participant P2@{ "type": "entity" } as Order<br/>data<br/>base']
+  const said = ['P0->>P1: ask', 'P1->>P0: ok'], loop = ['loop every day', ...said, 'end']
+  const cases = [
+    ['loop', drawn(...four, ...loop), SCREENS.phone], ['alt', drawn(...four, 'alt in stock', ...said, 'end'), SCREENS.phone],
+    ['note', drawn(...four, 'Note over P0,P2: one basket at a time', ...said), SCREENS.phone], ['written', drawn(...written, ...loop), SCREENS.phone], ['written-pc', drawn(...written, ...loop), SCREENS.pc],
+    ['alone', drawn('actor A as Shop<br/>customer<br/>desk', 'loop every day', 'A->>A: look at the list', 'end'), SCREENS.pc], // narrower than 300
+    ['leaves', drawn('participant P0 as Shop', 'participant P1 as Orders', ...said, 'create actor P2 as Mail<br/>and<br/>parcels', 'P1->>P2: go', 'destroy P2', 'P2->>P1: bye', ...loop), SCREENS.pc],
+  ]
+  for (const [name, source, screen] of cases) {
+    const page = await open(`under-${name}`, source, screen)
+    const got = await page.evaluate(() => {
+      const svg = document.querySelector('div.mermaid svg'), at = (el) => el.getBoundingClientRect(), all = (q) => [...svg.querySelectorAll(q)], view = svg.viewBox.baseVal
+      const things = all(':is(.fragments, .notes, .messages) :is(line, rect, polygon, text)').map((el) => [el.textContent || el.getAttribute('class'), at(el)])
+      const meets = all('text.actor').flatMap((who) => things.filter(([, t]) => ((a) => t.left < a.right - 1 && t.right > a.left + 1 && t.top < a.bottom - 2 && t.bottom > a.top + 2)(at(who))).map(([words]) => `${who.textContent} on ${words}`))
+      return {
+        meets, squeezed: Math.abs(at(svg).height / view.height - at(svg).width / view.width) > 0.01,
+        out: all('.actor-top, .actor-bottom, .boxes *, .sequenceTitle').filter((el) => at(el).top < at(svg).top - 1 || at(el).bottom > at(svg).bottom + 1).length,
+        back: all('.actor-line').filter((l) => l.y1.baseVal.value > l.y2.baseVal.value).length,
+      }
+    })
+    const { shows, problems } = await talk(page)
+    // Someone who comes and goes in the middle has no row to move up: the name stays where Mermaid puts it.
+    assert.deepEqual({ shows, problems: name === 'leaves' ? [] : problems, ...got }, { shows: 100, problems: [], meets: [], squeezed: false, out: 0, back: 0 }, name)
+    await page.close()
+  }
+})
+
 test('on a phone who stands outside of a box of participants does not touch it', { timeout: 60000 }, async () => {
   const page = await open('outside', drawn('participant P0 as Customer', 'box rgb(200,220,250) Our side', 'participant P1 as Order service', 'participant P2 as Database', 'end', 'participant P3 as Mail', ...asked), SCREENS.phone)
   assert.equal((await talk(page)).shows, 100)

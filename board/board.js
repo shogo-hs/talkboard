@@ -613,22 +613,36 @@ function mendWraps(svg, { wide, reads }) {
   })
 }
 
-/** A name of several lines under its picture starts where a name of one line does, not in the picture. Its lifeline starts below it. */
+/** A name of several lines under its picture starts where a name of one line does, not in the picture. Its lifeline starts below it. Where something stands in its way, the whole first row moves up instead. */
 function lowerNames(svg) {
   const view = svg.viewBox.baseVal, bottom = (r) => r.y + r.height
-  let low = -Infinity
+  const tops = [...svg.querySelectorAll('.actor-top')].map((who) => [who, who.getBBox()]), end = Math.min(...tops.map(([, r]) => bottom(r)))
+  const row = tops.filter(([, r]) => r.y < end).map(([who]) => who) // the others join later, in the middle of the talk
+  const things = [...svg.querySelectorAll(':is(.participants, .rects, .activations, .fragments, .notes, .messages) :not(g, tspan, .participants text, .actor-line)')].map((el) => el.getBBox())
+  let low = -Infinity, lift = 0
   for (const text of svg.querySelectorAll('text.actor')) {
-    const lines = [...text.querySelectorAll('tspan[x]')], words = text.getBBox()
-    if (lines.length < 2 || words.y + words.height / 2 < bottom(text.previousElementSibling.getBBox())) continue // it stands in its box
-    const y = (line) => line.y.baseVal[0].value, down = (y(lines.at(-1)) - y(lines[0])) / 2
+    const lines = [...text.querySelectorAll('tspan[x]')], words = text.getBBox(), picture = bottom(text.previousElementSibling.getBBox())
+    if (lines.length < 2 || words.y + words.height / 2 < picture) continue // it stands in its box
+    const y = (line) => line.y.baseVal[0].value, line = text.closest('.participant').querySelector('.actor-line')
+    const under = things.filter((r) => r.x < words.x + words.width && r.x + r.width > words.x && r.y > picture).map((r) => r.y)
+    const room = Math.min(...under) - 4 - bottom(words), first = row.includes(text.parentNode)
+    let down = (y(lines.at(-1)) - y(lines[0])) / 2
+    if (first) lift = Math.max(lift, down - room)
+    else down = Math.max(0, Math.min(down, room))
     for (const line of lines) line.setAttribute('y', y(line) + down)
-    const end = bottom(words) + down
-    if (text.closest('.actor-bottom')) low = Math.max(low, end)
-    else text.closest('.participant').querySelector('.actor-line').setAttribute('y1', end + 2)
+    if (text.closest('.actor-bottom')) low = Math.max(low, bottom(words) + down)
+    else line.setAttribute('y1', Math.min(bottom(words) + down + 2, line.y2.baseVal.value))
   }
   if (low === -Infinity) return
-  for (const { y, height } of svg.querySelectorAll('.boxes rect')) height.baseVal.value = Math.max(height.baseVal.value, low + 4 - y.baseVal.value)
-  view.height = Math.max(view.height, low + 6 - view.y)
+  for (const el of [...row, ...svg.querySelectorAll('.boxes text, .sequenceTitle')]) el.setAttribute('transform', `translate(0 ${-lift})`)
+  for (const who of row) who.closest('.participant').querySelector('.actor-line').y1.baseVal.value -= lift
+  for (const { y, height } of svg.querySelectorAll('.boxes rect')) {
+    height.baseVal.value = Math.max(height.baseVal.value, low + 4 - y.baseVal.value) + lift
+    y.baseVal.value -= lift
+  }
+  view.height = Math.max(view.height, low + 6 - view.y) + lift
+  view.y -= lift
+  svg.removeAttribute('height') // it follows from the width
 }
 
 /** The box around some participants reaches into the one beside it when the columns are narrow. It gives up its margin, as far as its title lets it. */
@@ -650,9 +664,9 @@ function roomy(svg) {
     const by = corner ? corner.x + corner.width - t.x : Math.max(0, x - t.x) - Math.max(0, t.x + t.width - x - width)
     if (by) for (const line of text.querySelectorAll('tspan[x]')) line.setAttribute('x', line.x.baseVal[0].value + by)
   }
-  const boxes = all('rect.actor, rect.note').map(([b]) => b), names = all('text.actor').map(([b]) => b)
+  const boxes = all('rect.actor, rect.note').map(([b]) => b)
   return all('text.actor, .noteText').every(([t]) => boxes.every((b) => !meet(t, b) || (t.x >= b.x && t.x + t.width <= b.x + b.width))) &&
-    all('.messageText, .loopText, .sectionTitle').every(([t]) => t.x >= x - 1 && t.x + t.width <= x + width + 1 && ![...boxes, ...names].some((b) => meet(t, b)))
+    all('.messageText, .loopText, .sectionTitle').every(([t]) => t.x >= x - 1 && t.x + t.width <= x + width + 1 && !boxes.some((b) => meet(t, b)))
 }
 
 /** The same talk in narrower columns, its words wrapped. Nothing when that does not fit either. */
@@ -696,9 +710,10 @@ async function fitTalks() {
       const spilled = spills(root, true)
       readable(narrow)
       holder.replaceChildren(narrow)
+      const fit = roomy(narrow)
       lowerNames(narrow)
       trimBoxes(narrow)
-      if (!roomy(narrow) || spilled().length) holder.replaceChildren(wide) // it is also higher, and a slide or a height that was written has no room
+      if (!fit || spilled().length) holder.replaceChildren(wide) // it is also higher, and a slide or a height that was written has no room
     }
     const svg = holder.firstElementChild
     replaced ||= svg !== shown
