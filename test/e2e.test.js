@@ -360,6 +360,7 @@ async function replies(slug, screen) {
     /** The button under the board, and the things with a dark mark of an answer. */
     sees: async (page) => [await page.locator('footer button').last().innerText(), await board(page).locator('.tb-pin').evaluateAll((pins, ids) => pins.flatMap((pin, i) => pin.matches('.answered:not(.old)') ? [ids[i]] : []), IDS)],
     read: async (page, id) => {
+      await page.bringToFront() // in a tab behind another one the browser may not know yet where the frame is, and the click goes to the page around it
       await board(page).locator(`[data-tb="#${id}"]`).first().click()
       await page.locator('aside .talk').first().waitFor()
       await page.waitForTimeout(200)
