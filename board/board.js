@@ -1503,19 +1503,21 @@ function still() {
  * Tells the page where the reader is, for the next version of the board to open there. What is being talked about counts by
  * its place on the screen: pixels from the top lead somewhere else once a redraw has put something above it.
  */
-let whole = false, about = null // whether all of it was in sight when the reader last scrolled or chose it
+let whole = false, about = null, alike = 0 // whether all of it was in sight when the reader last scrolled or chose it, and how many go by its words
+const countAlike = (key) => [...byKey().keys()].filter((k) => k.replace(/@\d+$/, '') === key?.replace(/@\d+$/, '')).length
 function place(scrolled) {
   const r = root.querySelector('.tb-picked')?.getBoundingClientRect()
   // An answer can make the conversation cover it without any scrolling: the reader still had it in sight.
   if (scrolled || about !== state.picked) whole = !!r && r.top > -1 && r.bottom < innerHeight + 1
-  about = state.picked
+  if (about !== state.picked) alike = countAlike(about = state.picked)
   const seen = r && (whole || (r.bottom > 0 && r.top < innerHeight))
-  tell({ type: 'scroll', y: scrollY, key: seen ? state.picked : null, top: seen ? r.top : 0, whole })
+  tell({ type: 'scroll', y: scrollY, key: seen ? state.picked : null, top: seen ? r.top : 0, whole, alike })
 }
 
-function goBack({ y, key, top, whole }) {
+function goBack({ y, key, top, whole, alike }) {
   scrollTo(0, y)
-  const el = key && byKey().get(key)
+  // With more or fewer things of the same words than before, the key may be that of another one: the pixels are the better guess.
+  const el = key && countAlike(key) === alike && byKey().get(key)
   if (!el) return
   scrollBy(0, el.getBoundingClientRect().top - top)
   // It may have grown, or the conversation has. Somebody who had only a part of it in sight is reading right there, and stays.
