@@ -548,6 +548,7 @@ const talks = [] // the sequence diagrams: who says what to whom
 /** Where Mermaid wraps a line, the space is gone from the words: puts it back, so that an object has one name at every width. False when a word was cut in two. */
 function mendWraps(svg, wide) {
   const was = [...wide.querySelectorAll('text')], now = [...svg.querySelectorAll('text')]
+  const y = (line) => line.y.baseVal[0].value
   return was.length === now.length && now.every((text, i) => {
     const words = was[i].textContent, lines = (el) => [...el.querySelectorAll('tspan[x]')]
     const breaks = new Set() // where the source itself ends a line
@@ -567,10 +568,10 @@ function mendWraps(svg, wide) {
       // One last letter or bracket does not get a line of its own. In the box of a name there is no room for it.
       const before = line.previousElementSibling
       if (at === words.length && !gap && before && [...line.textContent].length === 1 && !text.closest('.actor-top, .actor-bottom')) {
-        const down = line.getAttribute('y') - before.getAttribute('y')
+        const down = y(line) - y(before)
         before.append(line.textContent)
         line.remove()
-        for (const el of lines(text)) el.setAttribute('y', Number(el.getAttribute('y')) + down)
+        for (const el of lines(text)) el.setAttribute('y', y(el) + down)
       }
     }
     return text.textContent === words
@@ -634,7 +635,7 @@ function clearWords(svg) {
       dot.fillStyle = color
       dot.fillRect(0, 0, 1, 1)
     }
-    text.classList.add('tb-clear')
+    text.classList.add('halo')
     text.style.stroke = `rgb(${[...dot.getImageData(0, 0, 1, 1).data].slice(0, 3)})`
   }
 }
@@ -1299,7 +1300,7 @@ export function check() {
       for (const t of texts) {
         if (hit.has(t) || p.x < t.r.left + 2 || p.x > t.r.right - 2 || p.y < t.r.top + 4 || p.y > t.r.bottom - 4) continue
         const stack = document.elementsFromPoint(p.x, p.y), at = stack.indexOf(line)
-        if (at < 0 || (t.el.closest('.tb-clear') && line.compareDocumentPosition(t.el) & 4) || stack.slice(0, at).some((el) => !['text', 'tspan'].includes(el.tagName) && opaque(el))) continue
+        if (at < 0 || (t.el.closest('.mermaid .halo') && line.compareDocumentPosition(t.el) & 4) || stack.slice(0, at).some((el) => !['text', 'tspan'].includes(el.tagName) && opaque(el))) continue
         hit.add(t)
         add('strike', `A line runs through the text "${t.text}"`)
       }
