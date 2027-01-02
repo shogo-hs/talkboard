@@ -539,7 +539,9 @@ async function drawMermaid() {
     if (holder.matches('.tb-error')) problem('mermaid', `Mermaid block ${i + 1} does not parse: ${holder.textContent.replace('Mermaid: ', '')}`, 'error')
     block.replaceWith(holder)
     const svg = holder.querySelector('svg')
-    if (svg?.querySelector('.actor-line')) talks.push({ i, holder, wide: svg, text: block.textContent, reads: [...svg.querySelectorAll('text')].map(wordsOf) })
+    if (!svg?.querySelector('.actor-line')) continue
+    lowerNames(svg)
+    talks.push({ i, holder, wide: svg, text: block.textContent, reads: [...svg.querySelectorAll('text')].map(wordsOf) })
   }
 }
 
@@ -547,12 +549,35 @@ const talks = [] // the sequence diagrams: who says what to whom
 
 const unwrapped = new WeakMap() // a text in narrow columns: what its key is made of, and how it reads
 
+const UNSPACED = String.raw`[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}ー]` // scripts that break a line anywhere
+
+/** The lines of a name that was cut where its letters ran out, such as one last letter by itself: cut between two words instead. Where the words do not fit, only one last letter is worth another cut, into lines of about one length. */
+function evenLines(lines) {
+  const pen = document.createElement('canvas').getContext('2d'), name = lines.join('')
+  pen.font = `16px ${getComputedStyle(document.documentElement).fontFamily}`
+  const length = (line) => pen.measureText(line.trim()).width, longest = (all) => Math.max(...all.map(length))
+  const words = [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(name)].map((s) => s.segment)
+  const letters = name.match(/(?:[\p{sc=Latin}\p{N}]+|[^])[\p{M}ーぁぃぅぇぉっゃゅょァィゥェォッャュョ、。）」]*/gu) // none of these begins a line
+  for (const pieces of [...lines.at(-1)].length > 1 ? [words] : [words, letters]) {
+    let even
+    for (let most = longest(lines); ;) {
+      const now = ['']
+      for (const piece of pieces) length(now.at(-1) + piece) <= most ? now.push(now.pop() + piece) : now.push(piece)
+      if (now.length > lines.length || longest(now) > most) break
+      even = now
+      most = longest(now) - 0.1
+    }
+    if (even) return even.map((line) => line.trim())
+  }
+  return lines
+}
+
 /** Gives the words that were wrapped the names they have in the wide drawing, so that a comment finds them at every width, and makes a word whole that was cut in two. False when the words are not the same. */
 function mendWraps(svg, { wide, reads }) {
   const was = [...wide.querySelectorAll('text')], now = [...svg.querySelectorAll('text')]
   const lines = (text) => [...text.querySelectorAll('tspan[x]')], y = (line) => line.y.baseVal[0].value
   return was.length === now.length && now.every((text, i) => {
-    const words = was[i].textContent, name = text.closest('.actor-top, .actor-bottom'), spans = lines(text), whole = []
+    const words = was[i].textContent, name = text.closest('.actor-top, .actor-bottom'), spans = lines(text), whole = [], runs = [] // the lines of a name between two spaces
     if (!spans.length) return text.textContent === words
     const breaks = new Set([0]) // where the wide drawing ends a line, and has lost the space there
     lines(was[i]).reduce((at, line) => (breaks.add(at + line.textContent.length), at + line.textContent.length), 0)
@@ -564,13 +589,18 @@ function mendWraps(svg, { wide, reads }) {
         else if (c !== ' ' || !breaks.has(at)) return false
       }
       // The name of a type may break between its words, and some scripts break anywhere.
-      const around = words.slice(Math.max(0, from - 1)), cut = !gap && !breaks.has(from) && /^[\p{L}\p{N}]{2}/u.test(around) && !/^(\p{Ll}\p{Lu}|.?[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}ー])/u.test(around)
+      const around = words.slice(Math.max(0, from - 1)), anywhere = new RegExp(`^.?${UNSPACED}`, 'u').test(around)
+      const cut = !gap && !breaks.has(from) && /^[\p{L}\p{N}]{2}/u.test(around) && !anywhere && !/^\p{Ll}\p{Lu}/u.test(around)
       // One last letter or bracket does not get a line of its own either. In the box of a name there is no room for it.
       const back = cut ? line.match(/^\S+/)[0] : !gap && whole.length && !name && at === words.length && [...line].length === 1 ? line : ''
       if (back) whole[whole.length - 1] += back
-      if (back !== line) whole.push(line.slice(back.length).trim())
+      if (back === line) continue
+      if (name && anywhere && whole.length && !gap && !breaks.has(from)) runs.at(-1).push(whole.length)
+      else runs.push([whole.length])
+      whole.push(line.slice(back.length).trim())
     }
     if (words.slice(at).trim()) return false
+    for (const run of runs.reverse()) if (run.length > 1) whole.splice(run[0], run.length, ...evenLines(run.map((n) => whole[n])))
     unwrapped.set(text, { key: words, reads: reads[i] })
     // Names stand in the middle of their box, messages on their arrow, conditions under the edge of their frame.
     const gone = spans.length - whole.length, down = gone && (y(spans[1]) - y(spans[0])) * (name ? gone / 2 : text.matches('.messageText') ? gone : 0)
@@ -581,6 +611,47 @@ function mendWraps(svg, { wide, reads }) {
     })
     return true
   })
+}
+
+/** A name of several lines under its picture starts where a name of one line does, not in the picture. Its lifeline starts below it. Where something stands in its way, the whole first row moves up instead. */
+function lowerNames(svg) {
+  const view = svg.viewBox.baseVal, bottom = (r) => r.y + r.height
+  const tops = [...svg.querySelectorAll('.actor-top')].map((who) => [who, who.getBBox()]), end = Math.min(...tops.map(([, r]) => bottom(r)))
+  const row = tops.filter(([, r]) => r.y < end).map(([who]) => who) // the others join later, in the middle of the talk
+  const things = [...svg.querySelectorAll(':is(.participants, .rects, .activations, .fragments, .notes, .messages) :not(g, tspan, .participants text, .actor-line)')].map((el) => el.getBBox())
+  let low = -Infinity, lift = 0
+  for (const text of svg.querySelectorAll('text.actor')) {
+    const lines = [...text.querySelectorAll('tspan[x]')], words = text.getBBox(), picture = bottom(text.previousElementSibling.getBBox())
+    if (lines.length < 2 || words.y + words.height / 2 < picture) continue // it stands in its box
+    const y = (line) => line.y.baseVal[0].value, line = text.closest('.participant').querySelector('.actor-line')
+    const under = things.filter((r) => r.x < words.x + words.width && r.x + r.width > words.x && r.y > picture).map((r) => r.y)
+    const room = Math.min(...under) - 4 - bottom(words), first = row.includes(text.parentNode)
+    let down = (y(lines.at(-1)) - y(lines[0])) / 2
+    if (first) lift = Math.max(lift, down - room)
+    else down = Math.max(0, Math.min(down, room))
+    for (const line of lines) line.setAttribute('y', y(line) + down)
+    if (text.closest('.actor-bottom')) low = Math.max(low, bottom(words) + down)
+    else line.setAttribute('y1', Math.min(bottom(words) + down + 2, line.y2.baseVal.value))
+  }
+  if (low === -Infinity) return
+  for (const el of [...row, ...svg.querySelectorAll('.boxes text, .sequenceTitle')]) el.setAttribute('transform', `translate(0 ${-lift})`)
+  for (const who of row) who.closest('.participant').querySelector('.actor-line').y1.baseVal.value -= lift
+  for (const { y, height } of svg.querySelectorAll('.boxes rect')) {
+    height.baseVal.value = Math.max(height.baseVal.value, low + 4 - y.baseVal.value) + lift
+    y.baseVal.value -= lift
+  }
+  view.height = Math.max(view.height, low + 6 - view.y) + lift
+  view.y -= lift
+  svg.removeAttribute('height') // it follows from the width
+}
+
+/** The box around some participants reaches into the one beside it when the columns are narrow. It gives up its margin, as far as its title lets it. */
+function trimBoxes(svg) {
+  for (const [frame, title] of [...svg.querySelectorAll('.boxes .box')].map((g) => g.children)) {
+    const { x, width } = frame, by = Math.max(0, Math.min(11, (width.baseVal.value - (title?.getBBox().width ?? 0)) / 2 - 3))
+    x.baseVal.value += by
+    width.baseVal.value -= 2 * by
+  }
 }
 
 /** Whether the words have room: names and notes in their box, the others outside of the boxes. These step aside for the edge of the drawing and the corner of their frame. */
@@ -639,7 +710,10 @@ async function fitTalks() {
       const spilled = spills(root, true)
       readable(narrow)
       holder.replaceChildren(narrow)
-      if (!roomy(narrow) || spilled().length) holder.replaceChildren(wide) // it is also higher, and a slide or a height that was written has no room
+      const fit = roomy(narrow)
+      lowerNames(narrow)
+      trimBoxes(narrow)
+      if (!fit || spilled().length) holder.replaceChildren(wide) // it is also higher, and a slide or a height that was written has no room
     }
     const svg = holder.firstElementChild
     replaced ||= svg !== shown
