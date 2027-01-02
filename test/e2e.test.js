@@ -107,6 +107,55 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await page.close()
 })
 
+for (const [name, screen] of Object.entries(SCREENS)) test(`what is being talked about stays in sight when a redraw moves it, on a ${name}`, { timeout: 60000 }, async () => {
+  const slug = `in-sight-${name}`, step = (i, more = '') => `<div class="box" id="s${i}"><strong>Step ${i}</strong><p>The parcel waits here until somebody has looked at it.${more}</p></div>`
+  const source = (above = '', more = '') => `<h1>A parcel</h1>${above}<div class="col">${Array.from({ length: 12 }, (_, i) => step(i + 1, i === 6 ? more : '')).join('')}</div>`
+  talkboard.store.show(slug, { source: source(), title: 'A parcel' })
+  const page = await browser.newPage({ ...screen, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  await page.goto(`${base}/${slug}`)
+  const board = page.frameLocator('iframe')
+  const drawn = (n) => page.waitForFunction((v) => document.querySelector('.stage iframe')?.src.includes(`/${v}`), n).then(() => board.locator('html[data-ready]').waitFor({ state: 'attached' }))
+  /** Where the seventh step is, once the board has stopped moving. */
+  const place = () => board.locator('#s7').evaluate(async (el) => {
+    let last
+    for (let same = 0; same < 10;) {
+      const { top, bottom } = el.getBoundingClientRect(), now = `${top} ${bottom} ${innerHeight}`
+      same = now === last ? same + 1 : 0
+      last = now
+      await new Promise((r) => setTimeout(r, 30))
+    }
+    const r = el.getBoundingClientRect()
+    return { top: Math.round(r.top), whole: r.top >= 0 && r.bottom <= innerHeight, y: Math.round(scrollY) }
+  })
+  const ask = (path, method, body) => fetch(`${base}/api/boards/${slug}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const redraw = (text) => ask('', 'PUT', { source: text })
+  await drawn(1)
+  await board.locator('#s7').click()
+  await page.getByLabel('Comment').last().fill('Who looks at it?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await page.locator('.message').waitFor()
+  const before = await place()
+  assert.ok(before.whole)
+
+  // The answer comes as a longer step, with something new far above it.
+  const answer = 'The shop does, and then the courier. '.repeat(6)
+  await ask('/replies/1', 'POST', { text: answer })
+  await page.locator('.message.ai').waitFor()
+  await redraw(source(`<div class="group"><p>${'The shop packs the parcel and the courier brings it to the door. '.repeat(30)}</p></div>`, ` ${answer}`))
+  await drawn(2)
+  const after = await place()
+  assert.ok(after.whole, `the whole step is in sight: ${JSON.stringify({ before, after })}`)
+
+  // A person who has scrolled away from it is left where they are.
+  await board.locator('html').evaluate(() => scrollTo(0, 0))
+  await place()
+  await redraw(source())
+  await drawn(3)
+  assert.equal((await place()).y, 0)
+  await page.close()
+})
+
 for (const [name, screen] of Object.entries(SCREENS)) test(`the name of what was pointed at keeps its words apart, on a ${name}`, { timeout: 60000 }, async () => {
   const slug = `names-${name}`
   const names = {
