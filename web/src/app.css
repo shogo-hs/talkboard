@@ -5,6 +5,7 @@ body { margin: 0; font-family: var(--font-family-body); font-size: 16px; line-he
 .ai { color: var(--ai); }
 .new { padding: 1px 8px; border-radius: 10px; background: var(--ai); color: var(--color-background-body); font-size: 13px; }
 .problem { color: var(--color-text-primary); background: light-dark(#fbefd0, #41341a); padding: 8px 14px; border-radius: 6px; margin: 8px 0; }
+.home > .problem { position: sticky; top: 8px; z-index: 1; } /* in sight far down the list as well, where the button was pressed */
 
 .home { max-width: 1040px; margin: 0 auto; padding: 40px 20px; }
 .home h1 { font-size: 24px; margin: 0 0 20px; }

@@ -179,6 +179,8 @@ export function BoardPage({ slug }: { slug: string }) {
     localStorage.setItem(draftsName, JSON.stringify(all))
     setDrafts(all)
   }
+  /** The board as the server answered it. On a slow connection something newer, such as a reply, may be on the screen by then. */
+  const take = (b: Board) => setBoard((was) => (was && was.updated > b.updated ? was : b))
   /** What was kept for later and is on its way. It stays in the list until the server has it, and the next request leaves it out. */
   const leaving = useRef(new Map<Draft[], Promise<void>>())
   const send = async (more: Draft[] = []) => {
@@ -186,7 +188,7 @@ export function BoardPage({ slug }: { slug: string }) {
     setDrafts(all)
     if (!list.length && !more.length) return void (await Promise.all(leaving.current.values()))
     const mine = sendComments(slug, [...list, ...more]).then((b) => {
-      setBoard((was) => (was && was.updated > b.updated ? was : b)) // a later comment may have its answer first
+      take(b)
       change((now) => without(now, list))
     }).finally(() => leaving.current.delete(list))
     leaving.current.set(list, mine)
@@ -232,7 +234,7 @@ export function BoardPage({ slug }: { slug: string }) {
           {target ? (
             <section>
               <h2>{target.key ? target.label : t.whole}</h2>
-              {onTarget.map((x) => <Talk key={x.id} slug={slug} thread={x} setBoard={setBoard} />)}
+              {onTarget.map((x) => <Talk key={x.id} slug={slug} thread={x} take={take} />)}
               <Composer key={`${target.key}`} name={`talkboard-text-${slug}-${target.key}`} label={onTarget.length ? t.reply : t.ask} autoFocus={!onTarget.length}
                 send={(text) => send([{ ...target, text, version: shown!, thread: onTarget.at(-1)?.id }])}
                 keep={(text) => (change((all) => [...all, { ...target, text, version: shown!, thread: onTarget.at(-1)?.id }]), close())} />
@@ -258,7 +260,7 @@ export function BoardPage({ slug }: { slug: string }) {
               {threads.length > open.length && (
                 <details onToggle={(e) => e.currentTarget.open && markOpened(threads.filter((x) => !open.includes(x)))}>
                   <summary>{t.settled(threads.length - open.length)}</summary>
-                  {threads.filter((x) => !open.includes(x)).map((x) => <div key={x.id} className="done"><h3>{x.key ? x.label : t.whole}</h3><Talk slug={slug} thread={x} setBoard={setBoard} /></div>)}
+                  {threads.filter((x) => !open.includes(x)).map((x) => <div key={x.id} className="done"><h3>{x.key ? x.label : t.whole}</h3><Talk slug={slug} thread={x} take={take} /></div>)}
                 </details>
               )}
             </>
@@ -274,7 +276,11 @@ function SendKept({ count, send }: { count: number; send: () => Promise<void> })
   return <><Button variant="primary" size="lg" label={t.sendAll(count)} clickAction={() => send().catch(() => setFailed(true))} />{failed && <p className="problem" role="alert">{t.failed}</p>}</>
 }
 
-function Talk({ slug, thread, setBoard }: { slug: string; thread: Thread; setBoard: (b: Board) => void }) {
+/** Out from under the reply box, which covers the end of a conversation on a phone. */
+const inView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center' })
+
+function Talk({ slug, thread, take }: { slug: string; thread: Thread; take: (b: Board) => void }) {
+  const [failed, setFailed] = useState(false)
   return (
     <div className="talk">
       {thread.messages.map((m, i) => (
@@ -283,7 +289,8 @@ function Talk({ slug, thread, setBoard }: { slug: string; thread: Thread; setBoa
           <p>{m.text}</p>
         </div>
       ))}
-      <Button label={thread.done ? t.reopen : t.settle} clickAction={async () => setBoard(await settle(slug, thread.id, !thread.done))} />
+      <Button label={thread.done ? t.reopen : t.settle} clickAction={() => settle(slug, thread.id, !thread.done).then((b) => (take(b), setFailed(false)), () => setFailed(true))} />
+      {failed && <p className="problem" role="alert" ref={inView}>{t.notChanged}</p>}
     </div>
   )
 }

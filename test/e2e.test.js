@@ -843,6 +843,132 @@ test('a comment without an answer holds up no other one, and its box shows that 
   await page.close()
 })
 
+test('every button says when nothing was changed, and on a slow connection two presses do it once', { timeout: 120000 }, async () => {
+  for (const [name, screen] of Object.entries(SCREENS)) {
+    const { store } = talkboard, talked = `talked-${name}`, title = (x) => `${x} on a ${name}`, board = (x) => `${x}-${name}`
+    store.show(talked, { source: V1, title: title('Talked') })
+    for (const [key, text, answer] of [['#api', 'Who cancels?', 'The night job.'], ['#db', 'Which database?', 'The old one.']]) store.comment(talked, [{ key, label: key, text }]), store.reply(talked, key === '#api' ? 1 : 2, { text: answer })
+    store.settle(talked, 2, true)
+    for (const x of ['Starred', 'Renamed', 'Deleted', 'Trashed']) store.show(board(x.toLowerCase()), { source: `<h1>${x}</h1>`, title: title(x) })
+    store.remove(board('trashed'))
+
+    const context = await browser.newContext({ ...screen, locale: 'en-US' })
+    context.setDefaultTimeout(5000)
+    let cut = true
+    await context.route(/\/api\//, async (route) => {
+      if (route.request().method() === 'GET' && !route.request().url().includes('/pdf/')) return route.continue()
+      if (cut) return route.abort()
+      const response = await route.fetch()
+      await new Promise((r) => setTimeout(r, 600))
+      await route.fulfill({ response })
+    })
+    const button = (on, label) => on.getByRole('button', { name: label, exact: true })
+    /** Whether it comes true within 4 seconds. A page that went blank has nothing to ask. */
+    const soon = async (is) => {
+      for (const end = Date.now() + 4000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (await is()) return true
+      return false
+    }
+    const says = (on, words) => soon(() => on.getByText(words, { exact: true }).first().isVisible())
+    /** Whether the words can be read where they are: on a phone the reply box lies over the end of a conversation. */
+    const uncovered = (on, words) => on.getByText(words, { exact: true }).evaluateAll(([el]) => {
+      const { left, top, bottom } = el?.getBoundingClientRect() ?? {}
+      return !!el && [top + 2, bottom - 2].every((y) => document.elementFromPoint(left + 20, y) === el)
+    })
+    const messages = () => store.get(talked).threads.map((x) => x.messages.map((m) => m.text))
+
+    const list = await context.newPage(), dialog = list.getByRole('dialog'), ask = list.getByRole('alertdialog')
+    await list.goto(base)
+    await button(list, `Favorite: ${title('Starred')}`).evaluate((el) => el.scrollIntoView({ block: 'end' })) // the message goes above the list
+    await button(list, `Favorite: ${title('Starred')}`).click()
+    const failed = { favorite: [await says(list, 'Not changed. Try again'), await uncovered(list, 'Not changed. Try again')] }
+    if (shots) await list.screenshot({ path: join(shots, `cut-star-${name}.png`) })
+    await button(list, `Delete: ${title('Deleted')}`).click()
+    await button(ask, 'Move to trash').click()
+    failed.delete = [await says(list, 'Not deleted'), await list.getByRole('link', { name: title('Deleted') }).count()]
+    await ask.waitFor({ state: 'hidden' })
+    await button(list, `Rename: ${title('Renamed')}`).click()
+    await dialog.getByRole('textbox').fill(title('New name'))
+    await button(dialog, 'Save').click()
+    failed.rename = [await says(dialog, 'Not saved. Try again'), await dialog.getByRole('textbox').inputValue()]
+    assert.deepEqual(failed, { favorite: [true, true], delete: [true, 1], rename: [true, title('New name')] }, name)
+
+    cut = false
+    await button(dialog, 'Save').dblclick()
+    await dialog.waitFor({ state: 'hidden' })
+    await button(list, `Favorite: ${title('Starred')}`).dblclick()
+    await button(list, `Delete: ${title('Deleted')}`).click()
+    await button(ask, 'Move to trash').dblclick()
+    await button(list, `Delete: ${title('Deleted')}`).waitFor({ state: 'detached' })
+    await list.waitForTimeout(900) // the answer to the second press
+    assert.deepEqual([store.get(board('renamed')).title, store.get(board('starred')).favorite, store.has(board('deleted')), await list.locator('.problem').allInnerTexts()], [title('New name'), true, false, []], name)
+
+    cut = true
+    await list.goto(`${base}/?trash`)
+    const restore = button(list, `Restore: ${title('Trashed')}`)
+    await restore.click()
+    assert.deepEqual([await says(list, 'Not restored. Try again'), await restore.count()], [true, 1], name)
+    cut = false
+    await restore.dblclick()
+    await restore.waitFor({ state: 'detached' })
+    assert.deepEqual([store.has(board('trashed')), store.has(`${board('trashed')}-2`)], [true, false], name)
+    await list.close()
+
+    cut = true
+    const page = await context.newPage(), box = page.locator('aside textarea')
+    await page.goto(`${base}/${talked}`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+    await button(page, 'Export').click()
+    await page.getByText('PDF', { exact: true }).click()
+    assert.ok(await says(page, 'The file could not be made.'), name)
+    await button(page.getByRole('alertdialog'), 'Cancel').click()
+    await page.frameLocator('iframe').locator('[data-tb="#api"]').click()
+    await box.fill('And who is told?')
+    await button(page, 'Send').click()
+    assert.deepEqual([await says(page, 'Not sent. Your text is still here'), await box.inputValue()], [true, 'And who is told?'], name)
+    await button(page, 'Send later').click()
+    await button(page, 'Send all 1').click()
+    assert.deepEqual([await says(page, 'Not sent. Your text is still here'), await button(page, 'Send all 1').count()], [true, 1], name)
+    cut = false
+    await button(page, 'Send all 1').dblclick()
+    await button(page, 'Comments 1').click()
+    assert.deepEqual(messages(), [['Who cancels?', 'The night job.', 'And who is told?'], ['Which database?', 'The old one.']], name)
+
+    cut = true
+    await page.getByText('Resolved 1').click()
+    await button(page, 'Reopen').click()
+    assert.deepEqual([await says(page, 'Not changed. Try again'), await uncovered(page, 'Not changed. Try again'), await page.getByText('The old one.').count(), store.get(talked).threads[1].done], [true, true, 1, true], name)
+    if (shots) await page.screenshot({ path: join(shots, `cut-reopen-${name}.png`) })
+    cut = false
+    await button(page, 'Reopen').dblclick()
+    assert.ok(await soon(() => button(page, 'Reopen').count().then((n) => !n)) && !store.get(talked).threads[1].done, name)
+
+    cut = true
+    await page.locator('aside button.row', { hasText: '#api' }).click()
+    await box.fill('Half a thought')
+    await button(page, 'Resolve').click()
+    assert.deepEqual([await says(page, 'Not changed. Try again'), await uncovered(page, 'Not changed. Try again'), await page.getByText('The night job.').count(), await box.count() && await box.inputValue()], [true, true, 1, 'Half a thought'], name)
+    if (shots) await page.screenshot({ path: join(shots, `cut-resolve-${name}.png`) })
+    cut = false
+    await button(page, 'Resolve').dblclick()
+    assert.ok(await soon(() => button(page, 'Resolve').count().then((n) => !n)) && store.get(talked).threads[0].done, name)
+    assert.equal(await box.inputValue(), 'Half a thought', name)
+
+    // The agent answers while the person resolves. What the server said before that must not take the answer off the screen.
+    await page.frameLocator('iframe').locator('[data-tb="#db"]').click()
+    const settled = page.waitForResponse(/\/done\/2$/)
+    await button(page, 'Resolve').click()
+    assert.ok(await soon(async () => store.get(talked).threads[1].done), name)
+    await fetch(`${base}/api/boards/${talked}/replies/2`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'One more thing.' }) })
+    const came = await says(page, 'One more thing.')
+    await settled
+    await page.waitForTimeout(200)
+    assert.deepEqual([came, await page.getByText('One more thing.').count()], [true, 1], name)
+    await context.close()
+    store.favorite(board('starred'), false)
+    for (const slug of [talked, ...['starred', 'renamed', 'trashed'].map(board)]) store.remove(slug) // the next tests look at the list
+  }
+})
+
 test('a person renames a board from the list, and locks it with a star', { timeout: 60000 }, async () => {
   talkboard.store.show('named', { source: '<h1>Old name</h1>', title: 'Old name' })
   talkboard.store.comment('named', [{ text: 'Hm' }])
