@@ -842,6 +842,58 @@ test('who says what to whom keeps its settings in narrow columns, and the wide o
   assert.equal(await edge.locator('.messageText').evaluate((el) => getComputedStyle(el).stroke), 'none')
 })
 
+const drawn = (...lines) => `<h1>Shop</h1><pre class="mermaid">\nsequenceDiagram\n${lines.join('\n')}\n</pre>`
+const asked = ['P0->>P1: ask for the order', 'P1->>P2: look it up', 'P2-->>P0: here it is']
+
+test('a name of several lines stands under the picture of who says it, clear of the picture and the lifeline', { timeout: 60000 }, async () => {
+  const wrapped = drawn('actor P0 as Shop customer', 'participant P1 as Web shop', 'participant P2@{ "type": "entity" } as Order database', 'participant P3@{ "type": "database" } as Customer support desk', ...asked)
+  const written = drawn('box rgb(200,220,250) Our side', 'actor P0 as Shop<br/>customer', 'end', 'participant P1 as Web shop', 'participant P2@{ "type": "control" } as Order<br/>data<br/>base', ...asked)
+  for (const [slug, source, screen, count] of [['under-phone', wrapped, SCREENS.phone, 6], ['under-pc', written, SCREENS.pc, 4]]) {
+    const page = await open(slug, source, screen)
+    assert.deepEqual(await problems(page), [], slug)
+    const names = await page.evaluate(() => {
+      const edge = document.querySelector('div.mermaid svg').getBoundingClientRect().bottom, at = (el) => el.getBoundingClientRect()
+      return [...document.querySelectorAll('.participant text.actor')].filter((t) => t.querySelectorAll('tspan[x]').length > 1).map((t) => {
+        const line = t.closest('.actor-top') && at(t.closest('.participant').querySelector('.actor-line')), words = at(t)
+        return { text: t.textContent, over: at(t.previousElementSibling).bottom - words.top, line: line ? words.bottom - line.top : 0, out: words.bottom - edge }
+      })
+    })
+    assert.equal(names.length, count)
+    assert.deepEqual(names.filter((n) => n.over > 6 || n.line > 0 || n.out > 0), [], slug) // the box of the letters is a little higher than they are
+    await page.close()
+  }
+})
+
+test('on a phone who stands outside of a box of participants does not touch it', { timeout: 60000 }, async () => {
+  const page = await open('outside', drawn('participant P0 as Customer', 'box rgb(200,220,250) Our side', 'participant P1 as Order service', 'participant P2 as Database', 'end', 'participant P3 as Mail', ...asked), SCREENS.phone)
+  assert.equal((await talk(page)).shows, 100)
+  const [left, right, ...inside] = await page.evaluate(() => {
+    const at = (q) => document.querySelector(q).getBoundingClientRect(), frame = at('.boxes rect'), who = (id) => at(`.participant[data-id="${id}"] rect`)
+    return [frame.left - who('P0').right, who('P3').left - frame.right, who('P1').left - frame.left, frame.right - who('P2').right]
+  })
+  assert.ok(left >= 2 && right >= 2, `${left} ${right}`)
+  assert.ok(Math.min(...inside) >= 2, `${inside}`)
+  const long = await open('outside-long', drawn('box rgb(200,220,250) Everything that we run in our own building', 'participant P0 as Shop', 'end', 'participant P1 as Orders', 'participant P2 as Mail', ...asked), SCREENS.phone)
+  const past = await long.evaluate(() => {
+    const [frame, title] = [...document.querySelector('.boxes .box').children].map((el) => el.getBoundingClientRect())
+    return Math.max(frame.left - title.left, title.right - frame.right)
+  })
+  assert.ok(past < 0, `the title stays in its box: ${past}`)
+  await Promise.all([page.close(), long.close()])
+})
+
+test('on a phone a name in Japanese breaks between its words, and leaves no letter alone', { timeout: 60000 }, async () => {
+  const names = ['利用者', 'フロントエンド', '注文サービス', 'データベース', '配達センター']
+  const source = drawn(...names.map((n, i) => `participant P${i} as ${n}`), 'P0->>P1: 注文する', 'P1->>P2: 保存する')
+  const [pc, page] = [await open('ja-names', source), await open('ja-names', '', SCREENS.phone)]
+  const got = await page.evaluate(() => [...document.querySelectorAll('.actor-top text')].map((t) => [...t.querySelectorAll('tspan[x]')].map((l) => l.textContent)))
+  assert.deepEqual(got.map((lines) => lines.join('')).slice(1), names.slice(1))
+  assert.deepEqual(got[2], ['注文', 'サービス'])
+  assert.deepEqual(got.filter((lines) => lines.some((l) => [...l].length === 1 || l.startsWith('ー'))), [])
+  assert.deepEqual([(await talk(page)).shows, (await talk(page)).names], [100, (await talk(pc)).names])
+  await Promise.all([pc.close(), page.close()])
+})
+
 test('who says what to whom fits again when the window changes, with its marks', { timeout: 60000 }, async () => {
   const { store } = talkboard, key = '~reserve a book for the weekend'
   store.show('talk-turns', { source: TALK, title: 'Talk' })
