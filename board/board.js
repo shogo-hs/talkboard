@@ -1499,6 +1499,29 @@ function still() {
   return copy.outerHTML
 }
 
+/**
+ * Tells the page where the reader is, for the next version of the board to open there. What is being talked about counts by
+ * its place on the screen: pixels from the top lead somewhere else once a redraw has put something above it.
+ */
+let whole = false, about = null // whether all of it was in sight when the reader last scrolled or chose it
+function place(scrolled) {
+  const r = root.querySelector('.tb-picked')?.getBoundingClientRect()
+  // An answer can make the conversation cover it without any scrolling: the reader still had it in sight.
+  if (scrolled || about !== state.picked) whole = !!r && r.top > -1 && r.bottom < innerHeight + 1
+  about = state.picked
+  const seen = r && (whole || (r.bottom > 0 && r.top < innerHeight))
+  tell({ type: 'scroll', y: scrollY, key: seen ? state.picked : null, top: seen ? r.top : 0, whole })
+}
+
+function goBack({ y, key, top, whole }) {
+  scrollTo(0, y)
+  const el = key && byKey().get(key)
+  if (!el) return
+  scrollBy(0, el.getBoundingClientRect().top - top)
+  // It may have grown, or the conversation has. Somebody who had only a part of it in sight is reading right there, and stays.
+  if (whole) el.scrollIntoView({ block: 'nearest' })
+}
+
 function listen() {
   document.body.classList.add('tb-live')
   mendTaps()
@@ -1516,13 +1539,14 @@ function listen() {
   addEventListener('message', ({ source, data: m }) => {
     if (source !== parent || m?.tb !== 1) return
     if (m.type === 'state') Object.assign(state, m.state)
-    if (m.type === 'scroll') return scrollTo(0, m.y)
+    if (m.type === 'scroll') return goBack(m)
     if (m.type === 'still') return tell({ type: 'still', html: still() })
     root.querySelector('.tb-hover')?.classList.remove('tb-hover')
     if (m.type === 'reveal') byKey().get(m.key)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     paint()
+    if (m.type === 'state') place(false)
   })
-  addEventListener('scroll', () => tell({ type: 'scroll', y: scrollY }), { passive: true })
+  addEventListener('scroll', () => place(true), { passive: true })
   // Both widths: a board of slides is always as wide, but its rows stack by the width of the frame, which has no size at all until the page around it gives it a place.
   const size = () => `${root.clientWidth} ${document.documentElement.clientWidth}`
   let drawn = size()

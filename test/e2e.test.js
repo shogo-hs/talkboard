@@ -107,6 +107,79 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`the loop on a ${name
   await page.close()
 })
 
+for (const [name, screen] of Object.entries(SCREENS)) test(`what is being talked about stays in sight when a redraw moves it, on a ${name}`, { timeout: 60000 }, async () => {
+  const slug = `in-sight-${name}`, step = (i, more = '') => `<div class="box" id="s${i}"><strong>Step ${i}</strong><p>The parcel waits here until somebody has looked at it.${more}</p></div>`
+  const source = (above = '', more = '') => `<h1>A parcel</h1>${above}<div class="col">${Array.from({ length: 12 }, (_, i) => step(i + 1, i === 6 ? more : '')).join('')}</div>`
+  talkboard.store.show(slug, { source: source(), title: 'A parcel' })
+  const page = await browser.newPage({ ...screen, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  await page.goto(`${base}/${slug}`)
+  const board = page.frameLocator('iframe')
+  const drawn = (n) => page.waitForFunction((v) => document.querySelector('.stage iframe')?.src.includes(`/${v}`), n).then(() => board.locator('html[data-ready]').waitFor({ state: 'attached' }))
+  /** Where the seventh step is, once the board has stopped moving. */
+  const place = () => board.locator('#s7').evaluate(async (el) => {
+    let last
+    for (let same = 0; same < 10;) {
+      const { top, bottom } = el.getBoundingClientRect(), now = `${top} ${bottom} ${innerHeight}`
+      same = now === last ? same + 1 : 0
+      last = now
+      await new Promise((r) => setTimeout(r, 30))
+    }
+    const r = el.getBoundingClientRect()
+    return { top: Math.round(r.top), whole: r.top > -1 && r.bottom < innerHeight + 1, y: Math.round(scrollY) }
+  })
+  const ask = (path, method, body) => fetch(`${base}/api/boards/${slug}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const redraw = (text) => ask('', 'PUT', { source: text })
+  await drawn(1)
+  await board.locator('#s7').click()
+  await page.getByLabel('Comment').last().fill('Who looks at it?')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await page.locator('.message').waitFor()
+  // At the lower edge, where the answer covers it on a phone as it makes the conversation taller.
+  await place()
+  await board.locator('#s7').evaluate((el) => scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 2))
+  const before = await place()
+  assert.ok(before.whole)
+
+  // The answer comes as a longer step, with something new far above it.
+  const answer = 'The shop does, and then the courier. '.repeat(6)
+  await ask('/replies/1', 'POST', { text: answer })
+  await page.locator('.message.ai').waitFor()
+  const above = `<div class="group"><p>${'The shop packs the parcel and the courier brings it to the door. '.repeat(30)}</p></div>`
+  await redraw(source(above, ` ${answer}`))
+  await drawn(2)
+  const after = await place()
+  assert.ok(after.whole, `the whole step is in sight: ${JSON.stringify({ before, after })}`)
+
+  // A person who has scrolled away from it is left where they are.
+  await board.locator('html').evaluate(() => scrollTo(0, 0))
+  await place()
+  await redraw(source())
+  await drawn(3)
+  assert.equal((await place()).y, 0)
+
+  // So is one who has only a part of it in sight: the line being read stays, whether or not something above it has changed.
+  const parts = {
+    'the end of a step taller than the screen': [answer.repeat(12), (el) => scrollBy(0, el.getBoundingClientRect().bottom - innerHeight * 0.4)],
+    'the start of a step taller than the screen': [answer.repeat(12), (el) => scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.4)],
+    'the last of a step that fits': ['', (el) => scrollBy(0, el.getBoundingClientRect().bottom - 15)],
+  }
+  let n = 3
+  for (const [what, [more, read]] of Object.entries(parts)) {
+    await redraw(source('', ` ${more}`))
+    await drawn(++n)
+    await board.locator('#s7.tb-picked').evaluate(read)
+    const { top } = await place()
+    for (const [change, text] of [['the last word', source('', ` ${more}`) + '<p>Done</p>'], ['something above', source(above, ` ${more}`)]]) {
+      await redraw(text)
+      await drawn(++n)
+      const now = (await place()).top
+      assert.ok(Math.abs(now - top) <= 1, `${what}, when ${change} changes: ${top} became ${now}`)
+    }
+  }
+  await page.close()
+})
+
 for (const [name, screen] of Object.entries(SCREENS)) test(`the name of what was pointed at keeps its words apart, on a ${name}`, { timeout: 60000 }, async () => {
   const slug = `names-${name}`
   const names = {

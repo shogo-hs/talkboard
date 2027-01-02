@@ -40,7 +40,7 @@ export function BoardPage({ slug }: { slug: string }) {
   const [showChanged, setShowChanged] = useState(false)
   const [visit, setVisit] = useState(-1) // which of the changed things was last jumped to
   const frame = useRef<HTMLIFrameElement>(null)
-  const scroll = useRef(0)
+  const scroll = useRef<object>({ type: 'scroll', y: 0 }) // as the frame last told it
   const stage = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
 
@@ -81,11 +81,11 @@ export function BoardPage({ slug }: { slug: string }) {
       if (data.type === 'ready') {
         setDrawn({ keys: data.keys, changed: data.changed })
         setVisit(-1)
-        tell({ type: 'scroll', y: scroll.current }) // a redraw must not lose the place the person was looking at
+        tell(scroll.current) // a redraw must not lose the place the person was looking at
         setShowChanged(seen > 0 && seen < shown! && data.changed.length > 0 && data.changed.length * 2 <= data.keys.length)
         if (shown! > seen) setSeen(shown!)
       }
-      if (data.type === 'scroll' && Number.isFinite(data.y)) scroll.current = data.y
+      if (data.type === 'scroll' && Number.isFinite(data.y)) scroll.current = data
       if (data.type === 'pick') {
         setTarget(typeof data.key === 'string' ? { key: data.key, label: String(data.label) } : undefined)
         if (typeof data.key === 'string') setPanel(true)
