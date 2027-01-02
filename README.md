@@ -10,7 +10,7 @@ A long explanation in a terminal is hard to picture, and hard to answer: which p
 
 <img src="docs/phone-comment.en.png" alt="On a phone the boxes stack and the comment box opens below" width="300">
 
-- **Point instead of describing.** Tap a box, an arrow or a word in the drawing. The comment stays on it, even after a redraw. A reply you have not read has a dark mark, which turns light once you open it in that browser.
+- **Point instead of describing.** Tap a box, an arrow or a word in the drawing. The comment stays on it, even after a redraw. A reply you have not read has a dark mark, which turns light once you open it in that browser. While you work in another tab, the name of the board's tab starts with the number of new replies, `(1)`; it can take up to a minute to appear.
 - **Readable on a phone.** On a narrow screen the boxes stack and the arrows are routed again.
 - **See what is still open.** Undecided parts look hand-sketched. Anything the agent has not verified is gray and marked "not checked".
 - **Any language on the board.** Write boards and comments in the language you think in. The interface itself is in English.
@@ -232,7 +232,7 @@ Before you hand it on:
 ## What it cannot do yet
 
 - Drawing by hand, moving boxes
-- Notifications when an answer arrives
+- Notifications outside the browser when an answer arrives
 - Telling people apart: every comment is from the same "You"
 
 Found a bug, or missing something? [Open an issue](https://github.com/shogo-hs/talkboard/issues).

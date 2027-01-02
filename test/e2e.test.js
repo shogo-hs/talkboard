@@ -360,6 +360,7 @@ async function replies(slug, screen) {
     /** The button under the board, and the things with a dark mark of an answer. */
     sees: async (page) => [await page.locator('footer button').last().innerText(), await board(page).locator('.tb-pin').evaluateAll((pins, ids) => pins.flatMap((pin, i) => pin.matches('.answered:not(.old)') ? [ids[i]] : []), IDS)],
     read: async (page, id) => {
+      await page.bringToFront() // in a tab behind another one the browser may not know yet where the frame is, and the click goes to the page around it
       await board(page).locator(`[data-tb="#${id}"]`).first().click()
       await page.locator('aside .talk').first().waitFor()
       await page.waitForTimeout(200)
@@ -507,6 +508,53 @@ test('a reply read in one tab is read in the others, and one that comes to a hid
   ask()
   await reply(1, 'An answer on the new board.')
   assert.equal(await listed(list), 'New replies 1')
+  await context.close()
+})
+
+test('the tabs say how many replies are new while the person is in another tab, and stop once they are read', { timeout: 60000 }, async () => {
+  const slug = 'title-news', other = 'title-other', { context, draw, ask, reply, open, read } = await replies(slug, SCREENS.pc)
+  draw(other)
+  ask()
+  ask(other)
+  const page = await context.newPage(), list = await context.newPage()
+  await list.route('**/api/boards', async (route) => { // without what the other tests left unread
+    const response = await route.fetch()
+    await route.fulfill({ response, json: (await response.json()).filter((b) => [slug, other].includes(b.slug)) })
+  })
+  await context.addInitScript(() => {
+    let state = 'visible'
+    Object.defineProperty(document, 'visibilityState', { get: () => state })
+    globalThis.turn = (to) => (state = to, document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+  })
+  await context.clock.install()
+  /** What the two tabs are called, once that is `want` or has had its time. */
+  const named = async (...want) => {
+    for (const [i, tab] of [page, list].entries()) for (let n = 0; n < 30 && (await tab.title()) !== want[i]; n++) await tab.waitForTimeout(100)
+    assert.deepEqual([await page.title(), await list.title()], want)
+  }
+  const later = () => context.clock.runFor(30000) // a hidden page asks only now and then
+
+  await open(page)
+  await list.goto(base)
+  await named('title-news — talkboard', 'talkboard')
+  for (const tab of [page, list]) await tab.evaluate(() => globalThis.turn('hidden'))
+  await reply(1, 'An answer.')
+  await later()
+  await named('(1) title-news — talkboard', '(1) talkboard')
+  await reply(2, 'Another answer.')
+  await reply(1, 'An answer on the other board.', { name: other })
+  await later()
+  await named('(2) title-news — talkboard', '(3) talkboard')
+
+  await page.evaluate(() => globalThis.turn('visible'))
+  await read(page, 'desk')
+  await named('(1) title-news — talkboard', '(2) talkboard')
+  await read(page, 'shelf')
+  await named('title-news — talkboard', '(1) talkboard')
+  await open(page, other)
+  await named('(1) title-other — talkboard', '(1) talkboard')
+  await read(page, 'desk')
+  await named('title-other — talkboard', 'talkboard')
   await context.close()
 })
 

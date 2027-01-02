@@ -44,7 +44,7 @@ export function BoardPage({ slug }: { slug: string }) {
   const stage = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
 
-  const load = useCallback(() => getBoard(slug).then((b) => (setBoard(b), setProblem(''), (document.title = `${b.title} — talkboard`)))
+  const load = useCallback(() => getBoard(slug).then((b) => (setBoard(b), setProblem('')))
     .catch((e) => setProblem(!(e instanceof Failed) ? t.lost : e.status === 401 ? t.key : e.status === 404 ? t.missing : e.status === 500 ? t.damaged : t.lost)), [slug])
   useEffect(() => follow(load, (up) => !up && setProblem(t.lost)), [load])
 
@@ -107,6 +107,8 @@ export function BoardPage({ slug }: { slug: string }) {
   }
   const fresh = (x: Thread) => x.messages.at(-1)!.by === 'agent' && (opened[x.id] ?? '') < x.messages.at(-1)!.at
   const news = open.filter(fresh).length
+  // The tab is all that is left of the page while the person works in another one.
+  useEffect(() => void (board && (document.title = `${news ? `(${news}) ` : ''}${board.title} — talkboard`)), [board, news])
   /** Starts from what is stored, as another tab may have had more open, and newer. */
   const markOpened = (list: Thread[]) => {
     const all = kept<Record<number, string>>(openedName(slug), {})

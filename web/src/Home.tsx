@@ -60,6 +60,8 @@ export function Home() {
     addEventListener('storage', sync)
     return () => removeEventListener('storage', sync)
   }, [])
+  const news = boards?.reduce((n, b) => n + countNew(b), 0)
+  useEffect(() => void (document.title = `${news ? `(${news}) ` : ''}talkboard`), [news])
   return (
     <main className="home">
       <div className="top"><h1>{t.boards}</h1><Button variant="secondary" size="lg" label={t.trash} href="/?trash" /></div>
