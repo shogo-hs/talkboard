@@ -126,7 +126,7 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`what is being talked
       await new Promise((r) => setTimeout(r, 30))
     }
     const r = el.getBoundingClientRect()
-    return { top: Math.round(r.top), whole: r.top >= 0 && r.bottom <= innerHeight, y: Math.round(scrollY) }
+    return { top: Math.round(r.top), whole: r.top > -1 && r.bottom < innerHeight + 1, y: Math.round(scrollY) }
   })
   const ask = (path, method, body) => fetch(`${base}/api/boards/${slug}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const redraw = (text) => ask('', 'PUT', { source: text })
@@ -135,6 +135,9 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`what is being talked
   await page.getByLabel('Comment').last().fill('Who looks at it?')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await page.locator('.message').waitFor()
+  // At the lower edge, where the answer covers it on a phone as it makes the conversation taller.
+  await place()
+  await board.locator('#s7').evaluate((el) => scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 2))
   const before = await place()
   assert.ok(before.whole)
 
@@ -142,7 +145,8 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`what is being talked
   const answer = 'The shop does, and then the courier. '.repeat(6)
   await ask('/replies/1', 'POST', { text: answer })
   await page.locator('.message.ai').waitFor()
-  await redraw(source(`<div class="group"><p>${'The shop packs the parcel and the courier brings it to the door. '.repeat(30)}</p></div>`, ` ${answer}`))
+  const above = `<div class="group"><p>${'The shop packs the parcel and the courier brings it to the door. '.repeat(30)}</p></div>`
+  await redraw(source(above, ` ${answer}`))
   await drawn(2)
   const after = await place()
   assert.ok(after.whole, `the whole step is in sight: ${JSON.stringify({ before, after })}`)
@@ -153,6 +157,26 @@ for (const [name, screen] of Object.entries(SCREENS)) test(`what is being talked
   await redraw(source())
   await drawn(3)
   assert.equal((await place()).y, 0)
+
+  // So is one who has only a part of it in sight: the line being read stays, whether or not something above it has changed.
+  const parts = {
+    'the end of a step taller than the screen': [answer.repeat(12), (el) => scrollBy(0, el.getBoundingClientRect().bottom - innerHeight * 0.4)],
+    'the start of a step taller than the screen': [answer.repeat(12), (el) => scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.4)],
+    'the last of a step that fits': ['', (el) => scrollBy(0, el.getBoundingClientRect().bottom - 15)],
+  }
+  let n = 3
+  for (const [what, [more, read]] of Object.entries(parts)) {
+    await redraw(source('', ` ${more}`))
+    await drawn(++n)
+    await board.locator('#s7.tb-picked').evaluate(read)
+    const { top } = await place()
+    for (const [change, text] of [['the last word', source('', ` ${more}`) + '<p>Done</p>'], ['something above', source(above, ` ${more}`)]]) {
+      await redraw(text)
+      await drawn(++n)
+      const now = (await place()).top
+      assert.ok(Math.abs(now - top) <= 1, `${what}, when ${change} changes: ${top} became ${now}`)
+    }
+  }
   await page.close()
 })
 
