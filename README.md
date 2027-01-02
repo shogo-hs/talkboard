@@ -10,7 +10,7 @@ A long explanation in a terminal is hard to picture, and hard to answer: which p
 
 <img src="docs/phone-comment.en.png" alt="On a phone the boxes stack and the comment box opens below" width="300">
 
-- **Point instead of describing.** Tap a box, an arrow or a word in the drawing. The comment stays on it, even after a redraw. A reply you have not read has a dark mark, which turns light once you open it in that browser. While you work in another tab, the name of the board's tab starts with the number of new replies, `(1)`; it can take up to a minute to appear.
+- **Point instead of describing.** Tap a box, an arrow or a word in the drawing. The comment stays on it, even after a redraw. A reply you have not read has a dark mark, which turns light once you open it in that browser. While you work in another tab, the name of the board's tab starts with the number of comments that have a new reply, `(1)`. It can take up to a minute to appear, and in a tab that the browser has put to sleep it appears when you come back.
 - **Readable on a phone.** On a narrow screen the boxes stack and the arrows are routed again.
 - **See what is still open.** Undecided parts look hand-sketched. Anything the agent has not verified is gray and marked "not checked".
 - **Any language on the board.** Write boards and comments in the language you think in. The interface itself is in English.
@@ -41,7 +41,7 @@ If it worked, you will see a line like this:
 published checkout v1: http://127.0.0.1:4870/checkout
 ```
 
-Open the address, tap something, and leave a comment. No agent is connected yet, so nothing answers. `talkboard comments checkout` prints what your agent would read.
+Open the address, tap something, and leave a comment. If talkboard runs over SSH or in a container, the address does not open on your PC yet: [one step is missing](#when-talkboard-runs-over-ssh-or-in-a-container). No agent is connected yet, so nothing answers. `talkboard comments checkout` prints what your agent would read.
 
 ## Teach your agent to draw
 
@@ -201,7 +201,29 @@ With `--port`, or with one address of this machine as `--host`, the other comman
 
 If the proxy already decides who gets in, `--no-key` drops the key. Then anyone who reaches that address can read and write.
 
-An agent on another machine can use the same server with `TALKBOARD_URL='https://…/?key=…'`.
+## When talkboard runs over SSH or in a container
+
+`127.0.0.1` in the address means the machine where talkboard runs. To open it in the browser of your own PC, bring port 4870 over. The steps here are for a machine that only you use.
+
+**Over SSH.** Run this on your PC, with the name you log in with, and leave it open:
+
+```bash
+ssh -L 4870:127.0.0.1:4870 you@server
+```
+
+The addresses your agent gives you now open on your PC as they are, without a key. If 4870 is already in use there, by a talkboard of its own for example, write `-L 4871:127.0.0.1:4870` and change 4870 to 4871 in the address.
+
+**In VS Code, with Remote-SSH or Dev Containers.** Look in the Ports view. If 4870 is not listed, press "Add Port" and type it. When VS Code shows another local port, use that number in the address.
+
+**In a container you start yourself.** Publish the port when you create it, with `docker run -p 127.0.0.1:4870:4870 …`. Inside it, if a board was shown already, restart the container or [stop the server in the background](#open-it-on-your-phone). Then start the server like this and keep it running:
+
+```bash
+talkboard serve --host 0.0.0.0 --public-url http://localhost:4870
+```
+
+It prints several addresses. Open the one that starts with `http://localhost:4870/?key=` once; your browser remembers the key, and the addresses your agent gives you open from then on. Boards are kept inside the container, in `~/.local/share/talkboard`: mount a folder there if they should outlive it.
+
+**With one server for several machines.** An agent elsewhere can use a server you already reach over HTTPS: set `TALKBOARD_URL='https://…/?key=…'` for it.
 
 ## Give it to somebody without talkboard
 
