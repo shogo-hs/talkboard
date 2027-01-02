@@ -38,8 +38,8 @@ export const boardPdf = async (slug: string, n: number) => {
 }
 export const renameBoard = (slug: string, title: string) => call<Board>(`${at(slug)}/title`, { title }, 'PUT')
 export const setFavorite = (slug: string, favorite: boolean) => call<Board>(`${at(slug)}/favorite`, { favorite }, 'PUT')
-/** Also forgets what this browser kept for the board, so that a new one with the same name starts clean. */
-export const deleteBoard = (slug: string) => call(at(slug), undefined, 'DELETE').then(() => ['seen', 'kept', 'met'].forEach((k) => localStorage.removeItem(`talkboard-${k}-${slug}`)))
+/** Also forgets what this browser kept for the board, so that a new one with the same name starts clean. A board that is gone already, by a second press or from another tab, is deleted too. */
+export const deleteBoard = (slug: string) => call(at(slug), undefined, 'DELETE').catch((e) => { if (e.status !== 404) throw e }).then(() => ['seen', 'kept', 'met'].forEach((k) => localStorage.removeItem(`talkboard-${k}-${slug}`)))
 
 export function kept<T>(name: string, first: T): T {
   try {

@@ -52,7 +52,7 @@ export function Trash() {
 export function Home() {
   const { items: boards, setItems: setBoards, problem, setProblem } = useList(listBoards)
   const [leaving, setLeaving] = useState<Listed>() // the board the person is asked about
-  const star = (b: Listed) => setFavorite(b.slug, !b.favorite).then(({ favorite }) => setBoards((all) => all?.map((x) => (x.slug === b.slug ? { ...x, favorite } : x))), () => setProblem(t.favoriteFailed))
+  const star = (b: Listed) => setFavorite(b.slug, !b.favorite).then(({ favorite }) => setBoards((all) => all?.map((x) => (x.slug === b.slug ? { ...x, favorite } : x))), () => setProblem(t.notChanged))
   const [naming, setNaming] = useState<Listed>() // the board the person gives another name
   const [, redraw] = useState({})
   useEffect(() => {

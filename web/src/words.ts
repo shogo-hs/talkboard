@@ -8,7 +8,7 @@ export const t = {
   exportPdf: 'PDF', exportHtml: 'Web page (HTML)', exportPdfAsk: 'Save this board as a PDF?', exportPdfNote: (slides: boolean) => `${slides ? 'One page per slide.' : 'The whole board on one long page.'} Comments are not included.`, exportPdfMaking: 'Making the PDF. This takes a few seconds.', exportNoBrowser: 'A PDF needs Chrome or Chromium on the computer where talkboard runs, and it did not start there.',
   exportSize: (bytes: number) => `Size: ${(bytes / 1e6).toFixed(1)} MB.`, exportKept: (n: number) => `Before you hand it on: what a camera or an editor wrote into ${n === 1 ? 'one picture' : `${n} pictures`}, such as the place of a photo, could not be taken out.`, exportFailed: 'The file could not be made.', again: 'Try again',
   id: 'ID', copyId: (id: string) => `Copy ID: ${id}`, copied: 'Copied', copyFailed: 'Not copied',
-  favorite: 'Favorite', locked: 'Unstar to delete', favoriteFailed: 'Not changed. Try again',
+  favorite: 'Favorite', locked: 'Unstar to delete', notChanged: 'Not changed. Try again',
   trash: 'Trash', trashNone: 'The trash is empty', trashNote: 'Boards stay here for 3 days, then they are deleted for good.', until: (at: string) => `Deletes ${at}`, restore: 'Restore', restoreFailed: 'Not restored. Try again',
   latest: ' (latest)', version: (n: number) => `Version ${n}`, changed: (n: number, at: number) => `See changes ${at ? `${at}/` : ''}${n}`,
   watching: 'Your agent is waiting', noticed: 'Your agent has read your comments', away: 'Your agent is away and will read this when it is back',
