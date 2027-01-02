@@ -969,6 +969,73 @@ test('every button says when nothing was changed, and on a slow connection two p
   }
 })
 
+test('what a button could not change is said beside it each time, and no longer than it is true', { timeout: 90000 }, async () => {
+  const { store } = talkboard, said = 'Not changed. Try again'
+  for (const [name, screen] of Object.entries({ ...SCREENS, small: { ...SCREENS.phone, viewport: { width: 360, height: 560 } }, lying: { ...SCREENS.phone, viewport: { width: 844, height: 390 } } })) {
+    const slug = `unchanged-${name}`
+    store.show(slug, { source: V1, title: slug })
+    store.comment(slug, [{ key: '#api', label: 'Order API', text: 'Who cancels an order that nobody paid for?\n'.repeat(12) }])
+    store.reply(slug, 1, { text: 'The night job does.\n'.repeat(12) })
+    const page = await browser.newPage({ ...screen, locale: 'en-US' })
+    page.setDefaultTimeout(5000)
+    let lost = (route) => route.abort()
+    await page.route(/\/done\//, (route) => lost(route))
+    await page.goto(`${base}/${slug}`)
+    await page.frameLocator('iframe').locator('html[data-ready]').waitFor({ state: 'attached' })
+    await page.frameLocator('iframe').locator('[data-tb="#api"]').click()
+    const button = page.getByRole('button', { name: 'Resolve', exact: true }), problem = page.getByText(said, { exact: true })
+    await button.waitFor()
+    const readable = []
+    for (const press of [1, 2]) {
+      // Only the upper edge of the button looks out from above the reply box.
+      // Pressed from inside the page: on a busy computer it may move between a measurement and a click of the mouse.
+      await page.locator('.talk button:not([aria-busy=true], [aria-disabled=true], :disabled)').waitFor()
+      const gone = page.waitForEvent('requestfailed')
+      await button.evaluate((el) => {
+        const panel = el.closest('aside'), box = panel.querySelector('.composer')
+        for (let i = 0; i < 3; i++) panel.scrollTop += el.getBoundingClientRect().top + 12 - box.getBoundingClientRect().top
+        el.click()
+      })
+      await gone
+      await problem.waitFor()
+      await page.waitForTimeout(200)
+      readable.push(await problem.evaluate((el) => {
+        const { left, top, bottom } = el.getBoundingClientRect()
+        return [top + 2, bottom - 2].every((y) => document.elementFromPoint(left + 20, y) === el)
+      }))
+      if (shots) await page.screenshot({ path: join(shots, `unchanged-${name}-${press}.png`) })
+    }
+    assert.deepEqual(readable, [true, true], name)
+
+    // The server resolves it, and only its answer is lost. A reply from just before keeps the conversation on the screen.
+    lost = async (route) => (store.reply(slug, 1, { text: 'I am on it.' }), await route.fetch(), route.abort())
+    await button.click()
+    await page.getByRole('button', { name: 'Reopen', exact: true }).waitFor()
+    await page.waitForTimeout(300)
+    assert.deepEqual([store.get(slug).threads[0].done, await problem.count()], [true, 0], `${name}: it was changed`)
+    await page.close()
+    store.remove(slug)
+  }
+
+  for (let i = 0; i < 12; i++) store.show(`shelf-${i}`, { source: '<h1>Shelf</h1>', title: `Shelf ${i}` })
+  const list = await browser.newPage({ ...SCREENS.phone, locale: 'en-US' })
+  await list.route(/\/favorite$/, (route) => route.abort())
+  await list.goto(base)
+  const inSight = () => list.getByText(said, { exact: true }).evaluate((el) => el.getBoundingClientRect().bottom > 0)
+  const seen = []
+  for (const press of [1, 2]) {
+    await list.getByRole('button', { name: 'Favorite: Shelf 2', exact: true }).click()
+    await list.getByText(said, { exact: true }).waitFor()
+    await list.waitForTimeout(200)
+    seen.push(await inSight())
+    await list.evaluate(() => document.querySelector('.problem').getAnimations().forEach((x) => x.finish())) // the seconds it stays
+    seen.push(await inSight())
+  }
+  assert.deepEqual(seen, [true, false, true, false], 'it does not lie over the list for good')
+  await list.close()
+  for (let i = 0; i < 12; i++) store.remove(`shelf-${i}`)
+})
+
 test('a person renames a board from the list, and locks it with a star', { timeout: 60000 }, async () => {
   talkboard.store.show('named', { source: '<h1>Old name</h1>', title: 'Old name' })
   talkboard.store.comment('named', [{ text: 'Hm' }])

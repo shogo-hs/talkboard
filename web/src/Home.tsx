@@ -11,11 +11,16 @@ import { t } from './words.ts'
 function useList<T>(get: () => Promise<T[]>) {
   const [items, setItems] = useState<T[]>()
   const [problem, setProblem] = useState('')
+  const [failed, setFailed] = useState<{ text: string; at: number }>() // the last button that changed nothing
   useEffect(() => follow(
-    () => get().then((all) => (setItems(all), setProblem(''))).catch((e) => setProblem(e instanceof Failed && e.status === 401 ? t.key : t.lost)),
+    () => get().then((all) => (setItems(all), setProblem(''), setFailed(undefined))).catch((e) => setProblem(e instanceof Failed && e.status === 401 ? t.key : t.lost)),
     (up) => !up && setProblem(t.lost),
   ), [get])
-  return { items, setItems, problem, setProblem }
+  const problems = <>
+    {problem && <p className="problem" role="status">{problem}</p>}
+    {failed && <p key={failed.at} className="problem failed" role="status">{failed.text}</p>}
+  </>
+  return { items, setItems, problems, fail: (text: string) => setFailed({ text, at: Date.now() }) }
 }
 
 const when = (at: string) => new Date(at).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -25,13 +30,13 @@ const Name = ({ children }: { children: string }) => <strong lang={/[\u3040-\u30
 const Star = () => <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
 
 export function Trash() {
-  const { items: boards, setItems, problem, setProblem } = useList(listTrash)
-  const restore = (b: Trashed) => restoreBoard(b.id).then(() => setItems((all) => all?.filter((x) => x.id !== b.id)), () => setProblem(t.restoreFailed))
+  const { items: boards, setItems, problems, fail } = useList(listTrash)
+  const restore = (b: Trashed) => restoreBoard(b.id).then(() => setItems((all) => all?.filter((x) => x.id !== b.id)), () => fail(t.restoreFailed))
   return (
     <main className="home">
       <a className="back" href="/">‹ {t.boards}</a>
       <h1>{t.trash}</h1>
-      {problem && <p className="problem" role="status">{problem}</p>}
+      {problems}
       {boards && <p className="soft">{boards.length ? t.trashNote : t.trashNone}</p>}
       <ul>
         {boards?.map((b) => (
@@ -50,9 +55,9 @@ export function Trash() {
 }
 
 export function Home() {
-  const { items: boards, setItems: setBoards, problem, setProblem } = useList(listBoards)
+  const { items: boards, setItems: setBoards, problems, fail } = useList(listBoards)
   const [leaving, setLeaving] = useState<Listed>() // the board the person is asked about
-  const star = (b: Listed) => setFavorite(b.slug, !b.favorite).then(({ favorite }) => setBoards((all) => all?.map((x) => (x.slug === b.slug ? { ...x, favorite } : x))), () => setProblem(t.notChanged))
+  const star = (b: Listed) => setFavorite(b.slug, !b.favorite).then(({ favorite }) => setBoards((all) => all?.map((x) => (x.slug === b.slug ? { ...x, favorite } : x))), () => fail(t.notChanged))
   const [naming, setNaming] = useState<Listed>() // the board the person gives another name
   const [, redraw] = useState({})
   useEffect(() => {
@@ -65,7 +70,7 @@ export function Home() {
   return (
     <main className="home">
       <div className="top"><h1>{t.boards}</h1><Button variant="secondary" size="lg" label={t.trash} href="/?trash" /></div>
-      {problem && <p className="problem" role="status">{problem}</p>}
+      {problems}
       {boards?.length === 0 && <><p><strong>{t.none}</strong></p><p className="soft">{t.noneHow}</p></>}
       <ul>
         {boards?.map((b) => (
@@ -92,7 +97,7 @@ export function Home() {
         {naming && <Rename board={naming} close={() => setNaming(undefined)} renamed={(title) => setBoards((all) => all?.map((b) => (b.slug === naming.slug ? { ...b, title } : b)))} />}
       </Dialog>
       <AlertDialog isOpen={!!leaving} onOpenChange={() => setLeaving(undefined)} title={t.removeAsk(leaving?.title ?? '')} description={t.removeNote} cancelLabel={t.cancel} actionLabel={t.removeYes}
-        onAction={() => deleteBoard(leaving!.slug).then(() => setBoards((all) => all?.filter((b) => b.slug !== leaving!.slug)), () => setProblem(t.removeFailed)).finally(() => setLeaving(undefined))} />
+        onAction={() => deleteBoard(leaving!.slug).then(() => setBoards((all) => all?.filter((b) => b.slug !== leaving!.slug)), () => fail(t.removeFailed)).finally(() => setLeaving(undefined))} />
     </main>
   )
 }

@@ -276,11 +276,16 @@ function SendKept({ count, send }: { count: number; send: () => Promise<void> })
   return <><Button variant="primary" size="lg" label={t.sendAll(count)} clickAction={() => send().catch(() => setFailed(true))} />{failed && <p className="problem" role="alert">{t.failed}</p>}</>
 }
 
-/** Out from under the reply box, which covers the end of a conversation on a phone. */
-const inView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center' })
-
 function Talk({ slug, thread, take }: { slug: string; thread: Thread; take: (b: Board) => void }) {
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<boolean>() // what `done` stayed at
+  // The change arrived after all, and only the answer to it was lost.
+  if (failed !== undefined && failed !== thread.done) setFailed(undefined)
+  const foot = useRef<HTMLDivElement>(null)
+  const change = () => settle(slug, thread.id, !thread.done).then(take, () => {
+    flushSync(() => setFailed(thread.done))
+    const box = document.querySelector('.composer') // it lies over the end of a conversation that is scrolled up
+    if (foot.current && box && foot.current.getBoundingClientRect().bottom > box.getBoundingClientRect().top) foot.current.scrollIntoView()
+  })
   return (
     <div className="talk">
       {thread.messages.map((m, i) => (
@@ -289,8 +294,10 @@ function Talk({ slug, thread, take }: { slug: string; thread: Thread; take: (b: 
           <p>{m.text}</p>
         </div>
       ))}
-      <Button label={thread.done ? t.reopen : t.settle} clickAction={() => settle(slug, thread.id, !thread.done).then((b) => (take(b), setFailed(false)), () => setFailed(true))} />
-      {failed && <p className="problem" role="alert" ref={inView}>{t.notChanged}</p>}
+      <div className="settle" ref={foot}>
+        <Button label={thread.done ? t.reopen : t.settle} clickAction={change} />
+        {failed !== undefined && <p className="problem" role="alert">{t.notChanged}</p>}
+      </div>
     </div>
   )
 }
