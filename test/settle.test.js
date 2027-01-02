@@ -745,3 +745,62 @@ const words = ['take it all back', 'bring back the rest', 'bring back what is le
     await fresh.close()
   }
 })
+
+const TALK = `<h1>A library</h1><pre class="mermaid">
+sequenceDiagram
+  participant R as Reader
+  participant LibrarySite
+  participant C as 予約の受付係
+  participant M as Mail
+  R->>LibrarySite: reserve a book for the weekend
+  LibrarySite->>LibrarySite: looks for a copy
+  LibrarySite->>M: tell the reader
+  rect rgb(220, 240, 220)
+  C->>R: 受け取れる日を知らせる
+  end
+  alt nobody brings one back
+    M-->>R: wait
+  else one is back
+    M-->>LibrarySite: sent on Friday
+  end
+</pre>`
+const talk = (scope) => scope.evaluate(() => {
+  const holder = document.querySelector('div.mermaid'), { problems, objects } = globalThis.talkboardCheck()
+  return { shows: Math.round((holder.clientWidth / holder.scrollWidth) * 100), problems: problems.map((p) => p.message), names: objects.map((o) => `${o.key} ${o.label}`).sort() }
+})
+
+test('who says what to whom fits a phone, and no line runs through the words', { timeout: 60000 }, async () => {
+  const pages = [await open('talk', TALK), await open('talk', '', SCREENS.phone)]
+  const [pc, phone] = [await talk(pages[0]), await talk(pages[1])]
+  assert.deepEqual([pc.shows, pc.problems, phone.shows, phone.problems], [100, [], 100, []])
+  assert.deepEqual(phone.names, pc.names, 'a comment finds its words at both widths')
+  assert.ok(phone.names.includes('~reserve a book for the weekend reserve a book for the weekend'))
+  // The edge of the letters has the colour they stand on.
+  for (const page of pages) assert.deepEqual(await page.evaluate(() => ['~tell the reader', '~受け取れる日を知らせる'].map((key) => getComputedStyle(document.querySelector(`[data-tb="${key}"]`)).stroke)), ['rgb(255, 255, 255)', 'rgb(220, 240, 220)'])
+  // A name that is one long word is not cut: that drawing scrolls, as before.
+  const long = await talk(await open('talk-long', TALK.replace('Mail', 'Internationalization'), SCREENS.phone))
+  assert.ok(long.shows < 60 && long.problems.some((p) => /Only the left/.test(p)), JSON.stringify(long))
+  for (const page of pages) await page.close()
+})
+
+test('who says what to whom fits again when the window changes, with its marks', { timeout: 60000 }, async () => {
+  const { store } = talkboard, key = '~reserve a book for the weekend'
+  store.show('talk-turns', { source: TALK, title: 'Talk' })
+  store.comment('talk-turns', [{ key, label: 'reserve a book for the weekend', text: 'Which weekend?', version: 1 }])
+  const page = await browser.newPage(SCREENS.pc)
+  await page.goto(`${base}/talk-turns`)
+  const frame = page.frameLocator('iframe')
+  await frame.locator('html[data-ready]').waitFor({ state: 'attached' })
+  const width = () => page.frames()[1].evaluate(() => document.querySelector('div.mermaid svg')?.viewBox.baseVal.width)
+  const wide = await width()
+  for (const [screen, narrow] of [[SCREENS.phone, true], [SCREENS.pc, false]]) {
+    await page.setViewportSize(screen.viewport)
+    await page.waitForTimeout(100)
+    for (let i = 0; i < 50 && (await width()) < wide !== narrow; i++) await page.waitForTimeout(100)
+    assert.deepEqual([(await width()) < wide, (await talk(page.frames()[1])).shows], [narrow, 100])
+    await frame.locator('.tb-pin').waitFor()
+    const [pin, words] = await page.frames()[1].evaluate((k) => [document.querySelector('.tb-pin'), document.querySelector(`[data-tb="${k}"]`)].map((el) => el.getBoundingClientRect().toJSON()), key)
+    assert.ok(Math.abs(pin.top + pin.height / 2 - words.top) < 20, `${pin.top} ${words.top}`)
+  }
+  await page.close()
+})

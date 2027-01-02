@@ -538,6 +538,104 @@ async function drawMermaid() {
     }
     if (holder.matches('.tb-error')) problem('mermaid', `Mermaid block ${i + 1} does not parse: ${holder.textContent.replace('Mermaid: ', '')}`, 'error')
     block.replaceWith(holder)
+    const svg = holder.querySelector('svg')
+    if (svg?.querySelector('.actor-line')) talks.push({ i, holder, wide: svg, text: block.textContent })
+  }
+}
+
+const talks = [] // the sequence diagrams: who says what to whom
+
+/** Where Mermaid wraps a line, the space is gone from the words: puts it back, so that an object has one name at every width. False when a word was cut in two. */
+function mendWraps(svg, wide) {
+  const was = [...wide.querySelectorAll('text')], now = [...svg.querySelectorAll('text')]
+  return was.length === now.length && now.every((text, i) => {
+    const words = was[i].textContent, lines = (el) => [...el.querySelectorAll('tspan[x]')]
+    const breaks = new Set() // where the source itself ends a line
+    lines(was[i]).reduce((at, line) => (breaks.add(at), at + line.textContent.length), 0)
+    let at = 0
+    for (const line of lines(text)) {
+      const gap = words.slice(at).match(/^\s*/)[0]
+      if (gap) {
+        const space = document.createElementNS(NS, 'tspan')
+        space.setAttribute('font-size', '0') // it must not push the centred line aside
+        space.textContent = gap
+        line.before(space)
+      } else if (!breaks.has(at) && /^[\p{L}\p{N}]{2}/u.test(words.slice(at - 1)) && !/^(\p{Ll}\p{Lu}|.?[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}ー])/u.test(words.slice(at - 1))) return false
+      at += gap.length
+      if (!words.startsWith(line.textContent, at)) return false
+      at += line.textContent.length
+      // One last letter or bracket does not get a line of its own. In the box of a name there is no room for it.
+      const before = line.previousElementSibling
+      if (at === words.length && !gap && before && [...line.textContent].length === 1 && !text.closest('.actor-top, .actor-bottom')) {
+        const down = line.getAttribute('y') - before.getAttribute('y')
+        before.append(line.textContent)
+        line.remove()
+        for (const el of lines(text)) el.setAttribute('y', Number(el.getAttribute('y')) + down)
+      }
+    }
+    return text.textContent === words
+  })
+}
+
+/** The same talk in narrower columns, its words wrapped. Nothing when that does not fit either, or costs a word its middle. */
+async function narrowed({ i, wide, text }, room, stale) {
+  const count = wide.querySelectorAll('.actor-line').length
+  const units = room / Math.min(1, Math.max(0.75, room / count / 110)) // few columns keep the full size of the letters
+  const id = `tb-mermaid-${i}n`
+  // A long name made of several words may break between them.
+  const breakable = text.replace(/\p{L}{10,}/gu, (word) => (word === 'sequenceDiagram' ? word : word.replace(/\p{Ll}(?=\p{Lu})/gu, '$&\u200b')))
+  let width = units / count - 10
+  for (let tries = 0; tries < 3 && width > 40 && !stale(); tries++) {
+    const sequence = { useMaxWidth: false, wrap: true, width, actorMargin: 10, diagramMarginX: 4, wrapPadding: 4, boxMargin: 6, noteMargin: 6 }
+    const holder = document.createElement('div')
+    try {
+      holder.innerHTML = (await window.mermaid.render(id, `${breakable}\n%%{init: ${JSON.stringify({ sequence })}}%%`)).svg.replaceAll(id, `tb-mermaid-${i}`).replace(/\u200b|%E2%80%8B/g, '')
+    } catch {
+      return document.getElementById(`d${id}`)?.remove()
+    }
+    const svg = holder.querySelector('svg'), over = svg.viewBox.baseVal.width - units
+    if (over <= 1) return mendWraps(svg, wide) ? svg : undefined
+    width -= over / count
+  }
+}
+
+/** A talk wider than its place gets narrower columns there, before it has to scroll sideways. Says whether a drawing was replaced. */
+async function fitTalks() {
+  let replaced = false
+  for (const talk of talks) {
+    const { holder, wide } = talk, shown = holder.firstElementChild
+    holder.replaceChildren(wide)
+    const room = holder.clientWidth, fits = holder.scrollWidth <= room + 1
+    holder.replaceChildren(shown)
+    if (!room || room === talk.room) continue // a frame can open before it has a size
+    talk.room = room
+    const stale = () => talk.room !== room
+    const narrow = fits ? undefined : await narrowed(talk, room, stale)
+    if (stale()) continue
+    const svg = narrow ?? wide
+    if (narrow) readable(narrow)
+    holder.replaceChildren(svg)
+    replaced ||= svg !== shown
+    clearWords(svg)
+  }
+  return replaced
+}
+
+/** Words that a lifeline or the edge of a frame runs through get an edge in the colour behind them. */
+function clearWords(svg) {
+  const lines = [...svg.querySelectorAll('.actor-line, .loopLine')].map((line) => line.getBBox()), areas = [...svg.querySelectorAll('rect.rect')], behind = []
+  for (let el = svg.parentElement; el; el = el.parentElement) behind.unshift(getComputedStyle(el).backgroundColor)
+  const around = (a, b) => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height
+  for (const text of svg.querySelectorAll('.messageText, .loopText, .sectionTitle')) {
+    const t = text.getBBox()
+    if (!lines.some((l) => l.x < t.x + t.width - 1 && l.x + l.width > t.x + 1 && l.y < t.y + t.height - 4 && l.y + l.height > t.y + 4)) continue
+    const dot = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d') // areas can be see-through
+    for (const color of [...behind, ...areas.filter((area) => around(area.getBBox(), t)).map((area) => getComputedStyle(area).fill)]) {
+      dot.fillStyle = color
+      dot.fillRect(0, 0, 1, 1)
+    }
+    text.classList.add('tb-clear')
+    text.style.stroke = `rgb(${[...dot.getImageData(0, 0, 1, 1).data].slice(0, 3)})`
   }
 }
 
@@ -579,9 +677,14 @@ function keepReadable() {
       svg.replaceWith(holder)
       holder.append(svg)
     }
-    svg.removeAttribute('height')
-    svg.style.cssText += `; width: ${width}px; height: auto; max-width: max(100%, ${width * 0.75}px)`
+    readable(svg)
   }
+}
+
+function readable(svg) {
+  const { width } = svg.viewBox.baseVal
+  svg.removeAttribute('height')
+  svg.style.cssText += `; width: ${width}px; height: auto; max-width: max(100%, ${width * 0.75}px)`
 }
 
 // ---------------------------------------------------------------- arrows
@@ -1196,7 +1299,7 @@ export function check() {
       for (const t of texts) {
         if (hit.has(t) || p.x < t.r.left + 2 || p.x > t.r.right - 2 || p.y < t.r.top + 4 || p.y > t.r.bottom - 4) continue
         const stack = document.elementsFromPoint(p.x, p.y), at = stack.indexOf(line)
-        if (at < 0 || stack.slice(0, at).some((el) => !['text', 'tspan'].includes(el.tagName) && opaque(el))) continue
+        if (at < 0 || (t.el.closest('.tb-clear') && line.compareDocumentPosition(t.el) & 4) || stack.slice(0, at).some((el) => !['text', 'tspan'].includes(el.tagName) && opaque(el))) continue
         hit.add(t)
         add('strike', `A line runs through the text "${t.text}"`)
       }
@@ -1325,10 +1428,11 @@ function listen() {
   // Both widths: a board of slides is always as wide, but its rows stack by the width of the frame, which has no size at all until the page around it gives it a place.
   const size = () => `${root.clientWidth} ${document.documentElement.clientWidth}`
   let drawn = size()
-  const watch = new ResizeObserver(() => {
+  const watch = new ResizeObserver(async () => {
     if (size() === drawn) return
     drawn = size()
     layout(false)
+    if (await fitTalks()) layout(false)
   })
   for (const el of [root, document.documentElement]) watch.observe(el)
   // A frame can open before it has a place on the page. Its words ask for their typeface when it gets one, and were measured in another.
@@ -1354,6 +1458,7 @@ drawSchedule()
 await drawMermaid()
 await fontsFor([...root.querySelectorAll('tb-chart, tb-link')]) // arrows measure their words as well
 keepReadable()
+await fitTalks()
 void root.offsetWidth // words ask for their fonts when they are laid out
 await document.fonts.ready
 layout(true)
