@@ -794,6 +794,33 @@ test('who says what to whom fits a phone, and no line runs through the words', {
   for (const page of pages) await page.close()
 })
 
+test('who says what to whom fits a phone with conditions and names of common words, and no word is cut', { timeout: 60000 }, async () => {
+  const shop = ['User', 'WebApp', 'API server', 'Database'], drawings = {
+    alt: [shop, 'P1->>P2: ask for the orders', 'alt valid', 'P2->>P3: load them', 'else invalid', 'P2-->>P3: count the failure', 'end'],
+    loop: [shop, 'loop every minute', 'P2->>P3: is the job done?', 'end'],
+    three: [['Shop', 'Payments', 'Mail'], 'P0->>P1: charge the card', 'alt payment accepted', 'P1->>P2: send a receipt', 'else payment refused', 'P1-->>P0: say why', 'end'],
+    opt: [shop, 'opt confirmation needed', 'P1->>P0: ask', 'end', 'P0->>P0: send a confirmation by mail'],
+    six: [['Browser', 'Gateway', 'Auth service', 'Order service', 'Queue', 'Worker'], 'P0->>P1: place the order', 'P4->>P5: pick it up'],
+    japanese: [['お客さん', '店の画面', '在庫の係', '配達'], 'alt 在庫がある', 'P1->>P2: 取り置きをお願いする', 'else 在庫がない場合', 'P1->>P2: 入荷の予定を聞く', 'end'],
+  }
+  await Promise.all(Object.entries(drawings).map(async ([name, [people, ...lines]]) => {
+    const source = `<h1>Shop</h1><pre class="mermaid">\nsequenceDiagram\n${[...people.map((p, i) => `participant P${i} as ${p}`), ...lines].join('\n')}\n</pre>`
+    const pc = await open(`talk-${name}`, source), phone = await open(`talk-${name}`, '', SCREENS.phone)
+    const [wide, narrow] = [await talk(pc), await talk(phone)]
+    assert.deepEqual([narrow.shows, narrow.problems], [100, []], name)
+    assert.deepEqual(narrow.names, wide.names, 'a comment finds its words at both widths, and the agent gets the same ones')
+    const seen = await phone.evaluate(() => {
+      const edge = document.querySelector('div.mermaid svg').getBoundingClientRect()
+      return [...document.querySelectorAll('div.mermaid text')].map((el) => ({ lines: [...el.querySelectorAll('tspan[x]')].map((l) => l.textContent), out: Math.round(Math.max(edge.left - el.getBoundingClientRect().left, el.getBoundingClientRect().right - edge.right)) }))
+    })
+    const written = new Set(source.match(/[\p{L}\p{N}]+/gu))
+    if (name !== 'japanese') assert.deepEqual(seen.flatMap((t) => t.lines.flatMap((l) => l.match(/[\p{L}\p{N}]+/gu) ?? [])).filter((w) => !written.has(w)), [], `${name}: no word is cut`)
+    else for (const words of ['[在庫がある]', '[在庫がない場合]']) assert.ok(narrow.names.some((n) => n.endsWith(` ${words}`)), narrow.names.join('\n'))
+    assert.deepEqual(seen.filter((t) => t.out > 1), [], name)
+    await Promise.all([pc.close(), phone.close()])
+  }))
+})
+
 test('who says what to whom keeps its settings in narrow columns, and the wide ones where a slide has no room for more lines', { timeout: 60000 }, async () => {
   const lines = ['C->>W: choose three books and order them', 'W->>S: are these three books on the shelf', 'S-->>W: two are here, one comes on Friday', 'W-->>C: two come now, one comes later', 'C->>W: fine, send the two books first', 'W->>D: please pick up the parcel today', 'D-->>W: the van leaves the desk at four', 'W-->>C: your parcel is on the way to you']
   const order = (count, settings = '', inside = lines.slice(0, count)) => `<pre class="mermaid">\n${settings}sequenceDiagram\n  participant C as Customer\n  participant W as Web shop\n  participant S as Stock service\n  participant D as Delivery desk\n  ${inside.join('\n  ')}\n</pre>`

@@ -41,7 +41,7 @@ function* objects(scope) {
     const drawn = el.closest('.mermaid svg')
     if (drawn) {
       if (el.matches(DRAWN) && mermaidName(el)) yield [unique('#' + mermaidName(el)), el]
-      else if (el.matches('text, .edgeLabel, .messageText') && clean(el.textContent) && !el.parentElement.closest(`${DRAWN}, .edgeLabel, text`)) yield [unique('~' + short(clean(el.textContent), 60)), el]
+      else if (el.matches('text, .edgeLabel, .messageText') && clean(el.textContent) && !el.parentElement.closest(`${DRAWN}, .edgeLabel, text`)) yield [unique('~' + short(clean(unwrapped.get(el)?.key ?? el.textContent), 60)), el]
       continue
     }
     if (el.dataset?.link) yield [unique('#' + el.dataset.link), el]
@@ -73,8 +73,8 @@ function apart(piece) {
     near[0] = walk.currentNode
   }
   if (!near[0] || !near[1]) return false
-  const source = sources.get(piece.closest('div.mermaid'))
-  if (source) return !source.includes(near[0].data.match(/\S*$/)[0].slice(-8) + near[1].data.match(/^\S*/)[0].slice(0, 8))
+  const source = sources.get(piece.closest('div.mermaid')) // without the brackets that Mermaid puts around a condition
+  if (source) return !source.includes(near[0].data.match(/\S*$/)[0].replace(/^\[/, '').slice(-8) + near[1].data.match(/^\S*/)[0].replace(/\]$/, '').slice(0, 8))
   const [a, b] = near.map((node) => {
     const range = document.createRange()
     range.selectNodeContents(node)
@@ -94,7 +94,7 @@ const wordsOf = (el) => {
     el.toggleAttribute('data-as-written', false)
     return words || el.textContent // what is hidden has no innerText
   }
-  return [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.nodeType !== 1 ? '' : n.matches('text, foreignObject') ? ` ${wordsOf(n)} ` : n.matches('text tspan[x]') && apart(n) ? ` ${wordsOf(n)}` : wordsOf(n))).join('')
+  return unwrapped.get(el)?.reads ?? [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.nodeType !== 1 ? '' : n.matches('text, foreignObject') ? ` ${wordsOf(n)} ` : n.matches('text tspan[x]') && apart(n) ? ` ${wordsOf(n)}` : wordsOf(n))).join('')
 }
 
 const labelOf = (el) => {
@@ -539,55 +539,76 @@ async function drawMermaid() {
     if (holder.matches('.tb-error')) problem('mermaid', `Mermaid block ${i + 1} does not parse: ${holder.textContent.replace('Mermaid: ', '')}`, 'error')
     block.replaceWith(holder)
     const svg = holder.querySelector('svg')
-    if (svg?.querySelector('.actor-line')) talks.push({ i, holder, wide: svg, text: block.textContent })
+    if (svg?.querySelector('.actor-line')) talks.push({ i, holder, wide: svg, text: block.textContent, reads: [...svg.querySelectorAll('text')].map(wordsOf) })
   }
 }
 
 const talks = [] // the sequence diagrams: who says what to whom
 
-/** Where Mermaid wraps a line, the space is gone from the words: puts it back, so that an object has one name at every width. False when a word was cut in two. */
-function mendWraps(svg, wide) {
+const unwrapped = new WeakMap() // a text in narrow columns: what its key is made of, and how it reads
+
+/** Gives the words that were wrapped the names they have in the wide drawing, so that a comment finds them at every width, and makes a word whole that was cut in two. False when the words are not the same. */
+function mendWraps(svg, { wide, reads }) {
   const was = [...wide.querySelectorAll('text')], now = [...svg.querySelectorAll('text')]
-  const y = (line) => line.y.baseVal[0].value
+  const lines = (text) => [...text.querySelectorAll('tspan[x]')], y = (line) => line.y.baseVal[0].value
   return was.length === now.length && now.every((text, i) => {
-    const words = was[i].textContent, lines = (el) => [...el.querySelectorAll('tspan[x]')]
-    const breaks = new Set() // where the source itself ends a line
-    lines(was[i]).reduce((at, line) => (breaks.add(at), at + line.textContent.length), 0)
+    const words = was[i].textContent, name = text.closest('.actor-top, .actor-bottom'), spans = lines(text), whole = []
+    if (!spans.length) return text.textContent === words
+    const breaks = new Set([0]) // where the wide drawing ends a line, and has lost the space there
+    lines(was[i]).reduce((at, line) => (breaks.add(at + line.textContent.length), at + line.textContent.length), 0)
     let at = 0
-    for (const line of lines(text)) {
-      const gap = words.slice(at).match(/^\s*/)[0]
-      if (gap) {
-        const space = document.createElementNS(NS, 'tspan')
-        space.setAttribute('font-size', '0') // it must not push the centred line aside
-        space.textContent = gap
-        line.before(space)
-      } else if (!breaks.has(at) && /^[\p{L}\p{N}]{2}/u.test(words.slice(at - 1)) && !/^(\p{Ll}\p{Lu}|.?[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}ー])/u.test(words.slice(at - 1))) return false
-      at += gap.length
-      if (!words.startsWith(line.textContent, at)) return false
-      at += line.textContent.length
-      // One last letter or bracket does not get a line of its own. In the box of a name there is no room for it.
-      const before = line.previousElementSibling
-      if (at === words.length && !gap && before && [...line.textContent].length === 1 && !text.closest('.actor-top, .actor-bottom')) {
-        const down = y(line) - y(before)
-        before.append(line.textContent)
-        line.remove()
-        for (const el of lines(text)) el.setAttribute('y', y(el) + down)
+    for (const { textContent: line } of spans) {
+      const gap = words.slice(at).match(/^\s*/)[0].length, from = at += gap
+      for (const c of line) {
+        if (words.startsWith(c, at)) at += c.length
+        else if (c !== ' ' || !breaks.has(at)) return false
       }
+      // The name of a type may break between its words, and some scripts break anywhere.
+      const around = words.slice(Math.max(0, from - 1)), cut = !gap && !breaks.has(from) && /^[\p{L}\p{N}]{2}/u.test(around) && !/^(\p{Ll}\p{Lu}|.?[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}ー])/u.test(around)
+      // One last letter or bracket does not get a line of its own either. In the box of a name there is no room for it.
+      const back = cut ? line.match(/^\S+/)[0] : !gap && whole.length && !name && at === words.length && [...line].length === 1 ? line : ''
+      if (back) whole[whole.length - 1] += back
+      if (back !== line) whole.push(line.slice(back.length).trim())
     }
-    return text.textContent === words
+    if (words.slice(at).trim()) return false
+    unwrapped.set(text, { key: words, reads: reads[i] })
+    // Names stand in the middle of their box, messages on their arrow, conditions under the edge of their frame.
+    const gone = spans.length - whole.length, down = gone && (y(spans[1]) - y(spans[0])) * (name ? gone / 2 : text.matches('.messageText') ? gone : 0)
+    for (const line of spans.splice(whole.length)) line.remove()
+    spans.forEach((line, n) => {
+      if (line.textContent !== whole[n]) line.textContent = whole[n]
+      if (down) line.setAttribute('y', y(line) + down)
+    })
+    return true
   })
 }
 
-/** The same talk in narrower columns, its words wrapped. Nothing when that does not fit either, or costs a word its middle. */
-async function narrowed({ i, wide, text }, room, stale) {
+/** Whether the words have room: names and notes in their box, the others outside of the boxes. These step aside for the edge of the drawing and the corner of their frame. */
+function roomy(svg) {
+  const all = (q) => [...svg.querySelectorAll(q)].map((el) => [el.getBBox(), el]), { x, width } = svg.viewBox.baseVal
+  const meet = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height - 2 && a.y + a.height > b.y + 2
+  const corners = all('.labelBox')
+  for (const [t, text] of all('.messageText, .loopText, .sectionTitle')) {
+    const corner = corners.find(([c]) => meet(t, c))?.[0]
+    const by = corner ? corner.x + corner.width - t.x : Math.max(0, x - t.x) - Math.max(0, t.x + t.width - x - width)
+    if (by) for (const line of text.querySelectorAll('tspan[x]')) line.setAttribute('x', line.x.baseVal[0].value + by)
+  }
+  const boxes = all('rect.actor, rect.note').map(([b]) => b)
+  return all('text.actor, .noteText').every(([t]) => boxes.every((b) => !meet(t, b) || (t.x >= b.x && t.x + t.width <= b.x + b.width))) &&
+    all('.messageText, .loopText, .sectionTitle').every(([t]) => t.x >= x - 1 && t.x + t.width <= x + width + 1 && !boxes.some((b) => meet(t, b)))
+}
+
+/** The same talk in narrower columns, its words wrapped. Nothing when that does not fit either. */
+async function narrowed(talk, room, stale) {
+  const { i, wide, text } = talk
   const count = wide.querySelectorAll('.actor-line').length
   const units = room / Math.min(1, Math.max(0.75, room / count / 110)) // few columns keep the full size of the letters
   const id = `tb-mermaid-${i}n`
   // A long name made of several words may break between them. Settings and colours are not names.
   const breakable = text.replace(/^\s*---\s*$[^]*?^\s*---\s*$|%%\{[^]*?\}%%|^\s*(?:sequenceDiagram|(?:rect|box)\s+\S+)|(\p{L}{10,})/gmu, (all, word) => word?.replace(/\p{Ll}(?=\p{Lu})/gu, '$&\u200b') ?? all)
-  let width = units / count - 10
+  let width = units / count - 6
   for (let tries = 0; tries < 3 && width > 40 && !stale(); tries++) {
-    const sequence = { useMaxWidth: false, wrap: true, width, actorMargin: 10, diagramMarginX: 4, wrapPadding: 4, boxMargin: 6, noteMargin: 6 }
+    const sequence = { useMaxWidth: false, wrap: true, width, actorMargin: 6, diagramMarginX: 4, wrapPadding: 4, labelBoxWidth: 0, boxMargin: 6, noteMargin: 6 }
     const holder = document.createElement('div')
     try {
       holder.innerHTML = (await window.mermaid.render(id, `${breakable}\n%%{init: ${JSON.stringify({ sequence })}}%%`)).svg.replaceAll(id, `tb-mermaid-${i}`).replace(/\u200b|%E2%80%8B/g, '')
@@ -595,7 +616,7 @@ async function narrowed({ i, wide, text }, room, stale) {
       return document.getElementById(`d${id}`)?.remove()
     }
     const svg = holder.querySelector('svg'), over = svg.viewBox.baseVal.width - units
-    if (over <= 1) return mendWraps(svg, wide) ? svg : undefined
+    if (over <= 1) return mendWraps(svg, talk) ? svg : undefined
     width -= over / count
   }
 }
@@ -618,7 +639,7 @@ async function fitTalks() {
       const spilled = spills(root, true)
       readable(narrow)
       holder.replaceChildren(narrow)
-      if (spilled().length) holder.replaceChildren(wide) // it is also higher, and a slide or a height that was written has no room
+      if (!roomy(narrow) || spilled().length) holder.replaceChildren(wide) // it is also higher, and a slide or a height that was written has no room
     }
     const svg = holder.firstElementChild
     replaced ||= svg !== shown

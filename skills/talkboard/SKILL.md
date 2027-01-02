@@ -364,7 +364,7 @@ Pick by what the picture is about, and mix them on one board:
 | a shape, a map, anything where position itself is the content | inline `<svg viewBox>`; put `<g id="…">` around each thing a person may point at |
 | a screen | HTML, at the size it will really have |
 
-On a phone a `sequenceDiagram` wraps its words to fit, with up to about six participants whose names have no very long word, unless it stands in a height that was written and has no room for more lines. Other Mermaid and SVG drawings do not rearrange themselves, they scroll sideways. Keep them narrow (`flowchart TD` rather than `LR`, about 360 units wide for SVG) or accept that the person has to scroll. `talkboard show diagram.mmd` and `talkboard show drawing.svg` also work.
+On a phone a `sequenceDiagram` wraps its words in narrower columns, which usually fits up to five participants. It can still scroll sideways when a name has a long word (`Authentication`), when notes stand outside the first or last participant, or when a slide or a written height has no room for more lines: `talkboard look` says so. Other Mermaid and SVG drawings do not rearrange themselves, they scroll sideways. Keep them narrow (`flowchart TD` rather than `LR`, about 360 units wide for SVG) or accept that the person has to scroll. `talkboard show diagram.mmd` and `talkboard show drawing.svg` also work.
 
 ## Commands
 
