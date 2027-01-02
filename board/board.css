@@ -279,7 +279,6 @@ tb-slide .tb-plot { flex: 1; min-height: 0; }
 .tb-scroll { overflow-x: auto; margin: 24px 0; }
 div.mermaid { margin: 24px 0; overflow-x: auto; }
 div.mermaid svg { display: block; }
-div.mermaid .halo { paint-order: stroke; stroke-width: 6px; stroke-linejoin: round; }
 .tb-error { white-space: pre-wrap; color: var(--red); border-left: 4px solid var(--red); padding: 4px 14px; font-family: monospace; font-size: 14px; }
 
 /* Pointing and marks */

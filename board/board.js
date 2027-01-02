@@ -583,8 +583,8 @@ async function narrowed({ i, wide, text }, room, stale) {
   const count = wide.querySelectorAll('.actor-line').length
   const units = room / Math.min(1, Math.max(0.75, room / count / 110)) // few columns keep the full size of the letters
   const id = `tb-mermaid-${i}n`
-  // A long name made of several words may break between them.
-  const breakable = text.replace(/\p{L}{10,}/gu, (word) => (word === 'sequenceDiagram' ? word : word.replace(/\p{Ll}(?=\p{Lu})/gu, '$&\u200b')))
+  // A long name made of several words may break between them. Settings and colours are not names.
+  const breakable = text.replace(/^\s*---\s*$[^]*?^\s*---\s*$|%%\{[^]*?\}%%|^\s*(?:sequenceDiagram|(?:rect|box)\s+\S+)|(\p{L}{10,})/gmu, (all, word) => word?.replace(/\p{Ll}(?=\p{Lu})/gu, '$&\u200b') ?? all)
   let width = units / count - 10
   for (let tries = 0; tries < 3 && width > 40 && !stale(); tries++) {
     const sequence = { useMaxWidth: false, wrap: true, width, actorMargin: 10, diagramMarginX: 4, wrapPadding: 4, boxMargin: 6, noteMargin: 6 }
@@ -613,31 +613,33 @@ async function fitTalks() {
     const stale = () => talk.room !== room
     const narrow = fits ? undefined : await narrowed(talk, room, stale)
     if (stale()) continue
-    const svg = narrow ?? wide
-    if (narrow) readable(narrow)
-    holder.replaceChildren(svg)
+    holder.replaceChildren(wide)
+    if (narrow) {
+      const spilled = spills(root, true)
+      readable(narrow)
+      holder.replaceChildren(narrow)
+      if (spilled().length) holder.replaceChildren(wide) // it is also higher, and a slide or a height that was written has no room
+    }
+    const svg = holder.firstElementChild
     replaced ||= svg !== shown
     clearWords(svg)
   }
   return replaced
 }
 
-/** Words that a lifeline or the edge of a frame runs through get an edge in the colour behind them. */
+const cleared = new WeakSet() // the words that lines stop at
+
+/** Lifelines and the edges of frames stop where they would run through words. */
 function clearWords(svg) {
-  const lines = [...svg.querySelectorAll('.actor-line, .loopLine')].map((line) => line.getBBox()), areas = [...svg.querySelectorAll('rect.rect')], behind = []
-  for (let el = svg.parentElement; el; el = el.parentElement) behind.unshift(getComputedStyle(el).backgroundColor)
-  const around = (a, b) => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height
-  for (const text of svg.querySelectorAll('.messageText, .loopText, .sectionTitle')) {
-    const t = text.getBBox()
-    if (!lines.some((l) => l.x < t.x + t.width - 1 && l.x + l.width > t.x + 1 && l.y < t.y + t.height - 4 && l.y + l.height > t.y + 4)) continue
-    const dot = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d') // areas can be see-through
-    for (const color of [...behind, ...areas.filter((area) => around(area.getBBox(), t)).map((area) => getComputedStyle(area).fill)]) {
-      dot.fillStyle = color
-      dot.fillRect(0, 0, 1, 1)
-    }
-    text.classList.add('halo')
-    text.style.stroke = `rgb(${[...dot.getImageData(0, 0, 1, 1).data].slice(0, 3)})`
-  }
+  if (svg.querySelector('mask')) return
+  const lines = [...svg.querySelectorAll('.actor-line, .loopLine')], boxes = lines.map((line) => line.getBBox()), { x, y, width, height } = svg.viewBox.baseVal
+  const crossed = [...svg.querySelectorAll('.messageText, .loopText, .sectionTitle')].map((text) => [text, text.getBBox()])
+    .filter(([, t]) => boxes.some((l) => l.x < t.x + t.width - 1 && l.x + l.width > t.x + 1 && l.y < t.y + t.height - 4 && l.y + l.height > t.y + 4))
+  if (!crossed.length) return
+  const rect = (fill, ...at) => `<rect fill="${fill}" x="${at[0]}" y="${at[1]}" width="${at[2]}" height="${at[3]}"/>`
+  svg.insertAdjacentHTML('beforeend', `<mask id="${svg.id}-words" maskUnits="userSpaceOnUse" x="${x}" y="${y}" width="${width}" height="${height}">${rect('#fff', x, y, width, height)}${crossed.map(([, t]) => rect('#000', t.x - 3, t.y, t.width + 6, t.height)).join('')}</mask>`)
+  for (const line of lines) line.setAttribute('mask', `url(#${svg.id}-words)`)
+  for (const [text] of crossed) cleared.add(text)
 }
 
 // ---------------------------------------------------------------- charts
@@ -1300,7 +1302,7 @@ export function check() {
       for (const t of texts) {
         if (hit.has(t) || p.x < t.r.left + 2 || p.x > t.r.right - 2 || p.y < t.r.top + 4 || p.y > t.r.bottom - 4) continue
         const stack = document.elementsFromPoint(p.x, p.y), at = stack.indexOf(line)
-        if (at < 0 || (t.el.closest('.mermaid .halo') && line.compareDocumentPosition(t.el) & 4) || stack.slice(0, at).some((el) => !['text', 'tspan'].includes(el.tagName) && opaque(el))) continue
+        if (at < 0 || (line.matches('[mask]') && cleared.has(t.el.closest('text'))) || stack.slice(0, at).some((el) => !['text', 'tspan'].includes(el.tagName) && opaque(el))) continue
         hit.add(t)
         add('strike', `A line runs through the text "${t.text}"`)
       }
@@ -1459,7 +1461,6 @@ drawSchedule()
 await drawMermaid()
 await fontsFor([...root.querySelectorAll('tb-chart, tb-link')]) // arrows measure their words as well
 keepReadable()
-await fitTalks()
 void root.offsetWidth // words ask for their fonts when they are laid out
 await document.fonts.ready
 layout(true)
@@ -1467,6 +1468,7 @@ if (document.fonts.status === 'loading') { // charts add words of their own
   await document.fonts.ready
   layout(false)
 }
+if (await fitTalks()) layout(false) // after the charts, which take their height
 state.changed = changedKeys()
 globalThis.talkboardCheck = check
 globalThis.talkboardStill = still
