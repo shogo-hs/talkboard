@@ -745,3 +745,121 @@ const words = ['take it all back', 'bring back the rest', 'bring back what is le
     await fresh.close()
   }
 })
+
+const TALK = `<h1>A library</h1><pre class="mermaid">
+sequenceDiagram
+  participant R as Reader
+  participant LibrarySite
+  participant C as 予約の受付係
+  participant M as Mail
+  R->>LibrarySite: reserve a book for the weekend
+  LibrarySite->>LibrarySite: looks for a copy
+  LibrarySite->>M: tell the reader
+  rect rgb(220, 240, 220)
+  C->>R: 受け取れる日を知らせる
+  end
+  alt nobody brings one back
+    M-->>R: wait
+  else one is back
+    M-->>LibrarySite: sent on Friday
+  end
+</pre>`
+const talk = (scope) => scope.evaluate(() => {
+  const holder = document.querySelector('div.mermaid'), { problems, objects } = globalThis.talkboardCheck()
+  return { shows: Math.round((holder.clientWidth / holder.scrollWidth) * 100), problems: problems.map((p) => p.message), names: objects.map((o) => `${o.key} ${o.label}`).sort() }
+})
+
+/** The names of the words that look different once the lifelines are gone. */
+const struck = async (page, keys) => {
+  const shots = () => keys.reduce(async (done, key) => {
+    const { x, y, width, height } = await box(page, `[data-tb="${key}"]`) // one pixel in, as a picture takes whole pixels
+    return [...await done, (await page.screenshot({ fullPage: true, clip: { x, y: y + 1, width, height: height - 2 } })).toString('base64')]
+  }, [])
+  const before = await shots()
+  await page.addStyleTag({ content: '.actor-line { visibility: hidden; }' })
+  const after = await shots()
+  return keys.filter((_, i) => before[i] !== after[i])
+}
+
+test('who says what to whom fits a phone, and no line runs through the words', { timeout: 60000 }, async () => {
+  const pages = [await open('talk', TALK), await open('talk', '', SCREENS.phone)]
+  const [pc, phone] = [await talk(pages[0]), await talk(pages[1])]
+  assert.deepEqual([pc.shows, pc.problems, phone.shows, phone.problems], [100, [], 100, []])
+  assert.deepEqual(phone.names, pc.names, 'a comment finds its words at both widths')
+  assert.ok(phone.names.includes('~reserve a book for the weekend reserve a book for the weekend'))
+  for (const page of pages) assert.deepEqual(await struck(page, ['~looks for a copy', '~tell the reader', '~受け取れる日を知らせる']), [])
+  // A name that is one long word is not cut: that drawing scrolls, as before.
+  const long = await talk(await open('talk-long', TALK.replace('Mail', 'Internationalization'), SCREENS.phone))
+  assert.ok(long.shows < 60 && long.problems.some((p) => /Only the left/.test(p)), JSON.stringify(long))
+  for (const page of pages) await page.close()
+})
+
+test('who says what to whom fits a phone with conditions and names of common words, and no word is cut', { timeout: 60000 }, async () => {
+  const shop = ['User', 'WebApp', 'API server', 'Database'], drawings = {
+    alt: [shop, 'P1->>P2: ask for the orders', 'alt valid', 'P2->>P3: load them', 'else invalid', 'P2-->>P3: count the failure', 'end'],
+    loop: [shop, 'loop every minute', 'P2->>P3: is the job done?', 'end'],
+    three: [['Shop', 'Payments', 'Mail'], 'P0->>P1: charge the card', 'alt payment accepted', 'P1->>P2: send a receipt', 'else payment refused', 'P1-->>P0: say why', 'end'],
+    opt: [shop, 'opt confirmation needed', 'P1->>P0: ask', 'end', 'P0->>P0: send a confirmation by mail'],
+    six: [['Browser', 'Gateway', 'Auth service', 'Order service', 'Queue', 'Worker'], 'P0->>P1: place the order', 'P4->>P5: pick it up'],
+    japanese: [['お客さん', '店の画面', '在庫の係', '配達'], 'alt 在庫がある', 'P1->>P2: 取り置きをお願いする', 'else 在庫がない場合', 'P1->>P2: 入荷の予定を聞く', 'end'],
+  }
+  await Promise.all(Object.entries(drawings).map(async ([name, [people, ...lines]]) => {
+    const source = `<h1>Shop</h1><pre class="mermaid">\nsequenceDiagram\n${[...people.map((p, i) => `participant P${i} as ${p}`), ...lines].join('\n')}\n</pre>`
+    const pc = await open(`talk-${name}`, source), phone = await open(`talk-${name}`, '', SCREENS.phone)
+    const [wide, narrow] = [await talk(pc), await talk(phone)]
+    assert.deepEqual([narrow.shows, narrow.problems], [100, []], name)
+    assert.deepEqual(narrow.names, wide.names, 'a comment finds its words at both widths, and the agent gets the same ones')
+    const seen = await phone.evaluate(() => {
+      const edge = document.querySelector('div.mermaid svg').getBoundingClientRect()
+      return [...document.querySelectorAll('div.mermaid text')].map((el) => ({ lines: [...el.querySelectorAll('tspan[x]')].map((l) => l.textContent), out: Math.round(Math.max(edge.left - el.getBoundingClientRect().left, el.getBoundingClientRect().right - edge.right)) }))
+    })
+    const written = new Set(source.match(/[\p{L}\p{N}]+/gu))
+    if (name !== 'japanese') assert.deepEqual(seen.flatMap((t) => t.lines.flatMap((l) => l.match(/[\p{L}\p{N}]+/gu) ?? [])).filter((w) => !written.has(w)), [], `${name}: no word is cut`)
+    else for (const words of ['[在庫がある]', '[在庫がない場合]']) assert.ok(narrow.names.some((n) => n.endsWith(` ${words}`)), narrow.names.join('\n'))
+    assert.deepEqual(seen.filter((t) => t.out > 1), [], name)
+    await Promise.all([pc.close(), phone.close()])
+  }))
+})
+
+test('who says what to whom keeps its settings in narrow columns, and the wide ones where a slide has no room for more lines', { timeout: 60000 }, async () => {
+  const lines = ['C->>W: choose three books and order them', 'W->>S: are these three books on the shelf', 'S-->>W: two are here, one comes on Friday', 'W-->>C: two come now, one comes later', 'C->>W: fine, send the two books first', 'W->>D: please pick up the parcel today', 'D-->>W: the van leaves the desk at four', 'W-->>C: your parcel is on the way to you']
+  const order = (count, settings = '', inside = lines.slice(0, count)) => `<pre class="mermaid">\n${settings}sequenceDiagram\n  participant C as Customer\n  participant W as Web shop\n  participant S as Stock service\n  participant D as Delivery desk\n  ${inside.join('\n  ')}\n</pre>`
+  const look = (page) => page.evaluate(() => [document.querySelectorAll('.actor-bottom').length, ...['rect.actor', 'rect.rect'].map((q) => getComputedStyle(document.querySelector(q)).fill)])
+  const coloured = ['rect LightGoldenrodYellow', ...lines.slice(0, 3), 'end']
+  for (const [name, settings] of [['directive', '%%{init: {"sequence": {"mirrorActors": false}, "themeVariables": {"actorBkg": "#ffe0b0"}}}%%\n'], ['front', '---\nconfig:\n  sequence:\n    mirrorActors: false\n  themeVariables:\n    actorBkg: "#ffe0b0"\n---\n']]) {
+    const page = await open(`talk-${name}`, `<h1>Books</h1>${order(0, settings, coloured)}`, SCREENS.phone)
+    assert.equal((await talk(page)).shows, 100, name)
+    assert.deepEqual(await look(page), [0, 'rgb(255, 224, 176)', 'rgb(250, 250, 210)'], name)
+    await page.close()
+  }
+  const slide = (count) => `<tb-slide><h2>Books</h2><div class="row"><div class="col">${order(count)}</div><div class="col"><p>The rest comes later.</p></div></div></tb-slide>`
+  const [few, many] = [await talk(await open('talk-few', slide(3))), await talk(await open('talk-many', slide(8)))]
+  assert.deepEqual([few.shows, few.problems], [100, []])
+  assert.ok(many.shows < 100 && !many.problems.some((p) => /past its edge/.test(p)), JSON.stringify(many))
+  // The edge of a box of participants runs through these words: no one colour is behind them.
+  const edge = await open('talk-edge', '<h1>Shop</h1><pre class="mermaid">\nsequenceDiagram\n  box rgb(200,220,250) Shop\n  participant W as Web shop\n  participant S as Stock\n  end\n  participant M as Mail\n  W->>M: your parcel is on the way\n</pre>')
+  assert.deepEqual(await struck(edge, ['~your parcel is on the way']), [])
+  assert.equal(await edge.locator('.messageText').evaluate((el) => getComputedStyle(el).stroke), 'none')
+})
+
+test('who says what to whom fits again when the window changes, with its marks', { timeout: 60000 }, async () => {
+  const { store } = talkboard, key = '~reserve a book for the weekend'
+  store.show('talk-turns', { source: TALK, title: 'Talk' })
+  store.comment('talk-turns', [{ key, label: 'reserve a book for the weekend', text: 'Which weekend?', version: 1 }])
+  const page = await browser.newPage(SCREENS.pc)
+  await page.goto(`${base}/talk-turns`)
+  const frame = page.frameLocator('iframe')
+  await frame.locator('html[data-ready]').waitFor({ state: 'attached' })
+  const width = () => page.frames()[1].evaluate(() => document.querySelector('div.mermaid svg')?.viewBox.baseVal.width)
+  const wide = await width()
+  for (const [screen, narrow] of [[SCREENS.phone, true], [SCREENS.pc, false]]) {
+    await page.setViewportSize(screen.viewport)
+    await page.waitForTimeout(100)
+    for (let i = 0; i < 50 && (await width()) < wide !== narrow; i++) await page.waitForTimeout(100)
+    assert.deepEqual([(await width()) < wide, (await talk(page.frames()[1])).shows], [narrow, 100])
+    await frame.locator('.tb-pin').waitFor()
+    const [pin, words] = await page.frames()[1].evaluate((k) => [document.querySelector('.tb-pin'), document.querySelector(`[data-tb="${k}"]`)].map((el) => el.getBoundingClientRect().toJSON()), key)
+    assert.ok(Math.abs(pin.top + pin.height / 2 - words.top) < 20, `${pin.top} ${words.top}`)
+  }
+  await page.close()
+})
